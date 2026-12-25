@@ -50,6 +50,31 @@ func run_all() -> Array:
 	test_collect_unclaimed_is_per_player()
 	test_collect_unclaimed_prefers_higher_points_per_key()
 	test_total_points()
+	# Shared rulebook (used by Main.gd and the computer opponent)
+	test_shift_board_each_direction()
+	test_shift_board_leaves_input_alone()
+	test_resolve_round_points_mode_banks_and_continues()
+	test_resolve_round_points_mode_target_wins()
+	test_resolve_round_both_hit_target_tie_goes_to_mover()
+	test_resolve_round_full_board_goes_to_points_leader()
+	test_resolve_round_classic_prefers_best_pattern()
+	test_resolve_round_does_not_modify_inputs()
+	# Run additions: reward shapes, per-player shapes, Wraparound, Rotate
+	test_reward_shape_counts()
+	test_reward_shapes_pay_once_per_round()
+	test_build_patterns_includes_reward_shapes()
+	test_player_tagged_patterns_only_complete_for_their_owner()
+	test_shift_board_wraparound()
+	test_rotate_board()
+	# Terrain tiles
+	test_shift_stops_at_walls()
+	test_shift_into_pits_and_gaps()
+	test_ice_keeps_pieces_sliding()
+	test_bolted_pieces_hold()
+	test_wraparound_needs_room()
+	test_apply_tiles()
+	test_board_full_ignores_closed_cells()
+	test_rotate_loses_pieces_on_closed_cells()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -442,6 +467,253 @@ func test_total_points() -> void:
 	_expect_eq(GameLogic.total_points([], 1), 0, "no entries should total 0")
 
 # ---------------------------------------------------------------------------
+# shift_board
+# ---------------------------------------------------------------------------
+
+# A 3-wide, 2-tall board so rows and columns can't be mixed up:
+#   1 2 0
+#   0 1 2
+func test_shift_board_each_direction() -> void:
+	var board := [1, 2, 0, 0, 1, 2]
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "up"), [0, 1, 2, 0, 0, 0],
+		"shift up should drop the top row and empty the bottom")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "down"), [0, 0, 0, 1, 2, 0],
+		"shift down should drop the bottom row and empty the top")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "left"), [2, 0, 0, 1, 2, 0],
+		"shift left should drop the left column and empty the right")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "right"), [0, 1, 2, 0, 0, 1],
+		"shift right should drop the right column and empty the left")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "sideways"), board,
+		"an unknown direction should leave the board as it was")
+
+func test_shift_board_leaves_input_alone() -> void:
+	var board := [1, 2, 0, 0, 1, 2]
+	GameLogic.shift_board(board, 3, 2, "left")
+	_expect_array_eq(board, [1, 2, 0, 0, 1, 2], "shift_board must not modify its input")
+
+# ---------------------------------------------------------------------------
+# resolve_round
+# ---------------------------------------------------------------------------
+
+# Lines worth 3 and corners worth 2 on a 3x3.
+func _scored_3x3() -> Array:
+	return GameLogic.build_patterns(3, 3, 3, {
+		"line": {"enabled": true, "points": 3},
+		"corners": {"enabled": true, "points": 2},
+	})
+
+func _empty_claims() -> Dictionary:
+	return {1: {}, 2: {}}
+
+func test_resolve_round_points_mode_banks_and_continues() -> void:
+	# X holds the top row; nothing else is complete.
+	var board := [1, 1, 1, 2, 2, 0, 0, 0, 0]
+	var r := GameLogic.resolve_round(board, _scored_3x3(), _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	_expect_eq(r["winner"], 0, "the round should go on below the target")
+	_expect_eq(r["points"][1], 3, "the row should bank 3 points")
+	_expect_eq(r["awarded"].size(), 1, "one condition should have paid out")
+	_expect_eq(r["claimed"][1].size(), 1, "the row should now be claimed by X")
+
+func test_resolve_round_points_mode_target_wins() -> void:
+	var board := [1, 1, 1, 2, 2, 0, 0, 0, 0]
+	var r := GameLogic.resolve_round(board, _scored_3x3(), _empty_claims(), {1: 0, 2: 0}, true, 3, 1)
+	_expect_eq(r["winner"], 1, "reaching the target should take the round")
+
+# One shift can push both players over the target at once; equal totals go to
+# whoever made the move.
+func test_resolve_round_both_hit_target_tie_goes_to_mover() -> void:
+	# X has the top row, O the bottom row, both unbanked.
+	var board := [1, 1, 1, 0, 0, 0, 2, 2, 2]
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, true, 3, 2)
+	_expect_eq(r["winner"], 2, "a dead-even double hit should go to the mover")
+	var r2 := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 2, 2: 0}, true, 3, 2)
+	_expect_eq(r2["winner"], 1, "with unequal totals the higher one should win")
+
+func test_resolve_round_full_board_goes_to_points_leader() -> void:
+	# A full board with no line for anyone.
+	var board := [1, 2, 1, 1, 2, 2, 2, 1, 1]
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 3}, true, 99, 1)
+	_expect_eq(r["winner"], 2, "a full board should go to whoever banked more")
+	var even := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 3, 2: 3}, true, 99, 1)
+	_expect_eq(even["winner"], -1, "a full board on equal points should be a draw")
+	var classic := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 3}, false, 99, 1)
+	_expect_eq(classic["winner"], -1, "in classic mode a full board is always a draw")
+
+# Classic mode credits the most valuable of several completed conditions.
+func test_resolve_round_classic_prefers_best_pattern() -> void:
+	# O holds all four corners and the left column; corners are worth more here.
+	var board := [2, 1, 2, 2, 1, 0, 2, 0, 2]
+	var patterns := GameLogic.build_patterns(3, 3, 3, {
+		"line": {"enabled": true, "points": 1},
+		"corners": {"enabled": true, "points": 5},
+	})
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, false, 99, 2)
+	_expect_eq(r["winner"], 2, "O should take the round")
+	_expect_eq(r["points"][2], 5, "the corners (5) should be credited over a line (1)")
+
+func test_resolve_round_does_not_modify_inputs() -> void:
+	var board := [1, 1, 1, 2, 2, 0, 0, 0, 0]
+	var claimed := _empty_claims()
+	var points := {1: 0, 2: 0}
+	GameLogic.resolve_round(board, _scored_3x3(), claimed, points, true, 99, 1)
+	_expect_eq(claimed[1].size(), 0, "resolve_round must not bank into the caller's claims")
+	_expect_eq(points[1], 0, "resolve_round must not add to the caller's points")
+
+# ---------------------------------------------------------------------------
+# Reward shapes and per-player shapes (runs)
+# ---------------------------------------------------------------------------
+
+# Every rotation and mirror image of each shape, at every position.
+func test_reward_shape_counts() -> void:
+	var offsets: Dictionary = GameLogic.SHAPE_OFFSETS
+	# An L has 8 orientations (4 turns x 2 mirrors), each fitting a 3x3 in 2
+	# places; a T has 4 orientations, also 2 places each.
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_L]).size(), 16, "L shapes on a 3x3")
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_T]).size(), 8, "T shapes on a 3x3")
+	# X cross and ring look the same every way up, and fill a 3x3 exactly.
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_X]).size(), 1, "X crosses on a 3x3")
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_RING]).size(), 1, "rings on a 3x3")
+	_expect_eq(GameLogic.shape_cells(4, 4, offsets[GameLogic.KIND_RING]).size(), 4, "rings on a 4x4")
+	_expect_array_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_RING])[0],
+		[0, 1, 2, 3, 5, 6, 7, 8], "the ring is the eight cells around the center")
+	# Nothing fits a board smaller than the shape.
+	_expect_eq(GameLogic.shape_cells(3, 2, offsets[GameLogic.KIND_X]).size(), 0, "no X cross fits a 3x2")
+
+# Overlapping L's on a crowded board are one achievement, not dozens.
+func test_reward_shapes_pay_once_per_round() -> void:
+	var patterns := GameLogic.reward_shape_patterns(GameLogic.KIND_L, 3, 3, 2)
+	for pattern in patterns:
+		_expect_eq(GameLogic.pattern_claim_key(pattern), GameLogic.KIND_L,
+			"every L should share one claim key")
+	# X fills the whole left column and bottom row: several L's at once.
+	var board := [1, 0, 0, 1, 0, 0, 1, 1, 1]
+	var paid := GameLogic.collect_unclaimed(board, patterns, {1: {}, 2: {}})
+	_expect_eq(paid.size(), 1, "several L's completed at once should pay once")
+
+func test_build_patterns_includes_reward_shapes() -> void:
+	var patterns := GameLogic.build_patterns(3, 3, 3, {
+		"x_cross": {"enabled": true, "points": 3},
+		"ring": {"enabled": false, "points": 4},
+	})
+	_expect_eq(patterns.size(), 1, "only the enabled reward shape should be built")
+	_expect_eq(String(patterns[0]["kind"]), GameLogic.KIND_X, "it should be the X cross")
+	_expect_eq(GameLogic.pattern_name(patterns[0]), "X cross", "reward shapes have display names")
+
+# In a run each side scores its own shapes: a pattern tagged for O is never
+# X's, however X fills it.
+func test_player_tagged_patterns_only_complete_for_their_owner() -> void:
+	var o_lines := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}}, 2)
+	for pattern in o_lines:
+		_expect_eq(GameLogic.pattern_player(pattern), 2, "every pattern should be tagged for O")
+	var x_row := [1, 1, 1, 0, 0, 0, 0, 0, 0]
+	var o_row := [2, 2, 2, 0, 0, 0, 0, 0, 0]
+	_expect_eq(GameLogic.pattern_owner(x_row, o_lines[0]), 0, "X filling O's line shouldn't own it")
+	_expect_eq(GameLogic.pattern_owner(o_row, o_lines[0]), 2, "O filling its own line should own it")
+	_expect_eq(GameLogic.collect_unclaimed(x_row, o_lines, {1: {}, 2: {}}).size(), 0,
+		"X shouldn't be paid for O's shapes")
+	var untagged := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	_expect_eq(GameLogic.pattern_player(untagged[0]), 0, "free-play patterns belong to either side")
+
+# The Wraparound relic: X's pieces come back on the far edge, O's still fall off.
+#   1 2 0
+#   2 0 1
+func test_shift_board_wraparound() -> void:
+	var board := [1, 2, 0, 2, 0, 1]
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "left", [1]), [2, 0, 1, 0, 1, 0],
+		"X's piece pushed off the left edge should reappear on the right; O's should fall off")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "right", [1]), [0, 1, 2, 1, 2, 0],
+		"X's piece pushed off the right edge should reappear on the left")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "up", [1]), [2, 0, 1, 1, 0, 0],
+		"X's piece pushed off the top should reappear at the bottom")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "down", [1]), [0, 0, 1, 1, 2, 0],
+		"X's piece pushed off the bottom should reappear at the top")
+
+# The Rotate item: a quarter turn clockwise.
+#   1 2 0      0 0 1
+#   0 0 0  ->  0 0 2
+#   0 0 0      0 0 0
+func test_rotate_board() -> void:
+	var board := [1, 2, 0, 0, 0, 0, 0, 0, 0]
+	_expect_array_eq(GameLogic.rotate_board(board, 3), [0, 0, 1, 0, 0, 2, 0, 0, 0],
+		"the top row should become the right-hand column")
+	var turned := board
+	for i in range(4):
+		turned = GameLogic.rotate_board(turned, 3)
+	_expect_array_eq(turned, board, "four quarter turns should come back to the start")
+
+# ---------------------------------------------------------------------------
+# Terrain tiles
+# ---------------------------------------------------------------------------
+# These use one-row boards (4 wide, 1 tall), so each case is a single line of
+# cells sliding left or right.
+
+func test_shift_stops_at_walls() -> void:
+	var walled := ["", "", "wall", ""]
+	_expect_array_eq(GameLogic.shift_board([0, 1, 0, 2], 4, 1, "left", [], walled), [1, 0, 0, 2],
+		"X slides left as usual; O stops against the wall")
+	# A piece held up by the wall holds up the piece behind it too.
+	_expect_array_eq(GameLogic.shift_board([0, 1, 2, 0], 4, 1, "left", [], ["wall", "", "", ""]),
+		[0, 1, 2, 0], "a blocked piece should block the one behind it")
+
+func test_shift_into_pits_and_gaps() -> void:
+	_expect_array_eq(GameLogic.shift_board([0, 0, 1, 2], 4, 1, "left", [], ["", "pit", "", ""]),
+		[0, 0, 2, 0], "X slides into the pit and is lost; O moves up behind it")
+	_expect_array_eq(GameLogic.shift_board([0, 0, 1, 0], 4, 1, "left", [], ["", "void", "", ""]),
+		[0, 0, 0, 0], "a gap swallows a piece like the edge does")
+
+func test_ice_keeps_pieces_sliding() -> void:
+	_expect_array_eq(GameLogic.shift_board([0, 0, 0, 1], 4, 1, "left", [], ["", "ice", "ice", ""]),
+		[1, 0, 0, 0], "a piece should keep sliding across ice until plain ground")
+	_expect_array_eq(GameLogic.shift_board([0, 1, 0, 0], 4, 1, "left", [], ["ice", "", "", ""]),
+		[0, 0, 0, 0], "ice at the edge slides a piece right off")
+	_expect_array_eq(GameLogic.shift_board([2, 0, 0, 1], 4, 1, "left", [], ["bolt", "ice", "ice", ""]),
+		[2, 1, 0, 0], "a sliding piece stops behind another piece")
+
+func test_bolted_pieces_hold() -> void:
+	var bolted := ["", "bolt", "", ""]
+	_expect_array_eq(GameLogic.shift_board([0, 1, 2, 0], 4, 1, "left", [], bolted), [0, 1, 2, 0],
+		"the bolted piece stays, and the one behind it can't pass")
+	_expect_array_eq(GameLogic.shift_board([0, 1, 2, 0], 4, 1, "right", [], bolted), [0, 1, 0, 2],
+		"the bolted piece stays while the other moves away")
+
+# Wraparound brings a piece back on the far edge only when there's room.
+func test_wraparound_needs_room() -> void:
+	_expect_array_eq(GameLogic.shift_board([1, 0, 0, 0], 4, 1, "left", [1], ["", "", "", "wall"]),
+		[0, 0, 0, 0], "a wall on the far edge leaves the wrapping piece nowhere to go")
+	_expect_array_eq(GameLogic.shift_board([1, 0, 0, 2], 4, 1, "left", [1], ["", "", "", "bolt"]),
+		[0, 0, 0, 2], "a bolted piece on the far edge leaves no room either")
+
+# 3x3 lines with a pit in the middle and gold in the top-left corner.
+func test_apply_tiles() -> void:
+	var tiles := ["gold", "", "", "", "pit", "", "", "", ""]
+	var lines := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	var fitted := GameLogic.apply_tiles(lines, tiles)
+	# The middle row, middle column and both diagonals all cross the pit.
+	_expect_eq(fitted.size(), 4, "lines through the pit should be dropped")
+	for pattern in fitted:
+		var expected := 4 if GameLogic.pattern_cells(pattern).has(0) else 3
+		_expect_eq(GameLogic.pattern_points(pattern), expected,
+			"%s should be worth %d" % [str(GameLogic.pattern_cells(pattern)), expected])
+	_expect_eq(GameLogic.pattern_points(lines[0]), 3, "apply_tiles must not change its input")
+	_expect_eq(GameLogic.apply_tiles(lines, []).size(), lines.size(), "no terrain changes nothing")
+
+func test_board_full_ignores_closed_cells() -> void:
+	var tiles := ["", "wall", "", "pit"]
+	_expect_true(GameLogic.is_board_full([1, 0, 2, 0], tiles), "only walls and pits are empty: full")
+	_expect_false(GameLogic.is_board_full([1, 0, 0, 0], tiles), "an open empty cell: not full")
+	# And so a round on a board like that still ends.
+	var r := GameLogic.resolve_round([1, 0, 2, 0], [], {1: {}, 2: {}}, {1: 2, 2: 1}, true, 99, 1, tiles)
+	_expect_eq(r["winner"], 1, "a full board with walls should go to whoever leads on points")
+
+func test_rotate_loses_pieces_on_closed_cells() -> void:
+	# X in the top-left would turn into the top-right, which is a wall.
+	var tiles := ["", "", "wall", "", "", "", "", "", ""]
+	var turned := GameLogic.rotate_board([1, 0, 0, 0, 0, 0, 0, 0, 0], 3, tiles)
+	_expect_eq(turned.count(1), 0, "a piece turned onto a wall should be lost")
+
+# ---------------------------------------------------------------------------
 # Tiny assertion helpers — each records a failure instead of aborting so one
 # bad test doesn't mask others.
 # ---------------------------------------------------------------------------
@@ -457,6 +729,14 @@ func _cells_of(patterns: Array) -> Array:
 func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
 	if actual != expected:
 		failures.append("%s (expected %s, got %s)" % [msg, str(expected), str(actual)])
+
+func _expect_true(value: bool, msg: String) -> void:
+	if not value:
+		failures.append("%s (expected true)" % msg)
+
+func _expect_false(value: bool, msg: String) -> void:
+	if value:
+		failures.append("%s (expected false)" % msg)
 
 func _expect_array_eq(actual: Array, expected: Array, msg: String) -> void:
 	if actual.size() != expected.size():

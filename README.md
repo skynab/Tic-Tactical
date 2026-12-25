@@ -1,7 +1,8 @@
 # Tic Tac Toe — Godot 4 Project
 
-A complete two-player Tic Tac Toe game built with Godot 4. Supports local
-hot-seat play out of the box, plus optional **online multiplayer** over
+A complete Tic Tac Toe game built with Godot 4. Supports local hot-seat play
+out of the box, a **computer opponent** at three difficulty levels, a
+single-player **roguelike run** mode, plus optional **online multiplayer** over
 WebSockets via a tiny relay server (see `relay_server/README.md`).
 
 The Godot project itself lives in the `tictactoe/` subfolder — everything
@@ -24,6 +25,66 @@ separate ~150-line Node.js service used only for online play.
 
 ## Features
 - Two-player local play (X and O take turns)
+- **Computer opponent** *(in the New Game dialog)*: the **Opponent** dropdown at the top of the dialog hands O to the computer at **Easy**, **Medium** or **Hard** (default: **Human (hot-seat)**). The computer pauses briefly ("O is thinking…") and then moves; your clicks and arrows are ignored on its turn, and the turn indicator reads **X (You)** / **O (CPU)**. It plays every rule the game has: it places, presses arrows (including to knock your pieces off the edge), values ★ cells, and plays both classic and points rounds.
+  - **Easy** chases its own shapes and only notices your threats about half the time, so it misses blocks.
+  - **Medium** always checks where you could score next and blocks reliably, but doesn't anticipate your arrows.
+  - **Hard** also sees your arrow replies, sets up double threats, and plays with almost no randomness.
+
+  The computer evaluates moves with the same rulebook the game scores with (`GameLogic.resolve_round`), so it can't misjudge a position. On boards bigger than 6x6 it only considers cells near the action, which keeps a 12x12 game responsive. Online games are always person against person: connecting switches the opponent back to Human and locks the dropdown.
+- **Roguelike runs** *(the **Start Run** button)*: a single-player ladder of **5 rounds** against the computer. You're X and always move first; every round is played to a points target, and each is tougher than the last: bigger boards, more scoring shapes, a smarter opponent, and in the boss round, fewer arrows for you. **Lose a round and you lose a heart**, then play that round again; lose all **3 hearts** and the run is over. A draw costs nothing and replays the round. A bar under the title shows the round, your hearts, the run's seed, what you and the computer each score, and your relics; a result screen after each loss or draw says what happened.
+
+  | Round | Board | Terrain | Computer scores | Target | Computer | Arrows (you / CPU) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1. Warm-up | 3x3, 3 in a row | plain | line 3, corners 2 | 3 | Easy | 3 / 1 |
+  | 2. Open Ground | 4x4, 3 in a row | 2 gold | line 3, 2x2 square 2 | 6 | Medium | 3 / 2 |
+  | 3. Ice Rink | 4x4, 3 in a row | 3 ice, 1 pit | line 3, square 2, diamond 2 | 8 | Hard | 3 / 3 |
+  | 4. The Donut | 5x5, 4 in a row | a hole in the middle, 2 gold | line 4, square 2, diamond 2, corners 3 | 9 | Hard | 3 / 3 |
+  | 5. Boss: The Grandmaster | 5x5, 4 in a row | 2 walls, 2 traps, 1 bolt | as round 4, plus T shape 2 and X cross 3 | 9 | Hard | 1 / 3 |
+
+  - **Terrain**: run boards carry tiles that change how a cell plays. Scattered tiles land on fresh cells every attempt (rolled from the seed); fixed ones, like the Donut's hole, come from a map. The run bar explains each tile on the board, and hovering a cell shows what it does.
+
+    | Tile | Looks like | Effect |
+    | --- | --- | --- |
+    | Wall | tan block | Can't be played on. Sliding pieces stop against it, and so do the pieces behind them. |
+    | Pit | black hole | Can't be played on. A piece that slides in is lost. |
+    | Gap | nothing at all | Not part of the board: no line or shape runs through it, and a piece that slides in is lost, as at the edge. This is how odd-shaped boards (like the Donut) are made. |
+    | Ice | blue, "ice" | A piece slid onto ice keeps sliding until it reaches plain ground, hits something, or goes off the edge. |
+    | Gold | gold, "+1" | Every shape through it is worth 1 more (2 gold cells, 2 more). |
+    | Trap | red, "trap" | Placing a mark here gives your opponent 1 point, once; then it's plain ground. |
+    | Bolt | steel, "bolt" | A piece on it never moves when the board shifts, and blocks the pieces behind it. |
+
+    Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one. A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), and its look-ahead slides pieces the way the terrain does. Free play stays plain.
+
+  - **Your build**: each side scores its **own** shapes. You start a run scoring only **In a row**; the computer scores the shapes in its round's column above. A shape's points on a board come from that round's table (a line is worth 4 on the 4-in-a-row boards), or its default if the round doesn't list it. After every round you win (except the last), the **reward screen** offers three cards; take one, or Skip:
+    1. **A new shape** (with its diagram), or once you've had a few, sometimes **+1 point** on a shape you already score. Besides Four corners, 2x2 square and Diamond, runs add four shapes of their own, each anywhere on the board in any rotation or mirror image, and each paying **once per round** however many you complete: **L shape** (2), **T shape** (2), **X cross** (3: a center and its four diagonal neighbors), and **Ring** (4: the eight cells around a center).
+    2. **A relic**, a rule that bends your way for the rest of the run (each can be held once):
+
+       | Relic | Effect |
+       | --- | --- |
+       | Quiver | +1 arrow use every round. |
+       | Head Start | Start every round with 1 point already banked. |
+       | Momentum | When one of your arrow presses scores, you get that arrow back. |
+       | Wraparound | When the board shifts, your pieces wrap to the far edge instead of falling off. |
+       | Star Seeker | ★ cells give you 2 arrow uses instead of 1. |
+       | First Strike | Place two marks on your first turn of every round. |
+       | Lucky Charm | The next round you lose costs no heart. Used up when it saves you. |
+
+    3. **An item**, or (half the time, when you've lost one) **a heart back**. Items stack, carry between rounds, and sit in an **item bar** above the board; using one doesn't end your turn, and they only work on your turn:
+
+       | Item | Effect |
+       | --- | --- |
+       | Eraser | Remove one of the computer's marks. |
+       | Convert *(rare)* | Turn one of the computer's marks into yours. |
+       | Double Move | Place two marks this turn. |
+       | Rotate | Turn the whole board a quarter turn clockwise. |
+
+       Eraser and Convert need a target: press the item, then click one of O's marks (they're outlined in orange); press the item again to cancel.
+
+    The computer knows which shapes belong to whom, so it doesn't chase or block shapes that pay nobody, and its look-ahead accounts for your Wraparound. The offers are rolled from the run seed too, so a seed replays the same choices.
+
+  - **Seeds**: every random roll in a run (the ★ layout, the computer's choices, the reward offers) comes from the run's seed, shown in the run bar. Leave the seed box blank for a random six-digit seed, or type one (a number or any word) to replay a run. Each replay of a round gets its own seed derived from the run's, so a retry isn't the identical board.
+  - **During a run**, New Game, Reset Scores and the multiplayer controls are locked, and the **Start Run** button becomes **Abandon Run**. When the run ends, won, lost or abandoned, the free-play settings you had before it are put back.
+  - **Tuning**: the ladder is the `ROUNDS` table at the top of `RunState.gd`, one dictionary per round. It was balanced with AI-vs-AI play, a Medium AI standing in for a reasonable player. Moving first is a big edge on these boards, so later rounds lean on the Hard AI and fewer arrows for you rather than letting the computer start (which made rounds close to unwinnable). Because you start with lines only and grow stronger each round, rounds 1-2 are gentle and the boss is the steepest step, terrain included: in simulation a reasonable player with a good build takes the boss a bit under half the time and a strong player about three times in four, while a poor build does far worse (that's before relics and items, which the simulation doesn't model). The terrain ramps with the ladder: plain, gold, ice with a pit, a holed board, then walls, traps and a bolt. Expect to retune it once real people play it. The reward pools (`SHAPE_REWARDS`, `RELICS`, `ITEMS`) sit just above the ladder. A round's terrain is its `map` (one string per row; see `MAP_LEGEND`) and/or its `terrain` (tile kind → how many to scatter). `tests/test_run_state.gd` checks that every round can actually be set up.
 - Winning line highlights when someone wins
 - Score tracking across rounds (X wins / O wins / Draws)
 - **New Game Settings dialog**: clicking **New Game** opens a popup that holds every game-config option in one place — Grid Size, Arrow Uses per Player, Arrows End Turn, Corner Bonus, and the **win conditions** (which shapes count and what each is worth). The controls are pre-filled with the currently-applied settings every time you open the dialog. Click **Start Game** to apply the settings and reset the board, or **Cancel** to discard any changes and leave the current game alone.
@@ -33,7 +94,7 @@ separate ~150-line Node.js service used only for online play.
   - On startup the game shrinks its window to fit the desktop's **usable** area (accounting for the taskbar and the title bar) and re-centers it. Without this the window opened taller than the desktop on an ordinary 1080p screen — a 1040px window plus a 39px title bar against 1040px of usable height — and the bottom row of controls, **New Game** included, sat below the edge of the screen where they couldn't be reached or scrolled to.
 
   The window is freely resizable down to a 400x500 floor. If you add rows to the layout, keep the design resolution in step with them — `tests/test_main_scene.gd` fails if the content grows taller than the design viewport, which is what stops this regressing.
-- **Turn indicator**: two chips near the top of the screen showing **X** and **O**. The active player's chip lights up with a bright player-colored border, a tinted background, and a full-color letter; the inactive chip is dimmed. When the game ends both chips are dimmed.
+- **Turn indicator**: two chips near the top of the screen showing **X** and **O**. The active player's chip lights up with a bright player-colored border, a tinted background, and a full-color letter; the inactive chip is dimmed. When the game ends both chips are dimmed. Against the computer the chips read **X (You)** and **O (CPU)** (and widen to fit).
 - Directional shift arrows (▲ ▼ ◀ ▶) that slide every piece one cell in that direction; pieces sliding off the edge are removed
 - **Per-player arrow-use limit** *(in the New Game dialog)*: a SpinBox lets you set how many times each player can click an arrow per game (default **3**). Remaining counts for each player are shown above the board. When a player runs out, the arrows disable on their turn.
 - **Arrows end turn toggle** *(in the New Game dialog)*: a CheckBox (**on by default**). When enabled (default), pressing an arrow also ends the current player's turn — just like placing a piece. When disabled, a player can keep pressing arrows until they run out of uses or place a piece.
@@ -74,8 +135,10 @@ Inside `tictactoe/`:
 - `project.godot` — Godot project config (registers the `Multiplayer` autoload)
 - `Main.tscn` — Main scene with all UI nodes
 - `Main.gd` — Game logic (win detection, score, turn management, network input gating)
-- `GameLogic.gd` — Pure static helpers (win-condition generation, corner/edge indices, winner detection, point scoring and claim tracking). Lives here so the unit tests can exercise it without the scene tree.
-- `Cell.gd` — Individual board cell button behavior
+- `GameLogic.gd` — Pure static helpers (win-condition generation including the run's reward shapes, per-player shape sets, corner/edge indices, winner detection, point scoring and claim tracking, board shifting (with optional wraparound) and rotating, terrain tiles (`TILE_*`: how slides, shapes and a full board work with walls, pits, gaps, ice, gold, traps and bolts), and `resolve_round`, the one rulebook that scores a position and decides the round, shared by `Main.gd` and the computer opponent). Lives here so the unit tests can exercise it without the scene tree.
+- `AIPlayer.gd` — The computer opponent. Pure and stateless like `GameLogic.gd`: `choose_move` takes a snapshot of the round and returns a placement or an arrow press, which `Main.gd` plays through the same handlers a click uses. The difficulty knobs are the `PROFILES` table at the top.
+- `RunState.gd` — Roguelike-run bookkeeping: the round ladder (`ROUNDS`), hearts, progress, per-round seeds, each round's terrain (`round_tiles`), your build (shapes, relics, items), and the reward offers. No nodes or UI; `Main.gd` owns one while a run is in progress and applies the relics and items in play.
+- `Cell.gd` — Individual board cell button behavior, including how each terrain tile is drawn (`set_tile`)
 - `PatternIcon.gd` — Draws the small win-condition diagrams in the New Game dialog (a miniature board with the shape's cells lit). Pure `_draw()`, no child nodes.
 - `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive). Edit `RELAY_URL` at the top to point at your deployed relay.
 - `tests/` — GDScript tests and the headless runner: `test_game_logic.gd` (pure board math), `test_main_scene.gd` (integration tests that instantiate `Main.tscn` and play moves through it), `run_tests.gd` (runner).
@@ -111,10 +174,12 @@ godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ```
 
 ## Running Tests
-Two suites run from the same headless runner:
+Four suites run from the same headless runner:
 
-- **`test_game_logic.gd`** — the pure board math in `GameLogic.gd`: win-line generation for every grid mode, corner and edge indices, winner detection (row/column/diagonal/draw/in-progress plus the 4x4 square and diamond cases), scored-pattern construction, the combinatorics behind "any N side squares", and the claim bookkeeping that stops a shape from paying twice.
-- **`test_main_scene.gd`** — integration tests that instantiate `Main.tscn` and play moves through it. These cover the things pure functions can't see: that every node path in the scene/script wiring resolves, that classic and points modes reach the right verdicts, that shifting can't farm the same line repeatedly, that New Game clears banked points, and that the New Game dialog is still big enough for the controls it holds.
+- **`test_game_logic.gd`** — the pure board math in `GameLogic.gd`: win-line generation for every grid mode, corner and edge indices, winner detection (row/column/diagonal/draw/in-progress plus the 4x4 square and diamond cases), scored-pattern construction, the combinatorics behind "any N side squares", and the claim bookkeeping that stops a shape from paying twice. Also board shifting (including wraparound) and rotating, `resolve_round` (banking, targets, tie-breaks, full-board verdicts), the reward shapes (every orientation counted, paying once per round), and per-player shapes completing only for their owner. Plus terrain: slides against walls, into pits and gaps, across ice and around bolts, Wraparound needing room on the far edge, shapes dropped or paid extra by the terrain, a full board ignoring closed cells, and Rotate losing pieces turned onto closed cells.
+- **`test_ai.gd`** — the computer opponent: every level takes an immediate win, Medium and Hard always stop an immediate loss (by blocking or by shifting the threat away), it presses an arrow when only an arrow wins, it never offers an illegal move, the same seed gives the same move, big boards are pruned, Hard beats Easy over a fixed set of games, it ignores shapes only the other side scores (while still blocking the ones that matter), and it simulates Wraparound. On terrain it never plays a closed cell, stays off a trap that would hand you the round (and off traps generally when nothing's at stake), and slides pieces into pits in its look-ahead.
+- **`test_run_state.gd`** — the run rules: winning advances, losing costs a heart and replays, draws are free, running out of hearts ends the run, round seeds are stable and distinct, seed parsing, a sanity check that every round in the ladder can be set up and won, and the build: starting with lines only, three distinct seeded offers after a win (none after a loss or the final win), offers never repeating what you hold, taking each kind of reward, heart caps, the Lucky Charm, each side's shape values, the Quiver, and spending items. And terrain: maps and scatters laid out correctly, seeded, fresh on replays, summarized in round previews, and a check that every round's terrain (over 20 seeds) still leaves both sides something to score.
+- **`test_main_scene.gd`** — integration tests that instantiate `Main.tscn` and play moves through it. These cover the things pure functions can't see: that every node path in the scene/script wiring resolves, that classic and points modes reach the right verdicts, that shifting can't farm the same line repeatedly, that New Game clears banked points, and that the New Game dialog is still big enough for the controls it holds. Also the computer opponent in the real scene (it replies, blocks, ignores your clicks on its turn, and switches off when you connect online) and the run flow end to end: setting up each round, hearts, the result screens, restoring free play, the same seed arming the same ★ cells, the layout fitting with the run bar showing, and a whole run round played to a finish. And the build in play: each side scoring its own shapes, the reward screen (fits, and a taken shape scores next round), every relic's effect (Head Start, Quiver, First Strike, Momentum, Wraparound, Star Seeker, Lucky Charm), every item (Eraser and Convert targeting, Double Move, Rotate), items locked on the computer's turn, and the layout fitting with a full build. And terrain in play: free play stays plain, the Donut's hole (not drawn, not playable, no shapes through it), gold paying extra, traps going off once, ice/pit/wall slides on a real board, the computer never playing a closed cell on the boss board, terrain clearing after a run, and the layout fitting with every tile explained.
 
 To run them locally (from the repo root):
 

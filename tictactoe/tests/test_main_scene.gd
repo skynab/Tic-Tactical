@@ -36,6 +36,47 @@ func run_all(root: Window) -> Array:
 	test_win_condition_diagrams(root)
 	test_diagrams_dim_when_condition_is_off(root)
 	test_export_presets_match_the_build_workflow(root)
+	test_placed_marks_keep_their_color(root)
+	# Computer opponent
+	test_opponent_defaults_to_human(root)
+	test_computer_replies_to_your_move(root)
+	test_computer_blocks_in_the_real_game(root)
+	test_clicks_are_ignored_on_the_computers_turn(root)
+	test_connecting_switches_the_computer_off(root)
+	# Roguelike run
+	test_starting_a_run_sets_up_round_one(root)
+	test_winning_a_run_round_moves_on(root)
+	test_losing_a_run_round_costs_a_heart(root)
+	test_losing_every_heart_returns_to_free_play(root)
+	test_abandoning_a_run_restores_free_play(root)
+	test_same_run_seed_same_board(root)
+	test_layout_fits_during_a_run(root)
+	test_a_run_round_plays_to_a_finish(root)
+	# Run builds: per-side shapes, rewards, relics, items
+	test_each_side_scores_its_own_shapes(root)
+	test_taking_a_shape_reward_adds_it(root)
+	test_reward_screen_fits(root)
+	test_head_start_and_quiver(root)
+	test_first_strike_places_two(root)
+	test_momentum_refunds_a_scoring_arrow(root)
+	test_wraparound_keeps_your_pieces(root)
+	test_star_seeker_doubles_the_bonus(root)
+	test_lucky_charm_in_the_result_screen(root)
+	test_eraser_item(root)
+	test_convert_item(root)
+	test_double_move_item(root)
+	test_rotate_item(root)
+	test_items_wait_for_your_turn(root)
+	test_layout_fits_with_a_full_build(root)
+	# Terrain
+	test_free_play_has_no_terrain(root)
+	test_the_donut_has_a_hole(root)
+	test_gold_pays_extra(root)
+	test_traps_go_off_once(root)
+	test_terrain_shapes_slides_in_play(root)
+	test_computer_stays_off_closed_cells(root)
+	test_terrain_clears_after_the_run(root)
+	test_layout_fits_with_every_tile(root)
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -461,6 +502,640 @@ func test_export_presets_match_the_build_workflow(_root: Window) -> void:
 			"build.yml exports a preset named \"%s\" but export_presets.cfg has %s"
 			% [expected, str(names)])
 
+# A placed mark disables its cell, and a disabled button draws its text in
+# the theme's grey unless told otherwise. X should stay blue and O orange.
+func test_placed_marks_keep_their_color(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [4, 0])
+	var x_cell: Button = main.cells[4]
+	var o_cell: Button = main.cells[0]
+	_expect_true(x_cell.disabled, "a placed mark should disable its cell")
+	_expect_eq(x_cell.get_theme_color("font_disabled_color"), x_cell.COLOR_X,
+		"a placed X should still draw in X's color")
+	_expect_eq(o_cell.get_theme_color("font_disabled_color"), o_cell.COLOR_O,
+		"a placed O should still draw in O's color")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Computer opponent
+# ---------------------------------------------------------------------------
+
+# Hot-seat stays the default, so the game plays as it always has until the
+# player picks a computer opponent.
+func test_opponent_defaults_to_human(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.ai_level, main.Opponent.HUMAN, "the default opponent should be a human")
+	_expect_eq(main.opponent_option.get_selected_id(), main.Opponent.HUMAN,
+		"the dialog should show a human opponent by default")
+	_free_main(root, main)
+
+func test_computer_replies_to_your_move(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.MEDIUM)
+	_expect_eq(main.ai_level, main.Opponent.MEDIUM, "New Game should apply the chosen opponent")
+	main._on_cell_pressed(4)
+	_expect_eq(main.board.count(1), 1, "X's mark should be on the board")
+	_expect_eq(main.board.count(2), 1, "the computer should have answered with one O")
+	_expect_eq(main.current_player, 1, "play should be back with X")
+	_expect_eq(main.turn_o_label.text, "O (CPU)", "the O chip should say it's the computer")
+	_free_main(root, main)
+
+# Set up "X threatens the top row" by hand and hand the move to the computer.
+func test_computer_blocks_in_the_real_game(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.MEDIUM)
+	# Arrows are spent, so placing on 2 is the only way to stop the row.
+	main.shifts_left = {1: 0, 2: 0}
+	main.board[0] = 1; main.board[1] = 1; main.board[4] = 2; main.board[8] = 1
+	main._refresh_cells()
+	main.current_player = 2
+	main._maybe_schedule_ai()
+	_expect_eq(main.board[2], 2, "the computer should block the top row at 2")
+	_expect_eq(main.current_player, 1, "the computer's move should end its turn")
+	_free_main(root, main)
+
+# While the computer is thinking, the board and arrows are its, not yours.
+func test_clicks_are_ignored_on_the_computers_turn(root: Window) -> void:
+	var main := _make_main(root)
+	# A long delay keeps the computer "thinking" for the rest of the test.
+	main.ai_move_delay = 60.0
+	_select_opponent(main, main.Opponent.EASY)
+	main._on_cell_pressed(4)
+	_expect_eq(main.current_player, 2, "it should be the computer's turn")
+	_expect_true(main.status_label.text.contains("thinking"),
+		"the status line should say the computer is thinking, got: %s" % main.status_label.text)
+	main._on_cell_pressed(0)
+	_expect_eq(main.board[0], 0, "a click on the computer's turn should be ignored")
+	main._on_shift("left")
+	_expect_eq(main.board[4], 1, "an arrow on the computer's turn should be ignored")
+	_expect_true(main.shift_left_button.disabled, "arrows should be disabled on the computer's turn")
+	_free_main(root, main)
+
+# Online play is always person against person.
+func test_connecting_switches_the_computer_off(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.HARD)
+	main._on_mp_join_succeeded()
+	_expect_eq(main.ai_level, main.Opponent.HUMAN, "joining a room should switch the computer off")
+	_expect_eq(main.opponent_option.get_selected_id(), main.Opponent.HUMAN,
+		"the dialog should show a human opponent once connected")
+	_expect_true(main.opponent_option.disabled, "the opponent can't be changed while connected")
+	_expect_true(main.run_button.disabled, "a run can't start while connected")
+	main._on_mp_disconnected("test over")
+	_expect_false(main.opponent_option.disabled, "the opponent can be changed again after leaving")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Roguelike run
+# ---------------------------------------------------------------------------
+
+func test_starting_a_run_sets_up_round_one(root: Window) -> void:
+	var main := _make_run_main(root, 12345)
+	var spec: Dictionary = RunState.ROUNDS[0]
+	_expect_true(main.run != null, "a run should be in progress")
+	_expect_eq(main.run.run_seed, 12345, "the run should use the seed it was given")
+	_expect_eq(main.grid_cols, int(spec["cols"]), "round 1's board width")
+	_expect_eq(main.grid_rows, int(spec["rows"]), "round 1's board height")
+	_expect_eq(main.win_length, int(spec["k"]), "round 1's line length")
+	_expect_eq(main.win_mode, main.WinMode.POINTS, "run rounds are played to a points target")
+	_expect_eq(main.points_target, int(spec["target"]), "round 1's points target")
+	_expect_eq(main.ai_level, int(spec["ai"]), "round 1's computer level")
+	_expect_eq(main.shifts_left[1], int(spec["player_arrows"]), "your arrows for round 1")
+	_expect_eq(main.shifts_left[2], int(spec["enemy_arrows"]), "the computer's arrows for round 1")
+	_expect_true(main.run_row.visible, "the run bar should show during a run")
+	_expect_true(main.run_round_label.text.contains(String(spec["name"])),
+		"the run bar should name the round, got: %s" % main.run_round_label.text)
+	_expect_true(main.run_seed_label.text.contains("12345"), "the run bar should show the seed")
+	_expect_false(main.get_node("VBox/MPRow").visible, "multiplayer controls should hide during a run")
+	_expect_true(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game is locked during a run")
+	_expect_true(main.get_node("VBox/ButtonRow/ResetScoresButton").disabled, "Reset Scores is locked during a run")
+	_expect_eq(main.run_button.text, "Abandon Run", "the run button should offer to abandon")
+	_free_main(root, main)
+
+# Winning a round mid-run goes to the reward screen; skipping it starts the
+# next round with nothing added.
+func test_winning_a_run_round_moves_on(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.PLAYER)
+	_expect_false(main.run_result_dialog.visible, "a win mid-run shouldn't show the plain result screen")
+	_expect_true(main.reward_dialog.visible, "a win mid-run should show the reward screen")
+	var next: Dictionary = RunState.ROUNDS[1]
+	_expect_true(main.reward_intro_label.text.contains(String(next["name"])),
+		"the reward screen should preview the next round")
+	main._skip_reward()
+	_expect_eq(main.run.round_number(), 2, "skipping the reward should start round 2")
+	_expect_eq(main.run.shapes.size(), 1, "skipping should add no shapes")
+	_expect_eq(main.grid_cols, int(next["cols"]), "round 2's board should be set up")
+	_expect_eq(main.ai_level, int(next["ai"]), "round 2's computer level should be set")
+	_expect_false(main.game_over, "round 2 should be ready to play")
+	_free_main(root, main)
+
+func test_losing_a_run_round_costs_a_heart(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.COMPUTER)
+	_expect_eq(main.run_result_dialog.title, "Round lost", "the result screen should say you lost")
+	main._on_run_result_closed()
+	_expect_eq(main.run.hearts, RunState.STARTING_HEARTS - 1, "a loss should cost a heart")
+	_expect_eq(main.run.round_number(), 1, "a loss should replay the round")
+	_expect_true(main.run_hearts_label.text.contains("%d/" % (RunState.STARTING_HEARTS - 1)),
+		"the run bar should show the hearts left, got: %s" % main.run_hearts_label.text)
+	_expect_false(main.game_over, "the replay should be ready to play")
+	_free_main(root, main)
+
+# Losing the run puts back exactly the free-play game that was set up before.
+func test_losing_every_heart_returns_to_free_play(root: Window) -> void:
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	_select_grid_mode(main, main.GridMode.FOUR)
+	_configure(main, main.WinMode.FIRST, 5, {"line": {"enabled": true, "points": 3}})
+	main.start_run(99)
+	for i in range(RunState.STARTING_HEARTS):
+		main._end_round(RunState.COMPUTER)
+		main._on_run_result_closed()
+	_expect_true(main.run == null, "running out of hearts should end the run")
+	_expect_eq(main.grid_cols, 4, "the free-play 4x4 board should be back")
+	_expect_eq(main.win_mode, main.WinMode.FIRST, "the free-play round rule should be back")
+	_expect_eq(main.ai_level, main.Opponent.HUMAN, "the free-play opponent should be back")
+	_expect_false(main.run_row.visible, "the run bar should hide after the run")
+	_expect_true(main.get_node("VBox/MPRow").visible, "multiplayer controls should come back")
+	_expect_false(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game should unlock")
+	_expect_eq(main.run_button.text, "Start Run", "the run button should offer a new run")
+	_free_main(root, main)
+
+func test_abandoning_a_run_restores_free_play(root: Window) -> void:
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	_select_opponent(main, main.Opponent.HARD)
+	main.start_run(5)
+	main.end_run()
+	_expect_true(main.run == null, "abandoning should end the run")
+	_expect_eq(main.ai_level, main.Opponent.HARD, "the free-play opponent should be restored")
+	_expect_eq(main.grid_cols, 3, "the free-play board should be restored")
+	_expect_false(main.game_over, "a fresh free-play game should be ready")
+	_free_main(root, main)
+
+# Round 2 rolls its ★ cells at random; the same run seed rolls the same ones.
+func test_same_run_seed_same_board(root: Window) -> void:
+	var layouts: Array = []
+	for attempt in range(2):
+		var main := _make_run_main(root, 2468)
+		main._end_round(RunState.PLAYER)
+		main._skip_reward()
+		var armed: Array = main.bonus_armed.keys()
+		armed.sort()
+		layouts.append(armed)
+		_free_main(root, main)
+	_expect_eq(str(layouts[1]), str(layouts[0]), "the same run seed should arm the same ★ cells")
+
+# The run bar adds a row, so the layout has to fit the design viewport with
+# it showing too.
+func test_layout_fits_during_a_run(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+	var design := _design_viewport()
+	_expect_true(needed.y + 16.0 <= design.y,
+		"during a run the layout needs %dpx of height but the design viewport is %d"
+		% [int(needed.y), int(design.y)])
+	_free_main(root, main)
+
+# Play a whole run round through the real scene: X is driven by a Hard AI
+# standing in for the player, O by the game's own computer opponent. Checks
+# that turns hand over, the round finishes, and the run records the result.
+func test_a_run_round_plays_to_a_finish(root: Window) -> void:
+	var main := _make_run_main(root, 777)
+	var stand_in := RandomNumberGenerator.new()
+	stand_in.seed = 1
+	for _turn in range(100):
+		if main.game_over:
+			break
+		_expect_eq(main.current_player, 1, "after each computer reply it should be X's turn")
+		var move: Dictionary = AIPlayer.choose_move({
+			"board": main.board, "cols": main.grid_cols, "rows": main.grid_rows,
+			"patterns": main.win_patterns, "claimed": main.claimed_patterns,
+			"round_points": main.round_points, "points_mode": true,
+			"target": main.points_target, "player": 1, "shifts_left": main.shifts_left,
+			"arrows_end_turn": main.arrows_end_turn, "difficulty": AIPlayer.HARD,
+		}, stand_in)
+		if String(move["type"]) == "shift":
+			main._on_shift(String(move["dir"]))
+		else:
+			main._on_cell_pressed(int(move["index"]))
+	_expect_true(main.game_over, "the round should finish")
+	_expect_true(main.run.last_outcome != "", "the run should have recorded the round")
+	_expect_true(main.run_result_dialog.visible or main.reward_dialog.visible,
+		"a result or reward screen should be showing")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Run builds
+# ---------------------------------------------------------------------------
+
+# You start with lines; the computer scores its round's shapes.
+func test_each_side_scores_its_own_shapes(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	var mine: Dictionary = {}
+	var theirs: Dictionary = {}
+	for pattern in main.win_patterns:
+		var owner := GameLogic.pattern_player(pattern)
+		_expect_true(owner == 1 or owner == 2, "every run pattern should belong to one side")
+		if owner == 1:
+			mine[String(pattern["kind"])] = true
+		else:
+			theirs[String(pattern["kind"])] = true
+	_expect_eq(mine.keys(), [GameLogic.KIND_LINE], "you should score only lines at the start")
+	var round_kinds: Array = (RunState.ROUNDS[0]["shapes"] as Dictionary).keys()
+	round_kinds.sort()
+	var their_kinds: Array = theirs.keys()
+	their_kinds.sort()
+	_expect_eq(their_kinds, round_kinds, "the computer should score its round's shapes")
+	_expect_true(main.run_you_label.text.contains("In a row"), "the run bar should list your shapes")
+	_expect_true(main.run_cpu_label.text.contains("Four corners"), "the run bar should list the computer's")
+	_free_main(root, main)
+
+func test_taking_a_shape_reward_adds_it(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.PLAYER)
+	_expect_eq(main.reward_cards.get_child_count(), RunState.OFFER_COUNT, "one card per offer")
+	var kind := String(main.run.offers[0]["kind"])
+	main._take_reward(0)
+	_expect_false(main.reward_dialog.visible, "taking a reward should close the screen")
+	_expect_eq(main.run.round_number(), 2, "taking a reward should start the next round")
+	var scored := false
+	for pattern in main.win_patterns:
+		if GameLogic.pattern_player(pattern) == 1 and String(pattern["kind"]) == kind:
+			scored = true
+			break
+	_expect_true(scored, "round 2 should score the %s you took" % kind)
+	_expect_true(main.run_you_label.text.contains(String(GameLogic.KIND_NAMES[kind])),
+		"the run bar should list the new shape, got: %s" % main.run_you_label.text)
+	_free_main(root, main)
+
+func test_reward_screen_fits(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.PLAYER)
+	var dialog: Window = main.reward_dialog
+	var needed: Vector2 = dialog.get_contents_minimum_size()
+	_expect_true(float(dialog.size.x) >= needed.x and float(dialog.size.y) >= needed.y,
+		"the reward screen (%s) should be big enough for its cards (%s)" % [str(dialog.size), str(needed)])
+	var design := _design_viewport()
+	_expect_true(dialog.size.x <= design.x and dialog.size.y <= design.y,
+		"the reward screen (%s) should fit the viewport" % str(dialog.size))
+	_free_main(root, main)
+
+# Relics that act when a round starts.
+func test_head_start_and_quiver(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.apply_reward({"type": "relic", "id": "head_start"})
+	main.run.apply_reward({"type": "relic", "id": "quiver"})
+	_replay_round(main)
+	_expect_eq(main.round_points[1], 1, "Head Start should bank a point at the start")
+	_expect_eq(main.round_points[2], 0, "the computer gets no head start")
+	_expect_eq(main.shifts_left[1], int(RunState.ROUNDS[0]["player_arrows"]) + 1,
+		"the Quiver should add an arrow use")
+	_free_main(root, main)
+
+func test_first_strike_places_two(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.apply_reward({"type": "relic", "id": "first_strike"})
+	_replay_round(main)
+	_expect_true(main.status_label.text.contains("place 2 marks"),
+		"the status should say you place two, got: %s" % main.status_label.text)
+	main._on_cell_pressed(0)
+	_expect_eq(main.current_player, 1, "after the first mark it should still be your turn")
+	_expect_eq(main.board.count(2), 0, "the computer shouldn't have moved yet")
+	main._on_cell_pressed(8)
+	_expect_eq(main.board.count(1), 2, "both marks should be down")
+	_expect_eq(main.board.count(2), 1, "then the computer replies")
+	_expect_eq(main.current_player, 1, "and it's your turn again")
+	# Only the first turn gets it.
+	var before: int = main.board.count(2)
+	var empty: int = main.board.find(0)
+	main._on_cell_pressed(empty)
+	_expect_eq(main.board.count(2), before + 1, "later turns are one mark each")
+	_free_main(root, main)
+
+# Round 2's board (4x4, 3 in a row, target 6) so one line doesn't end it.
+func test_momentum_refunds_a_scoring_arrow(root: Window) -> void:
+	var main := _make_round2_main(root)
+	main.run.apply_reward({"type": "relic", "id": "momentum"})
+	main.ai_move_delay = 60.0
+	# X holds row 1, columns 0-2. Sliding it up lands it on a fresh line.
+	for i in range(main.board.size()):
+		main.board[i] = 0
+	main.board[4] = 1; main.board[5] = 1; main.board[6] = 1
+	main._refresh_cells()
+	var arrows: int = main.shifts_left[1]
+	main._on_shift("up")
+	_expect_eq(main.round_points[1], 3, "the slid line should score")
+	_expect_eq(main.shifts_left[1], arrows, "Momentum should give back the arrow that scored")
+	# A shift that scores nothing costs the arrow as usual: sliding left pushes
+	# one of the three off, leaving no line.
+	main.current_player = 1
+	main._on_shift("left")
+	_expect_eq(main.shifts_left[1], arrows - 1, "an arrow that doesn't score is spent")
+	_free_main(root, main)
+
+func test_wraparound_keeps_your_pieces(root: Window) -> void:
+	var main := _make_round2_main(root)
+	main.run.apply_reward({"type": "relic", "id": "wraparound"})
+	main.ai_move_delay = 60.0
+	for i in range(main.board.size()):
+		main.board[i] = 0
+	main.board[0] = 1   # row 0, left edge: X
+	main.board[4] = 2   # row 1, left edge: O
+	main._refresh_cells()
+	main._on_shift("left")
+	_expect_eq(main.board[3], 1, "your piece should wrap to the right edge")
+	_expect_eq(main.board.count(2), 0, "the computer's piece should fall off as usual")
+	_free_main(root, main)
+
+func test_star_seeker_doubles_the_bonus(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.apply_reward({"type": "relic", "id": "star_seeker"})
+	_replay_round(main)
+	# Round 1 arms the four corners with a ★.
+	var arrows: int = main.shifts_left[1]
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(0)
+	_expect_eq(main.shifts_left[1], arrows + 2, "a ★ should give 2 arrows with Star Seeker")
+	_free_main(root, main)
+
+func test_lucky_charm_in_the_result_screen(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.apply_reward({"type": "relic", "id": "lucky_charm"})
+	main._end_round(RunState.COMPUTER)
+	_expect_eq(main.run.hearts, RunState.STARTING_HEARTS, "the charm should save the heart")
+	_expect_true(main.run_result_dialog.dialog_text.contains("Lucky Charm"),
+		"the result screen should say the charm saved you")
+	_free_main(root, main)
+
+func test_eraser_item(root: Window) -> void:
+	var main := _make_item_main(root, "eraser")
+	main._on_item_pressed("eraser")
+	_expect_eq(main._targeting_item, "eraser", "the Eraser should wait for a target")
+	_expect_true(main.status_label.text.contains("pick one of O's marks"),
+		"the status should ask for a target, got: %s" % main.status_label.text)
+	var target_cell: Button = main.cells[_o_cell(main)]
+	_expect_false(target_cell.disabled, "O's mark should take the click")
+	_expect_eq((target_cell.get_theme_stylebox("normal") as StyleBoxFlat).border_color, target_cell.COLOR_O,
+		"O's mark should be outlined as a target")
+	main._on_cell_pressed(main.board.find(0))   # an empty cell isn't a target
+	_expect_eq(main._targeting_item, "eraser", "clicking a non-target should keep waiting")
+	main._on_cell_pressed(_o_cell(main))
+	_expect_eq(main.board.count(2), 0, "the computer's mark should be gone")
+	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_expect_eq(main.run.item_count("eraser"), 0, "the Eraser should be used up")
+	_expect_false(main.items_row.visible, "with no items left the bar should hide")
+	_free_main(root, main)
+
+func test_convert_item(root: Window) -> void:
+	var main := _make_item_main(root, "convert")
+	var target := _o_cell(main)
+	main._on_item_pressed("convert")
+	main._on_cell_pressed(target)
+	_expect_eq(main.board[target], 1, "the computer's mark should become yours")
+	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_free_main(root, main)
+
+func test_double_move_item(root: Window) -> void:
+	var main := _make_item_main(root, "double_move")
+	main.ai_move_delay = 0.0
+	main._on_item_pressed("double_move")
+	var o_marks: int = main.board.count(2)
+	main._on_cell_pressed(main.board.find(0))
+	_expect_eq(main.current_player, 1, "Double Move should leave you on turn after one mark")
+	_expect_eq(main.board.count(2), o_marks, "the computer shouldn't have replied yet")
+	main._on_cell_pressed(main.board.find(0))
+	_expect_true(main.board.count(2) > o_marks or main.game_over,
+		"after the second mark the turn should pass")
+	_free_main(root, main)
+
+func test_rotate_item(root: Window) -> void:
+	var main := _make_item_main(root, "rotate")
+	var before: Array = main.board.duplicate()
+	main._on_item_pressed("rotate")
+	_expect_eq(str(main.board), str(GameLogic.rotate_board(before, main.grid_cols)),
+		"the board should turn a quarter clockwise")
+	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_free_main(root, main)
+
+func test_items_wait_for_your_turn(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.apply_reward({"type": "item", "id": "rotate"})
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(4)
+	_expect_eq(main.current_player, 2, "it should be the computer's turn")
+	var button: Button = main.items_row.get_child(0)
+	_expect_true(button.disabled, "items should be disabled on the computer's turn")
+	main._on_item_pressed("rotate")
+	_expect_eq(main.run.item_count("rotate"), 1, "pressing an item on the computer's turn does nothing")
+	_free_main(root, main)
+
+# The run bar, build readout and item bar all show during a run; with a full
+# build the layout still has to fit.
+func test_layout_fits_with_a_full_build(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	for kind in RunState.SHAPE_REWARDS:
+		main.run.apply_reward({"type": "shape", "kind": kind})
+	for id in RunState.RELICS:
+		main.run.apply_reward({"type": "relic", "id": id})
+	for id in RunState.ITEMS:
+		main.run.apply_reward({"type": "item", "id": id})
+	main._update_run_ui()
+	_expect_true(main.items_row.visible, "the item bar should show when you hold items")
+	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+	var design := _design_viewport()
+	_expect_true(needed.y + 16.0 <= design.y,
+		"with a full build the layout needs %dpx but the design viewport is %d" % [int(needed.y), int(design.y)])
+	_expect_true(needed.x + 16.0 <= design.x,
+		"with a full build the layout needs %dpx of width but the design viewport is %d" % [int(needed.x), int(design.x)])
+	_free_main(root, main)
+
+# Lose the current round on purpose and replay it, so round-start relics
+# just added to the build take effect.
+func _replay_round(main: Node) -> void:
+	main._end_round(RunState.COMPUTER)
+	main._on_run_result_closed()
+	main.run.hearts = main.run.max_hearts
+
+# A run on round 2 (4x4, 3 in a row, first to 6), with its terrain cleared
+# so tests about relics aren't thrown by a gold tile landing in the way.
+func _make_round2_main(root: Window) -> Node:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.PLAYER)
+	main._skip_reward()
+	_clear_terrain(main)
+	return main
+
+func _clear_terrain(main: Node) -> void:
+	main.tiles = []
+	main._rebuild_patterns()
+	main._apply_tile_visuals()
+
+# Lay `kinds` (cell index -> tile) on the current board and refit the shapes.
+func _lay_terrain(main: Node, kinds: Dictionary) -> void:
+	var tiles: Array = []
+	tiles.resize(main.board.size())
+	tiles.fill("")
+	for i in kinds:
+		tiles[int(i)] = kinds[i]
+	main.tiles = tiles
+	main._rebuild_patterns()
+	main._apply_tile_visuals()
+
+# A run moved on to the round whose name contains `name_part`, by winning
+# (and skipping the rewards for) the rounds before it.
+func _make_run_main_at(root: Window, seed_value: int, name_part: String) -> Node:
+	var main := _make_run_main(root, seed_value)
+	for i in range(RunState.ROUNDS.size()):
+		if String(main.run.current_round()["name"]).contains(name_part):
+			break
+		main._end_round(RunState.PLAYER)
+		main._skip_reward()
+	return main
+
+# ---------------------------------------------------------------------------
+# Terrain
+# ---------------------------------------------------------------------------
+
+func test_free_play_has_no_terrain(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.tiles.size(), 0, "free play should have a plain board")
+	_expect_false(main.run_build.visible, "no terrain legend outside a run")
+	_free_main(root, main)
+
+# Round 4 has a gap in the middle: not drawn, not playable, no shape through it.
+func test_the_donut_has_a_hole(root: Window) -> void:
+	var main := _make_run_main_at(root, 3, "Donut")
+	var center := 12
+	_expect_eq(GameLogic.tile_at(main.tiles, center), GameLogic.TILE_VOID, "the middle should be a gap")
+	var cell: Button = main.cells[center]
+	_expect_eq(cell.modulate.a, 0.0, "a gap shouldn't be drawn")
+	_expect_true(cell.disabled, "a gap can't be clicked")
+	main._on_cell_pressed(center)
+	_expect_eq(main.board[center], 0, "a mark can't go in the gap")
+	for pattern in main.win_patterns:
+		if GameLogic.pattern_cells(pattern).has(center):
+			failures.append("no shape should run through the gap: %s" % str(pattern["id"]))
+			break
+	_expect_true(main.run_terrain_label.text.contains("Gold"),
+		"the run bar should explain the gold, got: %s" % main.run_terrain_label.text)
+	_free_main(root, main)
+
+func test_gold_pays_extra(root: Window) -> void:
+	var main := _make_round2_main(root)
+	_lay_terrain(main, {0: GameLogic.TILE_GOLD})
+	main.ai_move_delay = 60.0
+	# X: 0, 1, 2 (the top row, through the gold cell).
+	main.board[1] = 1; main.board[2] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(0)
+	_expect_eq(main.round_points[1], 4, "a line through gold should pay 3 + 1")
+	_expect_true(main.cells[0].tooltip_text.contains("worth 1 more"), "the gold cell should explain itself")
+	_free_main(root, main)
+
+func test_traps_go_off_once(root: Window) -> void:
+	var main := _make_round2_main(root)
+	_lay_terrain(main, {5: GameLogic.TILE_TRAP})
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(5)
+	_expect_eq(main.round_points[2], 1, "stepping on a trap should give O a point")
+	_expect_eq(GameLogic.tile_at(main.tiles, 5), "", "the trap should be spent")
+	_expect_true(main.status_label.text.contains("Trap"), "the status should say so, got: %s" % main.status_label.text)
+	_free_main(root, main)
+
+func test_terrain_shapes_slides_in_play(root: Window) -> void:
+	var main := _make_round2_main(root)
+	# Row 0: ice at 1 and 2; row 1: a pit at 4; row 2: a wall at 8.
+	_lay_terrain(main, {1: "ice", 2: "ice", 4: "pit", 8: "wall"})
+	main.ai_move_delay = 60.0
+	main.board[3] = 1    # slides over the ice to the left edge
+	main.board[5] = 2    # slides into the pit
+	main.board[9] = 1    # stops against the wall
+	main._refresh_cells()
+	main._on_shift("left")
+	_expect_eq(main.board[0], 1, "X should slide across the ice to the edge")
+	_expect_eq(main.board[5], 0, "O should have slid into the pit")
+	_expect_eq(main.board.count(2), 0, "and be gone")
+	_expect_eq(main.board[9], 1, "X should stop against the wall")
+	_free_main(root, main)
+
+# The boss board is scattered with walls; the computer must never play one.
+func test_computer_stays_off_closed_cells(root: Window) -> void:
+	var main := _make_run_main_at(root, 11, "Boss")
+	var stand_in := RandomNumberGenerator.new()
+	stand_in.seed = 2
+	for _turn in range(30):
+		if main.game_over:
+			break
+		var move: Dictionary = AIPlayer.choose_move({
+			"board": main.board, "cols": main.grid_cols, "rows": main.grid_rows,
+			"patterns": main.win_patterns, "claimed": main.claimed_patterns,
+			"round_points": main.round_points, "points_mode": true,
+			"target": main.points_target, "player": 1, "shifts_left": main.shifts_left,
+			"arrows_end_turn": true, "difficulty": AIPlayer.MEDIUM, "tiles": main.tiles,
+		}, stand_in)
+		if String(move["type"]) == "shift":
+			main._on_shift(String(move["dir"]))
+		else:
+			main._on_cell_pressed(int(move["index"]))
+	for i in range(main.board.size()):
+		if int(main.board[i]) != 0 and not GameLogic.is_open(main.tiles, i):
+			failures.append("cell %d is a %s but holds a mark" % [i, GameLogic.tile_at(main.tiles, i)])
+	_expect_true(main.tiles.count(GameLogic.TILE_WALL) == 2, "the boss board should have two walls")
+	_free_main(root, main)
+
+func test_terrain_clears_after_the_run(root: Window) -> void:
+	var main := _make_run_main_at(root, 3, "Donut")
+	main.end_run()
+	_expect_eq(main.tiles.size(), 0, "free play after a run should be plain")
+	for cell in main.cells:
+		_expect_eq(cell.modulate.a, 1.0, "every free-play cell should be drawn")
+		_expect_false(cell.disabled, "every free-play cell should be playable")
+		_expect_eq(cell.tile, "", "no free-play cell should carry terrain")
+	_free_main(root, main)
+
+func test_layout_fits_with_every_tile(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	for id in RunState.RELICS:
+		main.run.apply_reward({"type": "relic", "id": id})
+	for id in RunState.ITEMS:
+		main.run.apply_reward({"type": "item", "id": id})
+	_lay_terrain(main, {0: "wall", 1: "pit", 2: "ice", 3: "gold", 5: "trap", 6: "bolt"})
+	main._update_run_ui()
+	_expect_true(main.run_terrain_label.visible, "the terrain legend should show")
+	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+	var design := _design_viewport()
+	_expect_true(needed.y + 16.0 <= design.y,
+		"with every tile explained the layout needs %dpx but the design viewport is %d" % [int(needed.y), int(design.y)])
+	_free_main(root, main)
+
+# A run on round 1 holding one `item`, with one O mark on the board and X to
+# move. The computer is slowed down so tests control every move.
+func _make_item_main(root: Window, item: String) -> Node:
+	var main := _make_run_main(root, 1)
+	main.run.apply_reward({"type": "item", "id": item})
+	main._on_cell_pressed(0)  # X, then the computer replies
+	main.ai_move_delay = 60.0
+	main._update_items_ui()
+	return main
+
+func _o_cell(main: Node) -> int:
+	return main.board.find(2)
+
+# A Main with a run already started from `seed_value`, with the computer and
+# the result screen both acting immediately.
+func _make_run_main(root: Window, seed_value: int) -> Node:
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	main.start_run(seed_value)
+	return main
+
+# Choose an opponent in the dialog and start a game with it, as a player would.
+func _select_opponent(main: Node, level: int) -> void:
+	main.opponent_option.select(main.opponent_option.get_item_index(level))
+	main._on_restart_pressed()
+
 # The design resolution the layout is built against, from project.godot.
 func _design_viewport() -> Vector2:
 	return Vector2(
@@ -485,11 +1160,14 @@ func _select_mnk(main: Node, rows: int, cols: int, k: int) -> void:
 	main.mnk_n_spin.value = float(cols)
 	main.mnk_k_spin.value = float(k)
 
-# Instantiate Main.tscn and add it to the tree so _ready runs.
+# Instantiate Main.tscn and add it to the tree so _ready runs. The computer
+# opponent replies instantly in tests, so a test can make a move and check
+# the reply on the next line; a test that needs it slow sets the delay back.
 func _make_main(root: Window) -> Node:
 	var scene: PackedScene = load("res://Main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
+	main.ai_move_delay = 0.0
 	return main
 
 func _free_main(root: Window, main: Node) -> void:

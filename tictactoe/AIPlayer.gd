@@ -1,0 +1,454 @@
+extends RefCounted
+class_name AIPlayer
+
+# The computer opponent. Pure and stateless like GameLogic: `choose_move`
+# takes a snapshot of the round and returns the move it wants to make. Main.gd
+# then carries that move out through the same handlers a human click uses, so
+# the computer can't do anything a player couldn't.
+#
+# How it thinks
+# -------------
+# It lists every legal move: placing on any empty cell, or pressing an arrow
+# while it has uses left. It plays each one out on a copy of the board through
+# GameLogic.resolve_round (the same rulebook the game uses) and scores the
+# result:
+#
+#   - A move that wins the round beats everything, and one that hands the
+#     opponent the round loses to everything.
+#   - Otherwise it adds the points the move banks, subtracts any points it
+#     gives away (a shift can complete the opponent's shapes too), subtracts
+#     what the opponent could bank with their best reply, and adds a small
+#     "potential" term for shapes that are part-filled and still open.
+#
+# Difficulty changes how much of that it looks at and how much noise it adds
+# to its choice:
+#   EASY   — greedy. It chases its own shapes, notices your threats only about
+#            half the time, and plays loosely, so it misses blocks.
+#   MEDIUM — always looks one reply ahead at where you could place, so it
+#            blocks reliably. It doesn't anticipate your arrows.
+#   HARD   — also sees your arrow replies, sets up double threats, and plays
+#            with almost no noise.
+
+const EASY := 1
+const MEDIUM := 2
+const HARD := 3
+
+const NAMES := {EASY: "Easy", MEDIUM: "Medium", HARD: "Hard"}
+
+# Per-difficulty knobs.
+#   watch         — chance, per turn, that it looks at your replies at all
+#   threat        — how heavily the points your best reply would bank count
+#   shift_replies — whether it also checks your arrow presses as replies
+#   forks         — whether it rewards setting up two threats at once
+#   noise         — random jitter added to each move's score
+const PROFILES := {
+	EASY: {"watch": 0.5, "threat": 0.6, "shift_replies": false, "forks": false, "noise": 6.0},
+	MEDIUM: {"watch": 1.0, "threat": 1.0, "shift_replies": false, "forks": false, "noise": 1.5},
+	HARD: {"watch": 1.0, "threat": 1.1, "shift_replies": true, "forks": true, "noise": 0.25},
+}
+
+# Score scale. One banked point is worth POINT_WEIGHT; the rest is relative
+# to that.
+const WIN_SCORE := 100000.0
+const REPLY_WIN_PENALTY := 50000.0
+const POINT_WEIGHT := 10.0
+# Arrow uses are scarce and a shift shoves your own pieces around too, so
+# pressing one has to buy something.
+const SHIFT_COST := 3.0
+# Two places to complete a shape next turn means one of them can't be blocked.
+const FORK_BONUS := 12.0
+# A ★ cell hands the placer an extra arrow use.
+const BONUS_CELL_VALUE := 2.0
+# The Thief's steal is once a round, so it should be saved for a moment that
+# matters (stopping a threat, finishing a shape) rather than spent on turn 2.
+const STEAL_COST := 15.0
+# How much an opponent's part-built shape counts against the AI, relative to
+# one of its own.
+const DEFENSE_WEIGHT := 0.8
+
+# On big boards most empty cells are nowhere near the action and not worth
+# simulating. Above this many cells, only cells near existing marks (and any
+# cell that completes or blocks a shape) are considered.
+const PRUNE_ABOVE_CELLS := 36
+const NEAR_RADIUS := 2
+# patterns x candidate moves above which HARD stops checking arrow replies
+# and double threats, so a huge custom board doesn't stall the game.
+const DEEP_WORK_LIMIT := 40000
+
+# Pick a move. `state` holds:
+#   board, cols, rows   — the board, row-major, 0 = empty
+#   patterns            — the round's win conditions (GameLogic patterns)
+#   claimed             — player -> {claim key: true}, banked this round
+#   round_points        — player -> points banked this round
+#   points_mode, target — the round rule, as GameLogic.resolve_round takes it
+#   player              — the side the AI plays (1 or 2)
+#   shifts_left         — player -> arrow uses left
+#   arrows_end_turn     — whether pressing an arrow ends the turn
+#   difficulty          — EASY, MEDIUM or HARD
+#   bonus_cells         — (optional) indices of still-armed ★ cells
+#   wrap_players        — (optional) players whose pieces wrap around the
+#                         edge when shifted (GameLogic.shift_board)
+#   tiles               — (optional) the board's terrain (GameLogic.TILE_*);
+#                         closed cells are never played, slides follow the
+#                         terrain, and a trap costs the placer a point
+#   gravity             — (optional) marks fall down to rest (the Gravity boss
+#                         rule): only resting cells are played, and only
+#                         those count as the opponent's threats
+#   steals_left         — (optional) steals the AI may still make this round
+#                         (the Thief rival): turning one of the opponent's
+#                         marks into its own, instead of placing
+#   shift_cost          — (optional) what an arrow press costs it, in place
+#                         of SHIFT_COST (the Shifter rival presses freely)
+#
+# Returns {"type": "place", "index": int}, {"type": "shift", "dir": String},
+# {"type": "steal", "index": int}, or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
+# makes the AI repeatable.
+static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var moves := legal_moves(state)
+	if moves.is_empty():
+		return {}
+	var difficulty := int(state.get("difficulty", MEDIUM))
+	var profile: Dictionary = PROFILES.get(difficulty, PROFILES[MEDIUM])
+	var deep: bool = (
+		(state["patterns"] as Array).size() * moves.size() <= DEEP_WORK_LIMIT)
+	var watching: bool = rng.randf() < float(profile["watch"])
+
+	var best_move: Dictionary = {}
+	var best_score := -INF
+	for move in moves:
+		var score := score_move(state, move, profile, watching, deep)
+		score += rng.randf_range(-1.0, 1.0) * float(profile["noise"])
+		if score > best_score:
+			best_score = score
+			best_move = move
+	return best_move
+
+# Every move worth considering: each empty cell, plus each arrow that would
+# actually change the board, while the player has arrow uses left. On boards
+# bigger than PRUNE_ABOVE_CELLS, far-off empty cells are left out (see
+# `_candidate_cells`).
+static func legal_moves(state: Dictionary) -> Array:
+	var board: Array = state["board"]
+	var cols := int(state["cols"])
+	var rows := int(state["rows"])
+	var me := int(state["player"])
+	var moves: Array = []
+	if bool(state.get("gravity", false)):
+		# Under gravity a placement comes to rest where it falls; offer each
+		# resting cell once.
+		var resting: Dictionary = {}
+		for i in _candidate_cells(state):
+			var landing := GameLogic.drop_cell(board, cols, rows, int(i), _tiles(state))
+			if landing >= 0:
+				resting[landing] = true
+		for i in resting:
+			moves.append({"type": "place", "index": int(i)})
+	else:
+		for i in _candidate_cells(state):
+			moves.append({"type": "place", "index": i})
+	if int(state.get("steals_left", 0)) > 0:
+		for i in range(board.size()):
+			if int(board[i]) == 3 - me:
+				moves.append({"type": "steal", "index": i})
+	var shifts_left: Dictionary = state.get("shifts_left", {})
+	if int(shifts_left.get(me, 0)) > 0:
+		for direction in GameLogic.SHIFT_DIRECTIONS:
+			# An arrow that moves nothing would just burn a use.
+			if GameLogic.shift_board(board, cols, rows, direction, _wraps(state), _tiles(state)) != board:
+				moves.append({"type": "shift", "dir": direction})
+	return moves
+
+# How good `move` looks for the AI. See the header comment for the terms.
+# `watching` says whether to consider the opponent's reply at all this turn,
+# and `deep` whether the board is small enough for the expensive checks.
+static func score_move(
+		state: Dictionary,
+		move: Dictionary,
+		profile: Dictionary,
+		watching: bool = true,
+		deep: bool = true) -> float:
+	var me := int(state["player"])
+	var opp := 3 - me
+	var patterns: Array = state["patterns"]
+	var round_points: Dictionary = state["round_points"]
+	var is_shift: bool = String(move.get("type", "")) == "shift"
+	var is_place: bool = String(move.get("type", "")) == "place"
+
+	var after := apply_move(state, move)
+	# A trap hands the opponent a point before the board is scored, which
+	# can be the point that wins it for them.
+	var points_in: Dictionary = round_points
+	if is_place and GameLogic.tile_at(_tiles(state), int(move["index"])) == GameLogic.TILE_TRAP:
+		points_in = round_points.duplicate()
+		points_in[opp] = int(points_in.get(opp, 0)) + 1
+	var result: Dictionary = GameLogic.resolve_round(
+		after, patterns, state["claimed"], points_in,
+		bool(state["points_mode"]), int(state["target"]), me, _tiles(state))
+	var winner := int(result["winner"])
+	if winner == me:
+		return WIN_SCORE
+	if winner == opp:
+		return -WIN_SCORE
+	# What the move costs in itself: an arrow use, or the round's one steal.
+	var shift_cost := 0.0
+	if is_shift:
+		shift_cost = float(state.get("shift_cost", SHIFT_COST))
+	elif String(move.get("type", "")) == "steal":
+		shift_cost = STEAL_COST
+	if winner == -1:
+		# A draw: better than losing, worse than anything still in play that
+		# banks points.
+		return -shift_cost
+
+	var points: Dictionary = result["points"]
+	var claimed_after: Dictionary = result["claimed"]
+	var score := 0.0
+	score += float(int(points[me]) - int(round_points.get(me, 0))) * POINT_WEIGHT
+	score -= float(int(points[opp]) - int(round_points.get(opp, 0))) * POINT_WEIGHT
+	score += potential(after, patterns, claimed_after, me)
+	score -= shift_cost
+	if is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
+		score += BONUS_CELL_VALUE
+
+	# With "arrows end turn" off, an arrow press leaves the AI on move, so
+	# there's no reply to fear yet.
+	var opp_moves_next: bool = not is_shift or bool(state.get("arrows_end_turn", true))
+	var reply := {"gain": 0, "wins": false}
+	if opp_moves_next and watching:
+		var use_shifts: bool = bool(profile["shift_replies"]) and deep
+		reply = best_reply(state, after, claimed_after, points, opp, use_shifts)
+		if bool(reply["wins"]):
+			score -= REPLY_WIN_PENALTY
+		score -= float(reply["gain"]) * POINT_WEIGHT * float(profile["threat"])
+
+	if bool(profile["forks"]) and deep and not bool(reply["wins"]):
+		if _playable(state, after, threat_cells(after, patterns, claimed_after, me)).size() >= 2:
+			score += FORK_BONUS
+	return score
+
+# The board after `move`, as a new array.
+static func apply_move(state: Dictionary, move: Dictionary) -> Array:
+	var board: Array = state["board"]
+	if String(move.get("type", "")) == "shift":
+		return GameLogic.shift_board(
+			board, int(state["cols"]), int(state["rows"]), String(move["dir"]),
+			_wraps(state), _tiles(state))
+	# A placement or a steal: the cell becomes the player's.
+	var after: Array = board.duplicate()
+	after[int(move["index"])] = int(state["player"])
+	return after
+
+# The opponent's best answer to `board`, where `points` and `claimed` are the
+# round state after the AI's move. Returns {"gain": int, "wins": bool}: the
+# most points one reply could bank them, and whether any reply wins the round.
+# Placements are always checked; arrow presses only when `use_shifts` is set
+# and the opponent has uses left.
+static func best_reply(
+		state: Dictionary,
+		board: Array,
+		claimed: Dictionary,
+		points: Dictionary,
+		opp: int,
+		use_shifts: bool) -> Dictionary:
+	var me := 3 - opp
+	var patterns: Array = state["patterns"]
+	var points_mode := bool(state["points_mode"])
+	var target := int(state["target"])
+
+	var threats := _playable(state, board, threat_cells(board, patterns, claimed, opp))
+	var gain := 0
+	for cell in threats:
+		gain = maxi(gain, int(threats[cell]))
+	var wins := false
+	if points_mode:
+		wins = gain > 0 and int(points.get(opp, 0)) + gain >= target
+	else:
+		# In classic mode completing anything takes the round.
+		wins = not threats.is_empty()
+
+	# On the very last empty cell the full-board rule decides the round on
+	# points, which a threat count can't see, so play that one out exactly.
+	var tiles := _tiles(state)
+	var open_empty: Array = []
+	for i in range(board.size()):
+		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
+			open_empty.append(i)
+	if bool(state.get("gravity", false)):
+		open_empty = GameLogic.landing_cells(board, int(state["cols"]), int(state["rows"]), tiles)
+	if not wins and open_empty.size() == 1:
+		var last: Array = board.duplicate()
+		last[int(open_empty[0])] = opp
+		var r: Dictionary = GameLogic.resolve_round(
+			last, patterns, claimed, points, points_mode, target, opp, tiles)
+		wins = int(r["winner"]) == opp
+
+	var shifts_left: Dictionary = state.get("shifts_left", {})
+	if use_shifts and not wins and int(shifts_left.get(opp, 0)) > 0:
+		var cols := int(state["cols"])
+		var rows := int(state["rows"])
+		for direction in GameLogic.SHIFT_DIRECTIONS:
+			var shifted := GameLogic.shift_board(board, cols, rows, direction, _wraps(state), tiles)
+			if shifted == board:
+				continue
+			var r: Dictionary = GameLogic.resolve_round(
+				shifted, patterns, claimed, points, points_mode, target, opp, tiles)
+			if int(r["winner"]) == opp:
+				wins = true
+				break
+			var net: int = (int(r["points"][opp]) - int(points.get(opp, 0))) \
+				- (int(r["points"][me]) - int(points.get(me, 0)))
+			gain = maxi(gain, net)
+	return {"gain": gain, "wins": wins}
+
+# Empty cells where `player` placing a mark would complete a shape they haven't
+# banked yet, as cell -> points that placement would bank. Shapes that share a
+# claim key (the side-squares family) count once per cell, at their best value.
+# Shapes that belong to the other player are ignored.
+static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, player: int) -> Dictionary:
+	var owned := _claims(claimed, player)
+	var per_cell: Dictionary = {}
+	for pattern in patterns:
+		if not _scores_for(pattern, player):
+			continue
+		var empty_cell := -1
+		var open := true
+		for idx in GameLogic.pattern_cells(pattern):
+			var v := int(board[idx])
+			if v == player:
+				continue
+			if v == 0 and empty_cell == -1:
+				empty_cell = int(idx)
+				continue
+			# A second empty cell, or an enemy mark: not one move away.
+			open = false
+			break
+		if not open or empty_cell == -1:
+			continue
+		var key := GameLogic.pattern_claim_key(pattern)
+		if owned.has(key):
+			continue
+		var bucket: Dictionary = per_cell.get_or_add(empty_cell, {})
+		bucket[key] = maxi(int(bucket.get(key, 0)), GameLogic.pattern_points(pattern))
+	var out: Dictionary = {}
+	for cell in per_cell:
+		var total := 0
+		for key in per_cell[cell]:
+			total += int(per_cell[cell][key])
+		out[cell] = total
+	return out
+
+# How promising the board is for `me`: for every shape that's still open
+# (marks from only one side, not yet complete, not yet banked), its points
+# times the square of how full it is. Our shapes add, the opponent's subtract.
+# Squaring makes one nearly-done shape worth more than several barely started.
+# Shapes sharing a claim key count once, at their best. A shape only counts
+# for the side that can score it, so the AI doesn't chase or block shapes
+# that would pay nobody.
+static func potential(board: Array, patterns: Array, claimed: Dictionary, me: int) -> float:
+	var opp := 3 - me
+	var mine_claimed := _claims(claimed, me)
+	var theirs_claimed := _claims(claimed, opp)
+	var best_mine: Dictionary = {}
+	var best_theirs: Dictionary = {}
+	for pattern in patterns:
+		var cells: Array = GameLogic.pattern_cells(pattern)
+		var size := cells.size()
+		if size == 0:
+			continue
+		var mine := 0
+		var theirs := 0
+		for idx in cells:
+			var v := int(board[idx])
+			if v == me:
+				mine += 1
+			elif v != 0:
+				theirs += 1
+		if (mine > 0 and theirs > 0) or mine == size or theirs == size:
+			continue
+		var key := GameLogic.pattern_claim_key(pattern)
+		var pts := float(GameLogic.pattern_points(pattern))
+		if mine > 0 and _scores_for(pattern, me) and not mine_claimed.has(key):
+			var value := pts * pow(float(mine) / size, 2)
+			best_mine[key] = maxf(float(best_mine.get(key, 0.0)), value)
+		elif theirs > 0 and _scores_for(pattern, opp) and not theirs_claimed.has(key):
+			var value := pts * pow(float(theirs) / size, 2)
+			best_theirs[key] = maxf(float(best_theirs.get(key, 0.0)), value)
+	var total := 0.0
+	for key in best_mine:
+		total += float(best_mine[key])
+	for key in best_theirs:
+		total -= float(best_theirs[key]) * DEFENSE_WEIGHT
+	return total
+
+# True when `player` can complete `pattern`: it's either side's, or theirs.
+static func _scores_for(pattern: Variant, player: int) -> bool:
+	var only := GameLogic.pattern_player(pattern)
+	return only == 0 or only == player
+
+# Narrow a threat_cells result to the cells a mark can actually be placed on
+# now: all of them normally, only resting cells under gravity.
+static func _playable(state: Dictionary, board: Array, threats: Dictionary) -> Dictionary:
+	if not bool(state.get("gravity", false)):
+		return threats
+	var out: Dictionary = {}
+	for cell in threats:
+		if GameLogic.drop_cell(board, int(state["cols"]), int(state["rows"]), int(cell), _tiles(state)) == int(cell):
+			out[cell] = threats[cell]
+	return out
+
+# The board's terrain, or an empty Array for a plain board.
+static func _tiles(state: Dictionary) -> Array:
+	var tiles: Variant = state.get("tiles", [])
+	return tiles if tiles is Array else []
+
+# The players whose pieces wrap around the edge when shifted.
+static func _wraps(state: Dictionary) -> Array:
+	var wraps: Variant = state.get("wrap_players", [])
+	return wraps if wraps is Array else []
+
+# One player's claim record, or an empty one if it's missing.
+static func _claims(claimed: Dictionary, player: int) -> Dictionary:
+	var owned: Variant = claimed.get(player, {})
+	return owned if typeof(owned) == TYPE_DICTIONARY else {}
+
+# Empty cells worth simulating: never a closed tile (wall, pit, gap). Every
+# playable empty cell on a small board; on a big one, only those within
+# NEAR_RADIUS of a mark, plus any cell that would complete a shape for either
+# side (so distant corners and edges aren't missed), plus the center on an
+# empty board.
+static func _candidate_cells(state: Dictionary) -> Array:
+	var board: Array = state["board"]
+	var cols := int(state["cols"])
+	var rows := int(state["rows"])
+	var tiles := _tiles(state)
+	var empties: Array = []
+	for i in range(board.size()):
+		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
+			empties.append(i)
+	if board.size() <= PRUNE_ABOVE_CELLS:
+		return empties
+
+	var keep: Dictionary = {}
+	var any_mark := false
+	for i in range(board.size()):
+		if int(board[i]) == 0:
+			continue
+		any_mark = true
+		var r0 := i / cols
+		var c0 := i % cols
+		for r in range(maxi(0, r0 - NEAR_RADIUS), mini(rows, r0 + NEAR_RADIUS + 1)):
+			for c in range(maxi(0, c0 - NEAR_RADIUS), mini(cols, c0 + NEAR_RADIUS + 1)):
+				var j := r * cols + c
+				if int(board[j]) == 0:
+					keep[j] = true
+	if not any_mark:
+		var center := (rows / 2) * cols + cols / 2
+		return [center] if empties.has(center) else empties
+	for player in [1, 2]:
+		for cell in threat_cells(board, state["patterns"], state["claimed"], player):
+			keep[cell] = true
+	var out: Array = []
+	for i in empties:
+		if keep.has(i):
+			out.append(i)
+	return out

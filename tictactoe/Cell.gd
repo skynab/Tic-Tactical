@@ -17,6 +17,28 @@ const COLOR_BONUS := Color(1.0, 0.85, 0.2)
 # arrow use. Managed by Main.gd via set_bonus().
 var bonus_icon: Label = null
 
+# The terrain tile under this cell (GameLogic.TILE_*), "" for plain ground.
+# Set by Main.gd via set_tile(); every style below is drawn in the tile's
+# colors, and closed tiles (wall, pit, gap) can't be clicked.
+var tile: String = ""
+# A small tag in the bottom-left naming the tile ("ice", "+1", ...).
+var tile_label: Label = null
+
+# How each tile looks: background, border, and its tag ("" for none).
+const TILE_LOOKS := {
+	"wall": {"bg": Color(0.36, 0.34, 0.31), "border": Color(0.52, 0.49, 0.44), "tag": ""},
+	"pit": {"bg": Color(0.04, 0.04, 0.06), "border": Color(0.14, 0.14, 0.18), "tag": ""},
+	"ice": {"bg": Color(0.19, 0.3, 0.4), "border": Color(0.55, 0.8, 0.95), "tag": "ice"},
+	"gold": {"bg": Color(0.27, 0.23, 0.11), "border": Color(1.0, 0.8, 0.3), "tag": "+1"},
+	"trap": {"bg": Color(0.31, 0.13, 0.15), "border": Color(0.86, 0.36, 0.4), "tag": "trap"},
+	"bolt": {"bg": Color(0.23, 0.25, 0.29), "border": Color(0.72, 0.76, 0.82), "tag": "bolt"},
+}
+const CLOSED_TILES := ["wall", "pit", "void"]
+
+# True while the Fog boss rule hides this cell (see set_fog).
+var fogged := false
+const COLOR_FOG_BORDER := Color(0.4, 0.41, 0.48)
+
 func setup(_index: int) -> void:
 	cell_index = _index
 	apply_base_style()
@@ -25,12 +47,12 @@ func setup(_index: int) -> void:
 
 func apply_base_style() -> void:
 	var style_normal := StyleBoxFlat.new()
-	style_normal.bg_color = COLOR_BG
+	style_normal.bg_color = _tile_bg()
 	style_normal.border_width_left = 2
 	style_normal.border_width_right = 2
 	style_normal.border_width_top = 2
 	style_normal.border_width_bottom = 2
-	style_normal.border_color = Color(0.3, 0.3, 0.4)
+	style_normal.border_color = _tile_border(Color(0.3, 0.3, 0.4))
 	style_normal.corner_radius_top_left = 10
 	style_normal.corner_radius_top_right = 10
 	style_normal.corner_radius_bottom_left = 10
@@ -38,12 +60,12 @@ func apply_base_style() -> void:
 	add_theme_stylebox_override("normal", style_normal)
 
 	var style_hover := StyleBoxFlat.new()
-	style_hover.bg_color = COLOR_HOVER
+	style_hover.bg_color = _tile_bg().lightened(0.08) if TILE_LOOKS.has(tile) else COLOR_HOVER
 	style_hover.border_width_left = 2
 	style_hover.border_width_right = 2
 	style_hover.border_width_top = 2
 	style_hover.border_width_bottom = 2
-	style_hover.border_color = Color(0.5, 0.5, 0.65)
+	style_hover.border_color = _tile_border(Color(0.5, 0.5, 0.65))
 	style_hover.corner_radius_top_left = 10
 	style_hover.corner_radius_top_right = 10
 	style_hover.corner_radius_bottom_left = 10
@@ -63,30 +85,50 @@ func apply_base_style() -> void:
 	style_pressed.corner_radius_bottom_right = 10
 	add_theme_stylebox_override("pressed", style_pressed)
 
+	# A closed tile is always disabled, so its disabled look is the tile.
+	if is_closed():
+		add_theme_stylebox_override("disabled", style_normal.duplicate())
+
 func set_mark(player: int) -> void:
 	mark = player
-	if player == 1:
-		text = "X"
-		add_theme_color_override("font_color", COLOR_X)
-	else:
-		text = "O"
-		add_theme_color_override("font_color", COLOR_O)
+	var color := COLOR_X if player == 1 else COLOR_O
+	text = "X" if player == 1 else "O"
+	add_theme_color_override("font_color", color)
+	# A placed mark disables the button, and a disabled button draws its text
+	# in the theme's grey "disabled" color, so the mark needs its color there
+	# too or every mark shows up grey.
+	add_theme_color_override("font_disabled_color", color)
 	add_theme_font_size_override("font_size", 56)
 	disabled = true
 
 	# Dim the disabled style so it looks the same
 	var style_dis := StyleBoxFlat.new()
-	style_dis.bg_color = COLOR_BG
+	style_dis.bg_color = _tile_bg()
 	style_dis.border_width_left = 2
 	style_dis.border_width_right = 2
 	style_dis.border_width_top = 2
 	style_dis.border_width_bottom = 2
-	style_dis.border_color = Color(0.3, 0.3, 0.4)
+	style_dis.border_color = _tile_border(Color(0.3, 0.3, 0.4))
 	style_dis.corner_radius_top_left = 10
 	style_dis.corner_radius_top_right = 10
 	style_dis.corner_radius_bottom_left = 10
 	style_dis.corner_radius_bottom_right = 10
 	add_theme_stylebox_override("disabled", style_dis)
+
+# Outline the cell as a target for an item (the run's Eraser and Convert),
+# in O's color, so the marks you can pick stand out from your own. Passing
+# false puts the base style back. Main.gd's _refresh_cells also resets it.
+func set_target(on: bool) -> void:
+	if not on:
+		apply_base_style()
+		return
+	for state in ["normal", "hover"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = COLOR_HOVER if state == "hover" else COLOR_BG
+		style.set_border_width_all(3)
+		style.border_color = COLOR_O
+		style.set_corner_radius_all(10)
+		add_theme_stylebox_override(state, style)
 
 func highlight_win(player: int) -> void:
 	var bg = COLOR_WIN_X if player == 1 else COLOR_WIN_O
@@ -110,12 +152,91 @@ func highlight_win(player: int) -> void:
 
 func reset() -> void:
 	mark = 0
+	fogged = false
 	text = ""
-	disabled = false
+	disabled = is_closed()
 	remove_theme_color_override("font_color")
 	remove_theme_color_override("font_disabled_color")
 	remove_theme_stylebox_override("disabled")
 	apply_base_style()
+
+# Lay terrain under this cell: `kind` is a GameLogic.TILE_* value or "" for
+# plain ground, `tooltip` what it does. Closed tiles (wall, pit, gap) are
+# disabled for good; a gap isn't drawn at all, which is how odd-shaped
+# boards get their shape.
+func set_tile(kind: String, tooltip: String = "") -> void:
+	tile = kind
+	tooltip_text = tooltip
+	var gap := kind == "void"
+	modulate = Color(1, 1, 1, 0) if gap else Color(1, 1, 1, 1)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if gap else Control.MOUSE_FILTER_STOP
+	if is_closed():
+		disabled = true
+	elif mark == 0:
+		disabled = false
+	apply_base_style()
+	var tag: String = TILE_LOOKS.get(kind, {}).get("tag", "")
+	if tile_label == null:
+		if tag == "":
+			return
+		tile_label = Label.new()
+		tile_label.add_theme_font_size_override("font_size", 12)
+		tile_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Bottom-left corner, clear of the ★ in the top-right.
+		tile_label.anchor_left = 0.0
+		tile_label.anchor_right = 0.0
+		tile_label.anchor_top = 1.0
+		tile_label.anchor_bottom = 1.0
+		tile_label.offset_left = 6.0
+		tile_label.offset_right = 40.0
+		tile_label.offset_top = -20.0
+		tile_label.offset_bottom = -3.0
+		add_child(tile_label)
+	tile_label.text = tag
+	tile_label.visible = tag != ""
+	if tag != "":
+		tile_label.add_theme_color_override("font_color", TILE_LOOKS[kind]["border"])
+
+# Hide this cell under the Fog boss rule, or bring it back. A fogged cell
+# shows a uniform grey whatever is on it (so the computer's marks there
+# can't be seen), keeps its terrain tag so the ground stays readable, and
+# takes clicks and hovers like an empty cell so it doesn't give a hidden
+# mark away. Main.gd re-fogs after every move, so this re-applies each time.
+func set_fog(on: bool) -> void:
+	if is_closed():
+		on = false
+	if on:
+		fogged = true
+		text = ""
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = _tile_bg().darkened(0.15).lerp(Color(0.33, 0.34, 0.4), 0.55)
+			if state == "hover":
+				style.bg_color = style.bg_color.lightened(0.08)
+			style.set_border_width_all(2)
+			style.border_color = COLOR_FOG_BORDER
+			style.set_corner_radius_all(10)
+			add_theme_stylebox_override(state, style)
+		disabled = false
+	elif fogged:
+		fogged = false
+		var held := mark
+		remove_theme_stylebox_override("disabled")
+		apply_base_style()
+		if held != 0:
+			set_mark(held)
+		else:
+			disabled = false
+
+# True for tiles no piece can sit on.
+func is_closed() -> bool:
+	return CLOSED_TILES.has(tile)
+
+func _tile_bg() -> Color:
+	return TILE_LOOKS[tile]["bg"] if TILE_LOOKS.has(tile) else COLOR_BG
+
+func _tile_border(plain: Color) -> Color:
+	return TILE_LOOKS[tile]["border"] if TILE_LOOKS.has(tile) else plain
 
 # Show or hide the small yellow star that marks a "bonus corner". Called
 # by Main.gd; it creates the Label lazily on first use and then toggles

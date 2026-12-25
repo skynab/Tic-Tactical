@@ -33,6 +33,14 @@ const KIND_CORNERS := "corners"
 const KIND_EDGES := "edges"
 const KIND_SQUARE := "square"
 const KIND_DIAMOND := "diamond"
+# Shapes earned as rewards in a run (see RunState). Each fits in a 3x3 area,
+# and each pays once per player per round, however many copies of it the
+# player ends up holding: they're achievements, like the side squares, so a
+# crowded board can't rack up dozens of overlapping L's.
+const KIND_L := "l_shape"
+const KIND_T := "t_shape"
+const KIND_X := "x_cross"
+const KIND_RING := "ring"
 
 # Human-readable names, shown in the status line when a pattern scores.
 const KIND_NAMES := {
@@ -41,6 +49,10 @@ const KIND_NAMES := {
 	KIND_EDGES: "Edge squares",
 	KIND_SQUARE: "2x2 square",
 	KIND_DIAMOND: "Diamond",
+	KIND_L: "L shape",
+	KIND_T: "T shape",
+	KIND_X: "X cross",
+	KIND_RING: "Ring",
 }
 
 # Default point values for each pattern kind. A plain k-in-a-row is the
@@ -51,6 +63,59 @@ const DEFAULT_POINTS := {
 	KIND_EDGES: 1,
 	KIND_SQUARE: 2,
 	KIND_DIAMOND: 2,
+	KIND_L: 2,
+	KIND_T: 2,
+	KIND_X: 3,
+	KIND_RING: 4,
+}
+
+# The cells of each reward shape in one orientation, as [row, col] offsets.
+# Every rotation and mirror image counts (see `shape_cells`).
+const SHAPE_OFFSETS := {
+	KIND_L: [[0, 0], [1, 0], [2, 0], [2, 1]],
+	KIND_T: [[0, 0], [0, 1], [0, 2], [1, 1]],
+	KIND_X: [[0, 0], [0, 2], [1, 1], [2, 0], [2, 2]],
+	KIND_RING: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]],
+}
+
+# ---------------------------------------------------------------------------
+# Terrain tiles (runs)
+# ---------------------------------------------------------------------------
+# A run board can carry a terrain tile on each cell: a `tiles` Array parallel
+# to the board, "" for plain ground. An empty `tiles` Array means the whole
+# board is plain, which is what free play always uses, and every function that
+# takes `tiles` treats a missing entry as plain too.
+const TILE_WALL := "wall"
+const TILE_PIT := "pit"
+const TILE_VOID := "void"
+const TILE_ICE := "ice"
+const TILE_GOLD := "gold"
+const TILE_TRAP := "trap"
+const TILE_BOLT := "bolt"
+
+# Tiles no piece can sit on. Shapes through them are never generated, and an
+# empty closed cell doesn't stop the board counting as full.
+const CLOSED_TILES := [TILE_WALL, TILE_PIT, TILE_VOID]
+
+const TILE_NAMES := {
+	TILE_WALL: "Wall",
+	TILE_PIT: "Pit",
+	TILE_VOID: "Gap",
+	TILE_ICE: "Ice",
+	TILE_GOLD: "Gold",
+	TILE_TRAP: "Trap",
+	TILE_BOLT: "Bolt",
+}
+
+# What each tile does, for tooltips and the run bar.
+const TILE_TEXT := {
+	TILE_WALL: "Can't be played on. Sliding pieces stop against it.",
+	TILE_PIT: "Can't be played on. A piece that slides in is lost.",
+	TILE_VOID: "Not part of the board: pieces that slide off here are lost, as at the edge.",
+	TILE_ICE: "A piece slid onto ice keeps sliding.",
+	TILE_GOLD: "Every shape through this cell is worth 1 more.",
+	TILE_TRAP: "Placing a mark here gives your opponent 1 point (once).",
+	TILE_BOLT: "A piece here never moves when the board shifts.",
 }
 
 # "Edge squares" asks for any `count` of the non-corner border cells, which
@@ -260,6 +325,66 @@ static func diamond_patterns(cols: int, rows: int, points: int) -> Array:
 		out.append(make_pattern(KIND_DIAMOND, cells, points))
 	return out
 
+# Every placement of the shape `offsets` ([row, col] pairs) on the board, in
+# every rotation and mirror image, as index arrays. Orientations that come
+# out identical (a ring looks the same every way up) are only listed once.
+static func shape_cells(cols: int, rows: int, offsets: Array) -> Array:
+	var orientations: Dictionary = {}
+	var shape: Array = offsets.duplicate(true)
+	for mirror in range(2):
+		for turn in range(4):
+			var norm := _normalize_offsets(shape)
+			orientations[str(norm)] = norm
+			# Rotate a quarter turn: (r, c) -> (c, -r).
+			var rotated: Array = []
+			for cell in shape:
+				rotated.append([int(cell[1]), -int(cell[0])])
+			shape = rotated
+		# Mirror left-right for the second pass: (r, c) -> (r, -c).
+		var mirrored: Array = []
+		for cell in shape:
+			mirrored.append([int(cell[0]), -int(cell[1])])
+		shape = mirrored
+
+	var out: Array = []
+	for key in orientations:
+		var norm: Array = orientations[key]
+		var height := 0
+		var width := 0
+		for cell in norm:
+			height = maxi(height, int(cell[0]) + 1)
+			width = maxi(width, int(cell[1]) + 1)
+		for r0 in range(rows - height + 1):
+			for c0 in range(cols - width + 1):
+				var cells: Array = []
+				for cell in norm:
+					cells.append((r0 + int(cell[0])) * cols + c0 + int(cell[1]))
+				out.append(cells)
+	return out
+
+# Shift offsets so the smallest row and column are 0, and sort them, so two
+# orientations that look the same compare equal.
+static func _normalize_offsets(offsets: Array) -> Array:
+	var min_r := 1 << 30
+	var min_c := 1 << 30
+	for cell in offsets:
+		min_r = mini(min_r, int(cell[0]))
+		min_c = mini(min_c, int(cell[1]))
+	var out: Array = []
+	for cell in offsets:
+		out.append([int(cell[0]) - min_r, int(cell[1]) - min_c])
+	out.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	return out
+
+# Every placement of a reward shape (KIND_L, KIND_T, KIND_X or KIND_RING),
+# each worth `points`. They all share one claim key per kind, so the shape
+# pays once per player per round.
+static func reward_shape_patterns(kind: String, cols: int, rows: int, points: int) -> Array:
+	var out: Array = []
+	for cells in shape_cells(cols, rows, SHAPE_OFFSETS.get(kind, [])):
+		out.append(make_pattern(kind, cells, points, kind))
+	return out
+
 # Assemble the full pattern set for a board from a config Dictionary keyed by
 # pattern kind:
 #
@@ -277,7 +402,15 @@ static func diamond_patterns(cols: int, rows: int, points: int) -> Array:
 # two different kinds covering the same cells stay separate patterns — the
 # `kind` prefix in the id keeps them distinct, and each is worth its own
 # points.
-static func build_patterns(cols: int, rows: int, k: int, config: Dictionary) -> Array:
+#
+# The reward shapes (KIND_L, KIND_T, KIND_X, KIND_RING) are configured the
+# same way. Free play's New Game dialog doesn't offer them; runs do.
+#
+# `player` makes the whole set belong to one side: each pattern is tagged
+# with it, and a tagged pattern only completes when that player fills it (see
+# `pattern_owner`). Runs build each side's shapes this way, so you and the
+# computer can score different things. 0, the default, means either player.
+static func build_patterns(cols: int, rows: int, k: int, config: Dictionary, player: int = 0) -> Array:
 	var out: Array = []
 	var seen: Dictionary = {}
 
@@ -293,6 +426,9 @@ static func build_patterns(cols: int, rows: int, k: int, config: Dictionary) -> 
 		groups.append(square_patterns(cols, rows, _kind_points(config, KIND_SQUARE)))
 	if _kind_enabled(config, KIND_DIAMOND):
 		groups.append(diamond_patterns(cols, rows, _kind_points(config, KIND_DIAMOND)))
+	for kind in [KIND_L, KIND_T, KIND_X, KIND_RING]:
+		if _kind_enabled(config, kind):
+			groups.append(reward_shape_patterns(kind, cols, rows, _kind_points(config, kind)))
 
 	for group in groups:
 		for pattern in group:
@@ -300,6 +436,8 @@ static func build_patterns(cols: int, rows: int, k: int, config: Dictionary) -> 
 			if seen.has(id):
 				continue
 			seen[id] = true
+			if player != 0:
+				pattern["player"] = player
 			out.append(pattern)
 	return out
 
@@ -365,8 +503,16 @@ static func pattern_claim_key(pattern: Variant) -> String:
 # Board inspection
 # ---------------------------------------------------------------------------
 
+# The player a pattern belongs to (see `build_patterns`), or 0 when either
+# player can complete it.
+static func pattern_player(pattern: Variant) -> int:
+	if typeof(pattern) == TYPE_DICTIONARY:
+		return int(pattern.get("player", 0))
+	return 0
+
 # Which player, if any, owns every cell of `pattern`. Returns 1, 2, or 0
-# for "nobody yet".
+# for "nobody yet". A pattern that belongs to one player (see `build_patterns`)
+# is never owned by the other, even if they fill every cell.
 static func pattern_owner(board: Array, pattern: Variant) -> int:
 	var cells: Array = pattern_cells(pattern)
 	if cells.is_empty():
@@ -377,10 +523,58 @@ static func pattern_owner(board: Array, pattern: Variant) -> int:
 	for idx in cells:
 		if int(board[idx]) != first:
 			return 0
+	var only := pattern_player(pattern)
+	if only != 0 and first != only:
+		return 0
 	return first
 
-static func is_board_full(board: Array) -> bool:
-	return not 0 in board
+# True when no cell that can take a piece is empty. Closed tiles (walls,
+# pits, gaps) are always empty and never count.
+static func is_board_full(board: Array, tiles: Array = []) -> bool:
+	if tiles.is_empty():
+		return not 0 in board
+	for i in range(board.size()):
+		if int(board[i]) == 0 and is_open(tiles, i):
+			return false
+	return true
+
+# The tile on cell `index`, or "" for plain ground.
+static func tile_at(tiles: Array, index: int) -> String:
+	if index < 0 or index >= tiles.size():
+		return ""
+	return String(tiles[index])
+
+# True when a piece can sit on cell `index` (it isn't a wall, pit or gap).
+static func is_open(tiles: Array, index: int) -> bool:
+	return not CLOSED_TILES.has(tile_at(tiles, index))
+
+# Fit a pattern set to the board's terrain: drop every pattern that runs
+# through a closed tile (it could never be completed), and add 1 point for
+# each gold tile a pattern covers. Returns a new Array; patterns that change
+# are copied, so the input is left alone.
+static func apply_tiles(patterns: Array, tiles: Array) -> Array:
+	if tiles.is_empty():
+		return patterns
+	var out: Array = []
+	for pattern in patterns:
+		var gold := 0
+		var blocked := false
+		for idx in pattern_cells(pattern):
+			var t := tile_at(tiles, int(idx))
+			if CLOSED_TILES.has(t):
+				blocked = true
+				break
+			if t == TILE_GOLD:
+				gold += 1
+		if blocked:
+			continue
+		if gold > 0 and typeof(pattern) == TYPE_DICTIONARY:
+			var golden: Dictionary = pattern.duplicate()
+			golden["points"] = int(golden.get("points", 0)) + gold
+			out.append(golden)
+		else:
+			out.append(pattern)
+	return out
 
 # Inspect a board (row-major, 0 = empty, 1 = X, 2 = O) against a precomputed
 # set of winning patterns (Dictionaries or bare index Arrays). Returns:
@@ -411,8 +605,7 @@ static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 
 # Completed patterns that the owning player hasn't banked yet. `claimed` maps
 # player mark -> Dictionary of claim-key -> true, and is NOT modified here —
-# the caller decides whether to bank what comes back (Main.gd does, in
-# `_award_points`).
+# the caller decides whether to bank what comes back (`resolve_round` does).
 #
 # This is what stops a player from farming the same pattern over and over by
 # shifting pieces off it and back on: once banked, that claim key is worth
@@ -453,6 +646,265 @@ static func total_points(entries: Array, player: int) -> int:
 		if int(entry.get("player", 0)) == player:
 			sum += pattern_points(entry.get("pattern", null))
 	return sum
+
+# ---------------------------------------------------------------------------
+# Round resolution
+# ---------------------------------------------------------------------------
+
+# Score `board` and decide whether the round is over, without touching any
+# game state. This is the one rulebook for the round: Main.gd runs it after
+# every real move, and AIPlayer runs it on every move it considers. Because
+# both use it, the computer can't misjudge a position the game would score
+# differently.
+#
+#   claimed      — player -> {claim key: true}, banked so far this round
+#   round_points — player -> points banked so far this round
+#   points_mode  — true for "first to `target` points", false for the classic
+#                  "first completed condition takes the round"
+#   mover        — the player who just moved; wins exact ties
+#   tiles        — the board's terrain, if any; only "is the board full?"
+#                  needs it (closed tiles never fill up)
+#
+# Returns a Dictionary:
+#   "winner"  — 0 while the round goes on, 1 or 2 for a winner, -1 for a draw
+#   "awarded" — the {"player", "pattern"} entries this resolution paid out,
+#               most valuable first
+#   "points"  — a fresh copy of round_points with those payouts added
+#   "claimed" — a fresh copy of claimed with those payouts banked
+# The caller adopts "points" and "claimed" to apply the move; the AI just
+# reads them and throws them away.
+static func resolve_round(
+		board: Array,
+		patterns: Array,
+		claimed: Dictionary,
+		round_points: Dictionary,
+		points_mode: bool,
+		target: int,
+		mover: int,
+		tiles: Array = []) -> Dictionary:
+	var points := {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))}
+	var new_claimed: Dictionary = claimed.duplicate(true)
+	for p in [1, 2]:
+		if typeof(new_claimed.get(p, null)) != TYPE_DICTIONARY:
+			new_claimed[p] = {}
+
+	var awarded: Array = []
+	var winner := 0
+	if points_mode:
+		# Bank every newly completed condition. A single shift can complete
+		# several at once, and each one pays. Then see if anyone hit the target.
+		awarded = collect_unclaimed(board, patterns, new_claimed)
+		awarded.sort_custom(func(a, b):
+			return pattern_points(a["pattern"]) > pattern_points(b["pattern"]))
+		for entry in awarded:
+			var player := int(entry["player"])
+			points[player] += pattern_points(entry["pattern"])
+			new_claimed[player][pattern_claim_key(entry["pattern"])] = true
+		winner = points_leader(points, target, mover)
+	else:
+		# Classic rule: the first completed condition takes the round outright,
+		# whatever it's worth. When one move completes several at once (quite
+		# possible after a shift), the most valuable one is credited, with ties
+		# going to the player who just moved.
+		var best: Variant = null
+		for entry in completed_patterns(board, patterns):
+			if best == null or _outranks(entry, best, mover):
+				best = entry
+		if best != null:
+			winner = int(best["player"])
+			points[winner] += pattern_points(best["pattern"])
+			awarded = [best]
+
+	if winner == 0 and is_board_full(board, tiles):
+		# Board full and nobody reached the target. In points mode the round
+		# still has a result: whoever banked more takes it, and dead even is a
+		# draw. In classic mode a full board is simply a draw.
+		if points_mode and points[1] != points[2]:
+			winner = 1 if points[1] > points[2] else 2
+		else:
+			winner = -1
+
+	return {"winner": winner, "awarded": awarded, "points": points, "claimed": new_claimed}
+
+# Which player, if any, has reached `target`. If both crossed it in the same
+# resolution the higher total takes the round, and a dead-even tie goes to
+# `mover`, the player who just moved.
+static func points_leader(points: Dictionary, target: int, mover: int) -> int:
+	var px: int = int(points.get(1, 0))
+	var po: int = int(points.get(2, 0))
+	var x_hit: bool = px >= target
+	var o_hit: bool = po >= target
+	if x_hit and o_hit:
+		if px != po:
+			return 1 if px > po else 2
+		return mover
+	if x_hit:
+		return 1
+	if o_hit:
+		return 2
+	return 0
+
+# Tie-break between two completed patterns in classic mode: more points wins,
+# and an exact tie goes to whichever belongs to the player who just moved.
+static func _outranks(candidate: Dictionary, incumbent: Dictionary, mover: int) -> bool:
+	var cp := pattern_points(candidate["pattern"])
+	var ip := pattern_points(incumbent["pattern"])
+	if cp != ip:
+		return cp > ip
+	return int(candidate["player"]) == mover and int(incumbent["player"]) != mover
+
+# ---------------------------------------------------------------------------
+# Shifting
+# ---------------------------------------------------------------------------
+
+const SHIFT_DIRECTIONS := ["up", "down", "left", "right"]
+
+# The board after sliding every piece one cell in `direction` ("up", "down",
+# "left" or "right"). Pieces pushed off the edge are removed, and the row or
+# column left behind is empty. Returns a new array and leaves `board` alone.
+# An unknown direction returns an unchanged copy.
+#
+# Pieces belonging to a player listed in `wrap_players` don't fall off the
+# edge: they come back in on the opposite edge (the run's Wraparound relic),
+# as long as that cell is free.
+#
+# `tiles` adds terrain (see the TILE_* constants):
+#   wall — a piece won't move into it, and so neither will the pieces behind
+#   pit, gap — a piece that moves into one is lost
+#   ice  — a piece that lands on ice keeps going, one cell at a time
+#   bolt — a piece on it doesn't move (and blocks the pieces behind it)
+#
+# Each row (or column) is worked from its leading edge backwards, so every
+# piece sees where the ones ahead of it ended up. On a plain board that's the
+# same as everything moving one step at once.
+static func shift_board(
+		board: Array, cols: int, rows: int, direction: String,
+		wrap_players: Array = [], tiles: Array = []) -> Array:
+	var lines := _shift_lines(cols, rows, direction)
+	if lines.is_empty():
+		return board.duplicate()
+	var out: Array = board.duplicate()
+	for line in lines:
+		var wrapped: Array = []
+		for i in range(line.size()):
+			var piece := int(out[line[i]])
+			if piece == 0 or tile_at(tiles, line[i]) == TILE_BOLT:
+				continue
+			var pos := i
+			while true:
+				if pos == 0:
+					# Off the leading edge.
+					out[line[0]] = 0
+					if wrap_players.has(piece):
+						wrapped.append(piece)
+					break
+				var ahead: int = line[pos - 1]
+				var t := tile_at(tiles, ahead)
+				if t == TILE_WALL or int(out[ahead]) != 0:
+					break  # blocked: the piece stays put
+				out[line[pos]] = 0
+				if t == TILE_PIT or t == TILE_VOID:
+					break  # fell in
+				out[ahead] = piece
+				pos -= 1
+				if t != TILE_ICE:
+					break  # only ice keeps a piece sliding
+		# Wrapping pieces come back in on the far edge, if there's room.
+		var far: int = line[line.size() - 1]
+		for piece in wrapped:
+			if int(out[far]) == 0 and is_open(tiles, far):
+				out[far] = piece
+	return out
+
+# The board's rows (for left/right) or columns (for up/down) as index lists,
+# each ordered from the edge the pieces are moving toward.
+static func _shift_lines(cols: int, rows: int, direction: String) -> Array:
+	var lines: Array = []
+	match direction:
+		"left", "right":
+			for r in range(rows):
+				var line: Array = []
+				for c in range(cols):
+					line.append(r * cols + c)
+				if direction == "right":
+					line.reverse()
+				lines.append(line)
+		"up", "down":
+			for c in range(cols):
+				var line: Array = []
+				for r in range(rows):
+					line.append(r * cols + c)
+				if direction == "down":
+					line.reverse()
+				lines.append(line)
+	return lines
+
+# ---------------------------------------------------------------------------
+# Rival and boss-rule helpers (runs)
+# ---------------------------------------------------------------------------
+
+# The cell opposite `index` through the board's center (a half turn). The
+# Mirror rival answers your placement here. The center cell of an odd board
+# is its own mirror.
+static func mirror_cell(index: int, cols: int, rows: int) -> int:
+	return cols * rows - 1 - index
+
+# Where a mark placed on `index` comes to rest under the Gravity boss rule:
+# it falls straight down until the cell below is taken, a wall, or off the
+# bottom. Returns -1 when the mark can't be placed there at all (the cell is
+# taken or closed) or would fall into a pit or gap and be lost.
+static func drop_cell(board: Array, cols: int, rows: int, index: int, tiles: Array = []) -> int:
+	if index < 0 or index >= board.size() or int(board[index]) != 0 or not is_open(tiles, index):
+		return -1
+	var pos := index
+	while pos + cols < cols * rows:
+		var below := pos + cols
+		var t := tile_at(tiles, below)
+		if int(board[below]) != 0 or t == TILE_WALL:
+			break
+		if t == TILE_PIT or t == TILE_VOID:
+			return -1
+		pos = below
+	return pos
+
+# Every cell a Gravity placement can come to rest in right now: the cells
+# whose drop ends where they are.
+static func landing_cells(board: Array, cols: int, rows: int, tiles: Array = []) -> Array:
+	var out: Array = []
+	for i in range(board.size()):
+		if drop_cell(board, cols, rows, i, tiles) == i:
+			out.append(i)
+	return out
+
+# True for a k-in-a-row pattern that runs diagonally (the Crooked Lines curse
+# stops yours scoring).
+static func is_diagonal_line(pattern: Variant, cols: int) -> bool:
+	if typeof(pattern) != TYPE_DICTIONARY or String(pattern.get("kind", "")) != KIND_LINE:
+		return false
+	var cells: Array = pattern_cells(pattern)
+	if cells.size() < 2:
+		return false
+	var rows_seen: Dictionary = {}
+	var cols_seen: Dictionary = {}
+	for idx in cells:
+		rows_seen[int(idx) / cols] = true
+		cols_seen[int(idx) % cols] = true
+	return rows_seen.size() > 1 and cols_seen.size() > 1
+
+# A square `size` x `size` board turned a quarter turn clockwise: the top row
+# becomes the right-hand column. Returns a new array. (The run's Rotate item.)
+# Only the pieces turn; the terrain in `tiles` stays where it is, and a piece
+# that lands on a closed tile (wall, pit, gap) is lost.
+static func rotate_board(board: Array, size: int, tiles: Array = []) -> Array:
+	var out: Array = []
+	out.resize(size * size)
+	for r in range(size):
+		for c in range(size):
+			out[r * size + c] = board[(size - 1 - c) * size + r]
+	for i in range(out.size()):
+		if int(out[i]) != 0 and not is_open(tiles, i):
+			out[i] = 0
+	return out
 
 # ---------------------------------------------------------------------------
 # Combinatorics
