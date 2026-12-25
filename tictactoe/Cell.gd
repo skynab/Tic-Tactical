@@ -35,6 +35,10 @@ const TILE_LOOKS := {
 }
 const CLOSED_TILES := ["wall", "pit", "void"]
 
+# True while the Fog boss rule hides this cell (see set_fog).
+var fogged := false
+const COLOR_FOG_BORDER := Color(0.4, 0.41, 0.48)
+
 func setup(_index: int) -> void:
 	cell_index = _index
 	apply_base_style()
@@ -148,6 +152,7 @@ func highlight_win(player: int) -> void:
 
 func reset() -> void:
 	mark = 0
+	fogged = false
 	text = ""
 	disabled = is_closed()
 	remove_theme_color_override("font_color")
@@ -191,6 +196,37 @@ func set_tile(kind: String, tooltip: String = "") -> void:
 	tile_label.visible = tag != ""
 	if tag != "":
 		tile_label.add_theme_color_override("font_color", TILE_LOOKS[kind]["border"])
+
+# Hide this cell under the Fog boss rule, or bring it back. A fogged cell
+# shows a uniform grey whatever is on it (so the computer's marks there
+# can't be seen), keeps its terrain tag so the ground stays readable, and
+# takes clicks and hovers like an empty cell so it doesn't give a hidden
+# mark away. Main.gd re-fogs after every move, so this re-applies each time.
+func set_fog(on: bool) -> void:
+	if is_closed():
+		on = false
+	if on:
+		fogged = true
+		text = ""
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = _tile_bg().darkened(0.15).lerp(Color(0.33, 0.34, 0.4), 0.55)
+			if state == "hover":
+				style.bg_color = style.bg_color.lightened(0.08)
+			style.set_border_width_all(2)
+			style.border_color = COLOR_FOG_BORDER
+			style.set_corner_radius_all(10)
+			add_theme_stylebox_override(state, style)
+		disabled = false
+	elif fogged:
+		fogged = false
+		var held := mark
+		remove_theme_stylebox_override("disabled")
+		apply_base_style()
+		if held != 0:
+			set_mark(held)
+		else:
+			disabled = false
 
 # True for tiles no piece can sit on.
 func is_closed() -> bool:
