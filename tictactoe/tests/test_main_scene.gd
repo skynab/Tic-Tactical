@@ -37,6 +37,7 @@ func run_all(root: Window) -> Array:
 	test_config_dialog_fits_its_contents(root)
 	test_layout_fits_the_design_viewport(root)
 	test_stretch_settings_scale_the_ui(root)
+	test_web_build_uses_the_compatibility_renderer(root)
 	test_clamped_window_size(root)
 	test_win_condition_diagrams(root)
 	test_diagrams_dim_when_condition_is_off(root)
@@ -428,6 +429,18 @@ func test_layout_fits_the_design_viewport(root: Window) -> void:
 # being clipped by it. They're invisible in the scene tree and easy to drop, so
 # assert them directly: without canvas_items the UI doesn't scale at all, and
 # without "expand" the viewport can shrink below the design size and clip.
+# Browsers have no Vulkan, so a web build on the desktop's Forward+ renderer
+# would export fine and then not start. Godot 4.6 already defaults web builds
+# to Compatibility, which is why project.godot doesn't set it (the editor only
+# saves settings that differ from the default, and drops the line if added).
+# This checks what the setting resolves to, so a project override or a
+# different engine default can't quietly break the web build.
+func test_web_build_uses_the_compatibility_renderer(_root: Window) -> void:
+	_expect_eq(
+		String(ProjectSettings.get_setting("rendering/renderer/rendering_method.web", "")),
+		"gl_compatibility",
+		"web builds must use the Compatibility renderer (rendering/renderer/rendering_method.web)")
+
 func test_stretch_settings_scale_the_ui(_root: Window) -> void:
 	_expect_eq(
 		String(ProjectSettings.get_setting("display/window/stretch/mode", "disabled")),
