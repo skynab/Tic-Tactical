@@ -83,6 +83,8 @@ const DEEP_WORK_LIMIT := 40000
 #   arrows_end_turn     — whether pressing an arrow ends the turn
 #   difficulty          — EASY, MEDIUM or HARD
 #   bonus_cells         — (optional) indices of still-armed ★ cells
+#   wrap_players        — (optional) players whose pieces wrap around the
+#                         edge when shifted (GameLogic.shift_board)
 #
 # Returns {"type": "place", "index": int} or {"type": "shift", "dir": String},
 # or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
@@ -123,7 +125,7 @@ static func legal_moves(state: Dictionary) -> Array:
 	if int(shifts_left.get(me, 0)) > 0:
 		for direction in GameLogic.SHIFT_DIRECTIONS:
 			# An arrow that moves nothing would just burn a use.
-			if GameLogic.shift_board(board, cols, rows, direction) != board:
+			if GameLogic.shift_board(board, cols, rows, direction, _wraps(state)) != board:
 				moves.append({"type": "shift", "dir": direction})
 	return moves
 
@@ -188,7 +190,7 @@ static func apply_move(state: Dictionary, move: Dictionary) -> Array:
 	var board: Array = state["board"]
 	if String(move.get("type", "")) == "shift":
 		return GameLogic.shift_board(
-			board, int(state["cols"]), int(state["rows"]), String(move["dir"]))
+			board, int(state["cols"]), int(state["rows"]), String(move["dir"]), _wraps(state))
 	var after: Array = board.duplicate()
 	after[int(move["index"])] = int(state["player"])
 	return after
@@ -235,7 +237,7 @@ static func best_reply(
 		var cols := int(state["cols"])
 		var rows := int(state["rows"])
 		for direction in GameLogic.SHIFT_DIRECTIONS:
-			var shifted := GameLogic.shift_board(board, cols, rows, direction)
+			var shifted := GameLogic.shift_board(board, cols, rows, direction, _wraps(state))
 			if shifted == board:
 				continue
 			var r: Dictionary = GameLogic.resolve_round(
@@ -251,10 +253,13 @@ static func best_reply(
 # Empty cells where `player` placing a mark would complete a shape they haven't
 # banked yet, as cell -> points that placement would bank. Shapes that share a
 # claim key (the side-squares family) count once per cell, at their best value.
+# Shapes that belong to the other player are ignored.
 static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, player: int) -> Dictionary:
 	var owned := _claims(claimed, player)
 	var per_cell: Dictionary = {}
 	for pattern in patterns:
+		if not _scores_for(pattern, player):
+			continue
 		var empty_cell := -1
 		var open := true
 		for idx in GameLogic.pattern_cells(pattern):
@@ -286,7 +291,9 @@ static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, pla
 # (marks from only one side, not yet complete, not yet banked), its points
 # times the square of how full it is. Our shapes add, the opponent's subtract.
 # Squaring makes one nearly-done shape worth more than several barely started.
-# Shapes sharing a claim key count once, at their best.
+# Shapes sharing a claim key count once, at their best. A shape only counts
+# for the side that can score it, so the AI doesn't chase or block shapes
+# that would pay nobody.
 static func potential(board: Array, patterns: Array, claimed: Dictionary, me: int) -> float:
 	var opp := 3 - me
 	var mine_claimed := _claims(claimed, me)
@@ -310,10 +317,10 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
 		var pts := float(GameLogic.pattern_points(pattern))
-		if mine > 0 and not mine_claimed.has(key):
+		if mine > 0 and _scores_for(pattern, me) and not mine_claimed.has(key):
 			var value := pts * pow(float(mine) / size, 2)
 			best_mine[key] = maxf(float(best_mine.get(key, 0.0)), value)
-		elif theirs > 0 and not theirs_claimed.has(key):
+		elif theirs > 0 and _scores_for(pattern, opp) and not theirs_claimed.has(key):
 			var value := pts * pow(float(theirs) / size, 2)
 			best_theirs[key] = maxf(float(best_theirs.get(key, 0.0)), value)
 	var total := 0.0
@@ -322,6 +329,16 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 	for key in best_theirs:
 		total -= float(best_theirs[key]) * DEFENSE_WEIGHT
 	return total
+
+# True when `player` can complete `pattern`: it's either side's, or theirs.
+static func _scores_for(pattern: Variant, player: int) -> bool:
+	var only := GameLogic.pattern_player(pattern)
+	return only == 0 or only == player
+
+# The players whose pieces wrap around the edge when shifted.
+static func _wraps(state: Dictionary) -> Array:
+	var wraps: Variant = state.get("wrap_players", [])
+	return wraps if wraps is Array else []
 
 # One player's claim record, or an empty one if it's missing.
 static func _claims(claimed: Dictionary, player: int) -> Dictionary:

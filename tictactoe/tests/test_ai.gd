@@ -25,6 +25,10 @@ func run_all() -> Array:
 	test_threat_cells()
 	test_big_board_prunes_far_cells()
 	test_hard_beats_easy()
+	# Runs: each side scores its own shapes, and Wraparound
+	test_ignores_shapes_the_other_side_cant_score()
+	test_blocks_only_shapes_you_can_score()
+	test_simulates_wraparound()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -142,6 +146,47 @@ func test_big_board_prunes_far_cells() -> void:
 			places += 1
 	# A 5x5 window around the mark, less the mark itself.
 	_expect_eq(places, 24, "only cells within two of the mark should be considered")
+
+# ---------------------------------------------------------------------------
+# Runs: per-side shapes and Wraparound
+# ---------------------------------------------------------------------------
+
+# If only O scores lines, X two-in-a-row is no threat at all.
+func test_ignores_shapes_the_other_side_cant_score() -> void:
+	var o_lines := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}}, 2)
+	var board := [1, 1, 0, 0, 2, 0, 0, 0, 0]
+	_expect_eq(AIPlayer.threat_cells(board, o_lines, {1: {}, 2: {}}, 1).size(), 0,
+		"X can't threaten with shapes that only O scores")
+	# And X's marks in those lines count as blocks, not as X's progress.
+	var p_with := AIPlayer.potential(board, o_lines, {1: {}, 2: {}}, 2)
+	var p_without := AIPlayer.potential([0, 0, 0, 0, 2, 0, 0, 0, 0], o_lines, {1: {}, 2: {}}, 2)
+	_expect_true(p_with < p_without,
+		"X's marks should only hurt O by blocking (%.2f vs %.2f)" % [p_with, p_without])
+
+# X scores lines, O scores only corners: O must still stop X's row, and it
+# shouldn't bother "blocking" corners, which X can't score.
+func test_blocks_only_shapes_you_can_score() -> void:
+	var patterns: Array = GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}}, 1)
+	patterns.append_array(GameLogic.build_patterns(3, 3, 3, {"corners": {"enabled": true, "points": 2}}, 2))
+	var board := [1, 1, 0, 0, 2, 0, 0, 0, 0]
+	var state := _state(board, AIPlayer.MEDIUM)
+	state["patterns"] = patterns
+	state["shifts_left"] = {1: 0, 2: 0}
+	for s in SEEDS:
+		_expect_place(AIPlayer.choose_move(state, _rng(s)), 2,
+			"seed %d should block X's row even though O scores different shapes" % s)
+
+# With Wraparound, an arrow press keeps the wrapping side's pieces on the
+# board, and the AI's look-ahead has to see that.
+func test_simulates_wraparound() -> void:
+	var state := _state([2, 0, 0, 0, 0, 0, 2, 0, 0], AIPlayer.MEDIUM)
+	state["wrap_players"] = [2]
+	var after := AIPlayer.apply_move(state, {"type": "shift", "dir": "left"})
+	_expect_eq(after.count(2), 2, "O's wrapping pieces should survive a shift off the edge")
+	_expect_eq(int(after[2]), 2, "the top-left piece should come back top-right")
+	state["wrap_players"] = []
+	_expect_eq(AIPlayer.apply_move(state, {"type": "shift", "dir": "left"}).count(2), 0,
+		"without Wraparound the same pieces fall off")
 
 # ---------------------------------------------------------------------------
 # Strength

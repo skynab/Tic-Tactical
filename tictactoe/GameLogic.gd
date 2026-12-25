@@ -33,6 +33,14 @@ const KIND_CORNERS := "corners"
 const KIND_EDGES := "edges"
 const KIND_SQUARE := "square"
 const KIND_DIAMOND := "diamond"
+# Shapes earned as rewards in a run (see RunState). Each fits in a 3x3 area,
+# and each pays once per player per round, however many copies of it the
+# player ends up holding: they're achievements, like the side squares, so a
+# crowded board can't rack up dozens of overlapping L's.
+const KIND_L := "l_shape"
+const KIND_T := "t_shape"
+const KIND_X := "x_cross"
+const KIND_RING := "ring"
 
 # Human-readable names, shown in the status line when a pattern scores.
 const KIND_NAMES := {
@@ -41,6 +49,10 @@ const KIND_NAMES := {
 	KIND_EDGES: "Edge squares",
 	KIND_SQUARE: "2x2 square",
 	KIND_DIAMOND: "Diamond",
+	KIND_L: "L shape",
+	KIND_T: "T shape",
+	KIND_X: "X cross",
+	KIND_RING: "Ring",
 }
 
 # Default point values for each pattern kind. A plain k-in-a-row is the
@@ -51,6 +63,19 @@ const DEFAULT_POINTS := {
 	KIND_EDGES: 1,
 	KIND_SQUARE: 2,
 	KIND_DIAMOND: 2,
+	KIND_L: 2,
+	KIND_T: 2,
+	KIND_X: 3,
+	KIND_RING: 4,
+}
+
+# The cells of each reward shape in one orientation, as [row, col] offsets.
+# Every rotation and mirror image counts (see `shape_cells`).
+const SHAPE_OFFSETS := {
+	KIND_L: [[0, 0], [1, 0], [2, 0], [2, 1]],
+	KIND_T: [[0, 0], [0, 1], [0, 2], [1, 1]],
+	KIND_X: [[0, 0], [0, 2], [1, 1], [2, 0], [2, 2]],
+	KIND_RING: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]],
 }
 
 # "Edge squares" asks for any `count` of the non-corner border cells, which
@@ -260,6 +285,66 @@ static func diamond_patterns(cols: int, rows: int, points: int) -> Array:
 		out.append(make_pattern(KIND_DIAMOND, cells, points))
 	return out
 
+# Every placement of the shape `offsets` ([row, col] pairs) on the board, in
+# every rotation and mirror image, as index arrays. Orientations that come
+# out identical (a ring looks the same every way up) are only listed once.
+static func shape_cells(cols: int, rows: int, offsets: Array) -> Array:
+	var orientations: Dictionary = {}
+	var shape: Array = offsets.duplicate(true)
+	for mirror in range(2):
+		for turn in range(4):
+			var norm := _normalize_offsets(shape)
+			orientations[str(norm)] = norm
+			# Rotate a quarter turn: (r, c) -> (c, -r).
+			var rotated: Array = []
+			for cell in shape:
+				rotated.append([int(cell[1]), -int(cell[0])])
+			shape = rotated
+		# Mirror left-right for the second pass: (r, c) -> (r, -c).
+		var mirrored: Array = []
+		for cell in shape:
+			mirrored.append([int(cell[0]), -int(cell[1])])
+		shape = mirrored
+
+	var out: Array = []
+	for key in orientations:
+		var norm: Array = orientations[key]
+		var height := 0
+		var width := 0
+		for cell in norm:
+			height = maxi(height, int(cell[0]) + 1)
+			width = maxi(width, int(cell[1]) + 1)
+		for r0 in range(rows - height + 1):
+			for c0 in range(cols - width + 1):
+				var cells: Array = []
+				for cell in norm:
+					cells.append((r0 + int(cell[0])) * cols + c0 + int(cell[1]))
+				out.append(cells)
+	return out
+
+# Shift offsets so the smallest row and column are 0, and sort them, so two
+# orientations that look the same compare equal.
+static func _normalize_offsets(offsets: Array) -> Array:
+	var min_r := 1 << 30
+	var min_c := 1 << 30
+	for cell in offsets:
+		min_r = mini(min_r, int(cell[0]))
+		min_c = mini(min_c, int(cell[1]))
+	var out: Array = []
+	for cell in offsets:
+		out.append([int(cell[0]) - min_r, int(cell[1]) - min_c])
+	out.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	return out
+
+# Every placement of a reward shape (KIND_L, KIND_T, KIND_X or KIND_RING),
+# each worth `points`. They all share one claim key per kind, so the shape
+# pays once per player per round.
+static func reward_shape_patterns(kind: String, cols: int, rows: int, points: int) -> Array:
+	var out: Array = []
+	for cells in shape_cells(cols, rows, SHAPE_OFFSETS.get(kind, [])):
+		out.append(make_pattern(kind, cells, points, kind))
+	return out
+
 # Assemble the full pattern set for a board from a config Dictionary keyed by
 # pattern kind:
 #
@@ -277,7 +362,15 @@ static func diamond_patterns(cols: int, rows: int, points: int) -> Array:
 # two different kinds covering the same cells stay separate patterns — the
 # `kind` prefix in the id keeps them distinct, and each is worth its own
 # points.
-static func build_patterns(cols: int, rows: int, k: int, config: Dictionary) -> Array:
+#
+# The reward shapes (KIND_L, KIND_T, KIND_X, KIND_RING) are configured the
+# same way. Free play's New Game dialog doesn't offer them; runs do.
+#
+# `player` makes the whole set belong to one side: each pattern is tagged
+# with it, and a tagged pattern only completes when that player fills it (see
+# `pattern_owner`). Runs build each side's shapes this way, so you and the
+# computer can score different things. 0, the default, means either player.
+static func build_patterns(cols: int, rows: int, k: int, config: Dictionary, player: int = 0) -> Array:
 	var out: Array = []
 	var seen: Dictionary = {}
 
@@ -293,6 +386,9 @@ static func build_patterns(cols: int, rows: int, k: int, config: Dictionary) -> 
 		groups.append(square_patterns(cols, rows, _kind_points(config, KIND_SQUARE)))
 	if _kind_enabled(config, KIND_DIAMOND):
 		groups.append(diamond_patterns(cols, rows, _kind_points(config, KIND_DIAMOND)))
+	for kind in [KIND_L, KIND_T, KIND_X, KIND_RING]:
+		if _kind_enabled(config, kind):
+			groups.append(reward_shape_patterns(kind, cols, rows, _kind_points(config, kind)))
 
 	for group in groups:
 		for pattern in group:
@@ -300,6 +396,8 @@ static func build_patterns(cols: int, rows: int, k: int, config: Dictionary) -> 
 			if seen.has(id):
 				continue
 			seen[id] = true
+			if player != 0:
+				pattern["player"] = player
 			out.append(pattern)
 	return out
 
@@ -365,8 +463,16 @@ static func pattern_claim_key(pattern: Variant) -> String:
 # Board inspection
 # ---------------------------------------------------------------------------
 
+# The player a pattern belongs to (see `build_patterns`), or 0 when either
+# player can complete it.
+static func pattern_player(pattern: Variant) -> int:
+	if typeof(pattern) == TYPE_DICTIONARY:
+		return int(pattern.get("player", 0))
+	return 0
+
 # Which player, if any, owns every cell of `pattern`. Returns 1, 2, or 0
-# for "nobody yet".
+# for "nobody yet". A pattern that belongs to one player (see `build_patterns`)
+# is never owned by the other, even if they fill every cell.
 static func pattern_owner(board: Array, pattern: Variant) -> int:
 	var cells: Array = pattern_cells(pattern)
 	if cells.is_empty():
@@ -377,6 +483,9 @@ static func pattern_owner(board: Array, pattern: Variant) -> int:
 	for idx in cells:
 		if int(board[idx]) != first:
 			return 0
+	var only := pattern_player(pattern)
+	if only != 0 and first != only:
+		return 0
 	return first
 
 static func is_board_full(board: Array) -> bool:
@@ -566,7 +675,13 @@ const SHIFT_DIRECTIONS := ["up", "down", "left", "right"]
 # "left" or "right"). Pieces pushed off the edge are removed, and the row or
 # column left behind is empty. Returns a new array and leaves `board` alone.
 # An unknown direction returns an unchanged copy.
-static func shift_board(board: Array, cols: int, rows: int, direction: String) -> Array:
+#
+# Pieces belonging to a player listed in `wrap_players` don't fall off: they
+# come back in on the opposite edge (the run's Wraparound relic). That edge
+# has just been emptied by the slide, so there's always room.
+static func shift_board(
+		board: Array, cols: int, rows: int, direction: String,
+		wrap_players: Array = []) -> Array:
 	var out: Array = []
 	out.resize(cols * rows)
 	out.fill(0)
@@ -575,20 +690,38 @@ static func shift_board(board: Array, cols: int, rows: int, direction: String) -
 			for c in range(cols):
 				for r in range(rows - 1):
 					out[r * cols + c] = board[(r + 1) * cols + c]
+				if wrap_players.has(int(board[c])):
+					out[(rows - 1) * cols + c] = board[c]
 		"down":
 			for c in range(cols):
 				for r in range(1, rows):
 					out[r * cols + c] = board[(r - 1) * cols + c]
+				if wrap_players.has(int(board[(rows - 1) * cols + c])):
+					out[c] = board[(rows - 1) * cols + c]
 		"left":
 			for r in range(rows):
 				for c in range(cols - 1):
 					out[r * cols + c] = board[r * cols + c + 1]
+				if wrap_players.has(int(board[r * cols])):
+					out[r * cols + cols - 1] = board[r * cols]
 		"right":
 			for r in range(rows):
 				for c in range(1, cols):
 					out[r * cols + c] = board[r * cols + c - 1]
+				if wrap_players.has(int(board[r * cols + cols - 1])):
+					out[r * cols] = board[r * cols + cols - 1]
 		_:
 			return board.duplicate()
+	return out
+
+# A square `size` x `size` board turned a quarter turn clockwise: the top row
+# becomes the right-hand column. Returns a new array. (The run's Rotate item.)
+static func rotate_board(board: Array, size: int) -> Array:
+	var out: Array = []
+	out.resize(size * size)
+	for r in range(size):
+		for c in range(size):
+			out[r * size + c] = board[(size - 1 - c) * size + r]
 	return out
 
 # ---------------------------------------------------------------------------

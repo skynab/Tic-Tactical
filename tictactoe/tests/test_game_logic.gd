@@ -59,6 +59,13 @@ func run_all() -> Array:
 	test_resolve_round_full_board_goes_to_points_leader()
 	test_resolve_round_classic_prefers_best_pattern()
 	test_resolve_round_does_not_modify_inputs()
+	# Run additions: reward shapes, per-player shapes, Wraparound, Rotate
+	test_reward_shape_counts()
+	test_reward_shapes_pay_once_per_round()
+	test_build_patterns_includes_reward_shapes()
+	test_player_tagged_patterns_only_complete_for_their_owner()
+	test_shift_board_wraparound()
+	test_rotate_board()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -544,6 +551,88 @@ func test_resolve_round_does_not_modify_inputs() -> void:
 	GameLogic.resolve_round(board, _scored_3x3(), claimed, points, true, 99, 1)
 	_expect_eq(claimed[1].size(), 0, "resolve_round must not bank into the caller's claims")
 	_expect_eq(points[1], 0, "resolve_round must not add to the caller's points")
+
+# ---------------------------------------------------------------------------
+# Reward shapes and per-player shapes (runs)
+# ---------------------------------------------------------------------------
+
+# Every rotation and mirror image of each shape, at every position.
+func test_reward_shape_counts() -> void:
+	var offsets: Dictionary = GameLogic.SHAPE_OFFSETS
+	# An L has 8 orientations (4 turns x 2 mirrors), each fitting a 3x3 in 2
+	# places; a T has 4 orientations, also 2 places each.
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_L]).size(), 16, "L shapes on a 3x3")
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_T]).size(), 8, "T shapes on a 3x3")
+	# X cross and ring look the same every way up, and fill a 3x3 exactly.
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_X]).size(), 1, "X crosses on a 3x3")
+	_expect_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_RING]).size(), 1, "rings on a 3x3")
+	_expect_eq(GameLogic.shape_cells(4, 4, offsets[GameLogic.KIND_RING]).size(), 4, "rings on a 4x4")
+	_expect_array_eq(GameLogic.shape_cells(3, 3, offsets[GameLogic.KIND_RING])[0],
+		[0, 1, 2, 3, 5, 6, 7, 8], "the ring is the eight cells around the center")
+	# Nothing fits a board smaller than the shape.
+	_expect_eq(GameLogic.shape_cells(3, 2, offsets[GameLogic.KIND_X]).size(), 0, "no X cross fits a 3x2")
+
+# Overlapping L's on a crowded board are one achievement, not dozens.
+func test_reward_shapes_pay_once_per_round() -> void:
+	var patterns := GameLogic.reward_shape_patterns(GameLogic.KIND_L, 3, 3, 2)
+	for pattern in patterns:
+		_expect_eq(GameLogic.pattern_claim_key(pattern), GameLogic.KIND_L,
+			"every L should share one claim key")
+	# X fills the whole left column and bottom row: several L's at once.
+	var board := [1, 0, 0, 1, 0, 0, 1, 1, 1]
+	var paid := GameLogic.collect_unclaimed(board, patterns, {1: {}, 2: {}})
+	_expect_eq(paid.size(), 1, "several L's completed at once should pay once")
+
+func test_build_patterns_includes_reward_shapes() -> void:
+	var patterns := GameLogic.build_patterns(3, 3, 3, {
+		"x_cross": {"enabled": true, "points": 3},
+		"ring": {"enabled": false, "points": 4},
+	})
+	_expect_eq(patterns.size(), 1, "only the enabled reward shape should be built")
+	_expect_eq(String(patterns[0]["kind"]), GameLogic.KIND_X, "it should be the X cross")
+	_expect_eq(GameLogic.pattern_name(patterns[0]), "X cross", "reward shapes have display names")
+
+# In a run each side scores its own shapes: a pattern tagged for O is never
+# X's, however X fills it.
+func test_player_tagged_patterns_only_complete_for_their_owner() -> void:
+	var o_lines := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}}, 2)
+	for pattern in o_lines:
+		_expect_eq(GameLogic.pattern_player(pattern), 2, "every pattern should be tagged for O")
+	var x_row := [1, 1, 1, 0, 0, 0, 0, 0, 0]
+	var o_row := [2, 2, 2, 0, 0, 0, 0, 0, 0]
+	_expect_eq(GameLogic.pattern_owner(x_row, o_lines[0]), 0, "X filling O's line shouldn't own it")
+	_expect_eq(GameLogic.pattern_owner(o_row, o_lines[0]), 2, "O filling its own line should own it")
+	_expect_eq(GameLogic.collect_unclaimed(x_row, o_lines, {1: {}, 2: {}}).size(), 0,
+		"X shouldn't be paid for O's shapes")
+	var untagged := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	_expect_eq(GameLogic.pattern_player(untagged[0]), 0, "free-play patterns belong to either side")
+
+# The Wraparound relic: X's pieces come back on the far edge, O's still fall off.
+#   1 2 0
+#   2 0 1
+func test_shift_board_wraparound() -> void:
+	var board := [1, 2, 0, 2, 0, 1]
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "left", [1]), [2, 0, 1, 0, 1, 0],
+		"X's piece pushed off the left edge should reappear on the right; O's should fall off")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "right", [1]), [0, 1, 2, 1, 2, 0],
+		"X's piece pushed off the right edge should reappear on the left")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "up", [1]), [2, 0, 1, 1, 0, 0],
+		"X's piece pushed off the top should reappear at the bottom")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "down", [1]), [0, 0, 1, 1, 2, 0],
+		"X's piece pushed off the bottom should reappear at the top")
+
+# The Rotate item: a quarter turn clockwise.
+#   1 2 0      0 0 1
+#   0 0 0  ->  0 0 2
+#   0 0 0      0 0 0
+func test_rotate_board() -> void:
+	var board := [1, 2, 0, 0, 0, 0, 0, 0, 0]
+	_expect_array_eq(GameLogic.rotate_board(board, 3), [0, 0, 1, 0, 0, 2, 0, 0, 0],
+		"the top row should become the right-hand column")
+	var turned := board
+	for i in range(4):
+		turned = GameLogic.rotate_board(turned, 3)
+	_expect_array_eq(turned, board, "four quarter turns should come back to the start")
 
 # ---------------------------------------------------------------------------
 # Tiny assertion helpers — each records a failure instead of aborting so one
