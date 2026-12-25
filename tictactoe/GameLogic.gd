@@ -839,6 +839,58 @@ static func _shift_lines(cols: int, rows: int, direction: String) -> Array:
 				lines.append(line)
 	return lines
 
+# ---------------------------------------------------------------------------
+# Rival and boss-rule helpers (runs)
+# ---------------------------------------------------------------------------
+
+# The cell opposite `index` through the board's center (a half turn). The
+# Mirror rival answers your placement here. The center cell of an odd board
+# is its own mirror.
+static func mirror_cell(index: int, cols: int, rows: int) -> int:
+	return cols * rows - 1 - index
+
+# Where a mark placed on `index` comes to rest under the Gravity boss rule:
+# it falls straight down until the cell below is taken, a wall, or off the
+# bottom. Returns -1 when the mark can't be placed there at all (the cell is
+# taken or closed) or would fall into a pit or gap and be lost.
+static func drop_cell(board: Array, cols: int, rows: int, index: int, tiles: Array = []) -> int:
+	if index < 0 or index >= board.size() or int(board[index]) != 0 or not is_open(tiles, index):
+		return -1
+	var pos := index
+	while pos + cols < cols * rows:
+		var below := pos + cols
+		var t := tile_at(tiles, below)
+		if int(board[below]) != 0 or t == TILE_WALL:
+			break
+		if t == TILE_PIT or t == TILE_VOID:
+			return -1
+		pos = below
+	return pos
+
+# Every cell a Gravity placement can come to rest in right now: the cells
+# whose drop ends where they are.
+static func landing_cells(board: Array, cols: int, rows: int, tiles: Array = []) -> Array:
+	var out: Array = []
+	for i in range(board.size()):
+		if drop_cell(board, cols, rows, i, tiles) == i:
+			out.append(i)
+	return out
+
+# True for a k-in-a-row pattern that runs diagonally (the Crooked Lines curse
+# stops yours scoring).
+static func is_diagonal_line(pattern: Variant, cols: int) -> bool:
+	if typeof(pattern) != TYPE_DICTIONARY or String(pattern.get("kind", "")) != KIND_LINE:
+		return false
+	var cells: Array = pattern_cells(pattern)
+	if cells.size() < 2:
+		return false
+	var rows_seen: Dictionary = {}
+	var cols_seen: Dictionary = {}
+	for idx in cells:
+		rows_seen[int(idx) / cols] = true
+		cols_seen[int(idx) % cols] = true
+	return rows_seen.size() > 1 and cols_seen.size() > 1
+
 # A square `size` x `size` board turned a quarter turn clockwise: the top row
 # becomes the right-hand column. Returns a new array. (The run's Rotate item.)
 # Only the pieces turn; the terrain in `tiles` stays where it is, and a piece

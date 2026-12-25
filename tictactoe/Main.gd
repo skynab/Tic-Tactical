@@ -196,6 +196,24 @@ var _round_tiles: Array = []
 # Notes from things that happen outside scoring (a trap going off) that the
 # next _resolve_board should add to the status line.
 var _pending_notes: Array = []
+
+# ---- Rivals and boss rules (runs) ----
+# The current run round's rival (RunState.RIVALS id) and boss rule
+# (RunState.BOSS_RULES id), "" when it has none.
+var _rival := ""
+var _boss_rule := ""
+var run_rule_label: Label
+# The Mirror: where you last placed a mark this turn, for it to answer.
+var _last_placement := -1
+# The Thief: steals it may still make this round.
+var _steals_left := 0
+# The Twins: placements they still have this turn after the one in hand.
+var _ai_extra := 0
+# Quake: turns until the board lurches, and which way it will go.
+var _quake_countdown := 0
+var _quake_dir := ""
+var _quake_rng := RandomNumberGenerator.new()
+const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
 var items_row: HBoxContainer
 var reward_dialog: AcceptDialog
 var reward_intro_label: Label
@@ -438,6 +456,7 @@ func _ready() -> void:
 	run_cpu_label = $VBox/RunBuild/RunCpuLabel
 	run_relics_label = $VBox/RunBuild/RunRelicsLabel
 	run_terrain_label = $VBox/RunBuild/RunTerrainLabel
+	run_rule_label = $VBox/RunBuild/RunRuleLabel
 	items_row = $VBox/ItemsRow
 	reward_dialog = $RewardDialog
 	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
@@ -596,6 +615,11 @@ func _rebuild_patterns() -> void:
 				grid_cols, grid_rows, win_length, _round_shape_configs.get(player, {}), player))
 	# Terrain: no shape through a wall, pit or gap, and +1 per gold cell.
 	win_patterns = GameLogic.apply_tiles(win_patterns, tiles)
+	# The Crooked Lines curse: your diagonal lines don't count.
+	if run != null and run.has_curse("crooked"):
+		win_patterns = win_patterns.filter(func(pattern):
+			return not (GameLogic.pattern_player(pattern) == RunState.PLAYER
+				and GameLogic.is_diagonal_line(pattern, grid_cols)))
 	claimed_patterns = {1: {}, 2: {}}
 
 # ---------------------------------------------------------------------------
@@ -607,7 +631,12 @@ func _on_cell_pressed(index: int) -> void:
 	if _targeting_item != "":
 		_use_targeted_item(index)
 		return
-	if game_over or board[index] != 0:
+	if game_over:
+		return
+	if board[index] != 0:
+		# Under fog a hidden mark still blocks the cell; say so.
+		if _boss_rule == "fog" and cells[index].fogged and not _ai_acting:
+			_show_hint("Something's hidden in the fog there.")
 		return
 	# Walls, pits and gaps can't take a mark.
 	if not GameLogic.is_open(tiles, index):
@@ -623,6 +652,16 @@ func _on_cell_pressed(index: int) -> void:
 		if current_player != my_side:
 			return
 		Multiplayer.send({"t": "click", "i": index})
+	# Gravity: the mark falls from where it was placed to where it lands.
+	if _boss_rule == "gravity":
+		var landing := GameLogic.drop_cell(board, grid_cols, grid_rows, index, tiles)
+		if landing < 0:
+			if not _ai_acting:
+				_show_hint("That mark would fall into the hole.")
+			return
+		index = landing
+	if current_player == RunState.PLAYER:
+		_last_placement = index
 	board[index] = current_player
 	cells[index].set_mark(current_player)
 	# A trap hands the other side a point, once, then it's plain ground.
@@ -647,6 +686,10 @@ func _on_cell_pressed(index: int) -> void:
 	var advance := true
 	if _extra_placements > 0 and current_player == RunState.PLAYER and run != null:
 		_extra_placements -= 1
+		advance = false
+	elif _ai_extra > 0 and current_player == AI_SIDE:
+		# The Twins' first mark of the turn: the second comes next.
+		_ai_extra -= 1
 		advance = false
 	_resolve_board(advance)
 
@@ -694,6 +737,14 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		# Extra placements are for the turn they were granted in.
 		_extra_placements = 0
 		_cancel_targeting()
+		# The Twins get two marks every turn.
+		_ai_extra = 1 if _rival == "twins" and current_player == AI_SIDE else 0
+		# Quake: count the turn, and lurch the board when it's time.
+		if _boss_rule == "quake":
+			_quake_countdown -= 1
+			if _quake_countdown <= 0:
+				_quake()
+				return
 	_update_status()
 	_update_shift_ui()
 	_update_points_ui()
@@ -712,6 +763,8 @@ func _end_round(winner: int) -> void:
 	game_over = true
 	_extra_placements = 0
 	_cancel_targeting()
+	# The round's over: lift the fog so the whole board can be seen.
+	_apply_fog()
 	if winner == -1:
 		status_label.text = "It's a draw!"
 		status_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
@@ -754,6 +807,8 @@ func _on_shift(direction: String) -> void:
 		Multiplayer.send({"t": "shift", "d": direction})
 
 	_cancel_targeting()
+	if current_player == RunState.PLAYER:
+		_last_placement = -1
 	shifts_left[current_player] -= 1
 
 	# The slide itself is pure board math, shared with the computer opponent.
@@ -801,7 +856,31 @@ func _take_ai_turn(token: int) -> void:
 	for idx in bonus_armed:
 		if bonus_armed[idx]:
 			armed.append(int(idx))
-	var move: Dictionary = AIPlayer.choose_move({
+	# The Mirror answers your placement on the opposite cell when it's free;
+	# otherwise it thinks for itself.
+	var move: Dictionary = {}
+	if _rival == "mirror" and _last_placement >= 0:
+		var mirror := GameLogic.mirror_cell(_last_placement, grid_cols, grid_rows)
+		if board[mirror] == 0 and GameLogic.is_open(tiles, mirror):
+			move = {"type": "place", "index": mirror}
+	_last_placement = -1
+	if move.is_empty():
+		move = _choose_ai_move(armed)
+	if move.is_empty():
+		return
+	_ai_acting = true
+	match String(move["type"]):
+		"shift":
+			_on_shift(String(move["dir"]))
+		"steal":
+			_ai_steal(int(move["index"]))
+		_:
+			_on_cell_pressed(int(move["index"]))
+	_ai_acting = false
+
+# AIPlayer's pick for the computer, with the round's rival and boss rule.
+func _choose_ai_move(armed: Array) -> Dictionary:
+	return AIPlayer.choose_move({
 		"board": board,
 		"cols": grid_cols,
 		"rows": grid_rows,
@@ -817,15 +896,55 @@ func _take_ai_turn(token: int) -> void:
 		"bonus_cells": armed,
 		"wrap_players": _wrap_players(),
 		"tiles": tiles,
+		"gravity": _boss_rule == "gravity",
+		"steals_left": _steals_left,
+		"shift_cost": RunState.SHIFTER_SHIFT_COST if _rival == "shifter" else AIPlayer.SHIFT_COST,
 	}, ai_rng)
-	if move.is_empty():
+
+# The Thief turns one of your marks into its own; that's its turn.
+func _ai_steal(index: int) -> void:
+	if _steals_left <= 0 or int(board[index]) != RunState.PLAYER:
 		return
-	_ai_acting = true
-	if String(move["type"]) == "shift":
-		_on_shift(String(move["dir"]))
-	else:
-		_on_cell_pressed(int(move["index"]))
-	_ai_acting = false
+	_steals_left -= 1
+	board[index] = AI_SIDE
+	_refresh_cells()
+	_refresh_bonus_icons()
+	_pending_notes.append("O stole a mark!")
+	_resolve_board(true)
+
+# The Quake boss rule: the board lurches the announced way, no arrow spent.
+# Called from _resolve_board as the turn changes hands.
+func _quake() -> void:
+	board = GameLogic.shift_board(board, grid_cols, grid_rows, _quake_dir, _wrap_players(), tiles)
+	_pending_notes.append("Quake! The board lurched %s" % DIRECTION_ARROWS.get(_quake_dir, _quake_dir))
+	_quake_countdown = RunState.QUAKE_EVERY
+	_quake_dir = _roll_quake_dir()
+	_refresh_cells()
+	_refresh_bonus_icons()
+	_resolve_board(false)
+
+func _roll_quake_dir() -> String:
+	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
+
+# The Hoarder's head start: marks on random plain, empty cells.
+func _place_hoard() -> void:
+	var hoard_rng := RandomNumberGenerator.new()
+	hoard_rng.seed = hash("%d:hoard" % run.round_seed())
+	var free: Array = []
+	for i in range(board.size()):
+		if int(board[i]) == 0 and GameLogic.tile_at(tiles, i) == "" and not bonus_armed.get(i, false):
+			free.append(i)
+	for n in range(RunState.HOARDER_MARKS):
+		if free.is_empty():
+			break
+		board[int(free.pop_at(hoard_rng.randi_range(0, free.size() - 1)))] = AI_SIDE
+	_refresh_cells()
+	_refresh_bonus_icons()
+
+# A one-off line in the status bar that doesn't change the game.
+func _show_hint(text: String) -> void:
+	status_label.text = text
+	status_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 
 # ---------------------------------------------------------------------------
 # Roguelike run
@@ -874,22 +993,37 @@ func _start_run_round() -> void:
 	# from the round. _rebuild_patterns picks these up during New Game.
 	_round_shape_configs = {
 		RunState.PLAYER: run.player_shape_config(spec),
-		RunState.COMPUTER: RunState.enemy_shape_config(spec),
+		RunState.COMPUTER: run.computer_shape_config(spec),
 	}
+	_rival = run.rival_for(spec)
+	_boss_rule = run.boss_rule_for(spec)
 	# The round's terrain, rolled from the round seed; New Game lays it down.
 	_round_tiles = run.round_tiles(spec)
 	_apply_settings(_run_round_settings(spec))
-	# New Game gives both sides the same arrow budget; a run round may not,
-	# and the Quiver adds one to yours.
+	# New Game gives both sides the same arrow budget; a run round may not:
+	# the Quiver adds one to yours, Short Quiver takes one, and the Shifter
+	# carries plenty.
 	shifts_left = {
 		RunState.PLAYER: run.player_arrows(spec),
-		RunState.COMPUTER: int(spec["enemy_arrows"]),
+		RunState.COMPUTER: run.enemy_arrows(spec),
 	}
-	# Relics that act at the start of a round.
+	# Relics and curses that act at the start of a round.
 	if run.has_relic("head_start"):
 		round_points[RunState.PLAYER] = 1
+	if run.has_curse("rival_edge"):
+		round_points[RunState.COMPUTER] = 1
 	if run.has_relic("first_strike"):
 		_extra_placements = 1
+	# Rivals and boss rules that set up the round.
+	match _rival:
+		"hoarder":
+			_place_hoard()
+		"thief":
+			_steals_left = 1
+	if _boss_rule == "quake":
+		_quake_rng.seed = hash("%d:quake" % round_seed)
+		_quake_countdown = RunState.QUAKE_EVERY
+		_quake_dir = _roll_quake_dir()
 	_update_shift_ui()
 	_update_points_ui()
 	_update_status()
@@ -908,8 +1042,10 @@ func end_run() -> void:
 		run_result_dialog.hide()
 	if reward_dialog != null and reward_dialog.visible:
 		reward_dialog.hide()
-	# Back to both sides sharing the free-play shapes.
+	# Back to both sides sharing the free-play shapes, with no twists.
 	_round_shape_configs = {}
+	_rival = ""
+	_boss_rule = ""
 	_round_tiles = []
 	# Free play shouldn't keep replaying the run's last seed.
 	rng.randomize()
@@ -1118,7 +1254,7 @@ func _on_item_pressed(id: String) -> void:
 		# and they're outlined so they stand out from yours.
 		_targeting_item = id
 		for i in range(cells.size()):
-			var target := int(board[i]) == AI_SIDE
+			var target := int(board[i]) == AI_SIDE and not cells[i].fogged
 			cells[i].disabled = not target
 			if target:
 				cells[i].set_target(true)
@@ -1141,8 +1277,9 @@ func _on_item_pressed(id: String) -> void:
 # The click that an aimed item (Eraser, Convert) was waiting for.
 func _use_targeted_item(index: int) -> void:
 	var id := _targeting_item
-	# Anything but one of O's marks isn't a target; keep waiting.
-	if game_over or run == null or int(board[index]) != AI_SIDE:
+	# Anything but one of O's marks isn't a target, and neither is a mark
+	# you can't see for fog; keep waiting.
+	if game_over or run == null or int(board[index]) != AI_SIDE or cells[index].fogged:
 		return
 	_targeting_item = ""
 	if run.use_item(id):
@@ -1196,6 +1333,8 @@ func _update_run_ui() -> void:
 	var active := run != null
 	run_row.visible = active
 	run_build.visible = active
+	if not active:
+		_update_rule_label()
 	# Multiplayer is off-limits during a run, so its controls step aside and
 	# leave the room to the run bar.
 	for path in ["VBox/MPLabel", "VBox/MPRow", "VBox/MPStatusLabel"]:
@@ -1212,8 +1351,17 @@ func _update_run_ui() -> void:
 	var relic_names: Array = []
 	for id in run.relics:
 		relic_names.append(RunState.RELICS[id]["name"])
-	run_relics_label.text = "Relics: %s" % ", ".join(relic_names)
-	run_relics_label.visible = not relic_names.is_empty()
+	var curse_names: Array = []
+	for id in run.curses:
+		curse_names.append(RunState.CURSES[id]["name"])
+	var build_parts: Array = []
+	if not relic_names.is_empty():
+		build_parts.append("Relics: %s" % ", ".join(relic_names))
+	if not curse_names.is_empty():
+		build_parts.append("Curses: %s" % ", ".join(curse_names))
+	run_relics_label.text = "   ·   ".join(build_parts)
+	run_relics_label.visible = not build_parts.is_empty()
+	_update_rule_label()
 	run_terrain_label.text = _terrain_legend()
 	run_terrain_label.visible = run_terrain_label.text != ""
 
@@ -1362,6 +1510,46 @@ func _update_status() -> void:
 	status_label.text = text
 	var col := Color(0.4, 0.8, 1.0) if current_player == 1 else Color(1.0, 0.6, 0.4)
 	status_label.add_theme_color_override("font_color", col)
+	# Every move passes through here, so it's where fog and the rule line
+	# (the quake countdown) catch up with the board.
+	_apply_fog()
+	_update_rule_label()
+
+# Fog: hide each of the computer's marks that isn't next to one of yours.
+# Lifted (everything shown) outside fog rounds and once the round is over.
+func _apply_fog() -> void:
+	var foggy := _boss_rule == "fog" and not game_over
+	for i in range(cells.size()):
+		cells[i].set_fog(foggy and not _near_player_mark(i))
+
+# True when cell `index` or one of the eight around it holds your mark.
+func _near_player_mark(index: int) -> bool:
+	var r0 := index / grid_cols
+	var c0 := index % grid_cols
+	for r in range(maxi(0, r0 - 1), mini(grid_rows, r0 + 2)):
+		for c in range(maxi(0, c0 - 1), mini(grid_cols, c0 + 2)):
+			if int(board[r * grid_cols + c]) == RunState.PLAYER:
+				return true
+	return false
+
+# The run bar's rival / boss-rule line, with the quake countdown.
+func _update_rule_label() -> void:
+	if run_rule_label == null:
+		return
+	var lines: Array = []
+	if run != null and _rival != "":
+		lines.append("Rival: %s. %s" % [RunState.RIVALS[_rival]["name"], RunState.RIVALS[_rival]["text"]])
+		if _rival == "thief":
+			lines[-1] += " (%s)" % ("steal ready" if _steals_left > 0 else "steal used")
+	if run != null and _boss_rule != "":
+		var line := "Boss rule: %s. %s" % [RunState.BOSS_RULES[_boss_rule]["name"], RunState.BOSS_RULES[_boss_rule]["text"]]
+		if _boss_rule == "quake" and not game_over:
+			line += " Next: %s in %d turn%s." % [
+				DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _quake_countdown,
+				"" if _quake_countdown == 1 else "s"]
+		lines.append(line)
+	run_rule_label.text = "\n".join(lines)
+	run_rule_label.visible = not lines.is_empty()
 
 func _on_reset_scores_pressed() -> void:
 	# A run sets up its own rounds; resetting mid-run would restart one.
@@ -1495,6 +1683,10 @@ func _on_restart_pressed() -> void:
 	_ai_token += 1
 	_targeting_item = ""
 	_extra_placements = 0
+	_last_placement = -1
+	_steals_left = 0
+	_ai_extra = 0
+	_quake_countdown = 0
 
 	current_player = 1
 	game_over = false

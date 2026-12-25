@@ -59,6 +59,9 @@ const SHIFT_COST := 3.0
 const FORK_BONUS := 12.0
 # A ★ cell hands the placer an extra arrow use.
 const BONUS_CELL_VALUE := 2.0
+# The Thief's steal is once a round, so it should be saved for a moment that
+# matters (stopping a threat, finishing a shape) rather than spent on turn 2.
+const STEAL_COST := 15.0
 # How much an opponent's part-built shape counts against the AI, relative to
 # one of its own.
 const DEFENSE_WEIGHT := 0.8
@@ -88,9 +91,17 @@ const DEEP_WORK_LIMIT := 40000
 #   tiles               — (optional) the board's terrain (GameLogic.TILE_*);
 #                         closed cells are never played, slides follow the
 #                         terrain, and a trap costs the placer a point
+#   gravity             — (optional) marks fall down to rest (the Gravity boss
+#                         rule): only resting cells are played, and only
+#                         those count as the opponent's threats
+#   steals_left         — (optional) steals the AI may still make this round
+#                         (the Thief rival): turning one of the opponent's
+#                         marks into its own, instead of placing
+#   shift_cost          — (optional) what an arrow press costs it, in place
+#                         of SHIFT_COST (the Shifter rival presses freely)
 #
-# Returns {"type": "place", "index": int} or {"type": "shift", "dir": String},
-# or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
+# Returns {"type": "place", "index": int}, {"type": "shift", "dir": String},
+# {"type": "steal", "index": int}, or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
 # makes the AI repeatable.
 static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var moves := legal_moves(state)
@@ -122,8 +133,23 @@ static func legal_moves(state: Dictionary) -> Array:
 	var rows := int(state["rows"])
 	var me := int(state["player"])
 	var moves: Array = []
-	for i in _candidate_cells(state):
-		moves.append({"type": "place", "index": i})
+	if bool(state.get("gravity", false)):
+		# Under gravity a placement comes to rest where it falls; offer each
+		# resting cell once.
+		var resting: Dictionary = {}
+		for i in _candidate_cells(state):
+			var landing := GameLogic.drop_cell(board, cols, rows, int(i), _tiles(state))
+			if landing >= 0:
+				resting[landing] = true
+		for i in resting:
+			moves.append({"type": "place", "index": int(i)})
+	else:
+		for i in _candidate_cells(state):
+			moves.append({"type": "place", "index": i})
+	if int(state.get("steals_left", 0)) > 0:
+		for i in range(board.size()):
+			if int(board[i]) == 3 - me:
+				moves.append({"type": "steal", "index": i})
 	var shifts_left: Dictionary = state.get("shifts_left", {})
 	if int(shifts_left.get(me, 0)) > 0:
 		for direction in GameLogic.SHIFT_DIRECTIONS:
@@ -146,12 +172,13 @@ static func score_move(
 	var patterns: Array = state["patterns"]
 	var round_points: Dictionary = state["round_points"]
 	var is_shift: bool = String(move.get("type", "")) == "shift"
+	var is_place: bool = String(move.get("type", "")) == "place"
 
 	var after := apply_move(state, move)
 	# A trap hands the opponent a point before the board is scored, which
 	# can be the point that wins it for them.
 	var points_in: Dictionary = round_points
-	if not is_shift and GameLogic.tile_at(_tiles(state), int(move["index"])) == GameLogic.TILE_TRAP:
+	if is_place and GameLogic.tile_at(_tiles(state), int(move["index"])) == GameLogic.TILE_TRAP:
 		points_in = round_points.duplicate()
 		points_in[opp] = int(points_in.get(opp, 0)) + 1
 	var result: Dictionary = GameLogic.resolve_round(
@@ -162,7 +189,12 @@ static func score_move(
 		return WIN_SCORE
 	if winner == opp:
 		return -WIN_SCORE
-	var shift_cost := SHIFT_COST if is_shift else 0.0
+	# What the move costs in itself: an arrow use, or the round's one steal.
+	var shift_cost := 0.0
+	if is_shift:
+		shift_cost = float(state.get("shift_cost", SHIFT_COST))
+	elif String(move.get("type", "")) == "steal":
+		shift_cost = STEAL_COST
 	if winner == -1:
 		# A draw: better than losing, worse than anything still in play that
 		# banks points.
@@ -175,7 +207,7 @@ static func score_move(
 	score -= float(int(points[opp]) - int(round_points.get(opp, 0))) * POINT_WEIGHT
 	score += potential(after, patterns, claimed_after, me)
 	score -= shift_cost
-	if not is_shift and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
+	if is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		score += BONUS_CELL_VALUE
 
 	# With "arrows end turn" off, an arrow press leaves the AI on move, so
@@ -190,7 +222,7 @@ static func score_move(
 		score -= float(reply["gain"]) * POINT_WEIGHT * float(profile["threat"])
 
 	if bool(profile["forks"]) and deep and not bool(reply["wins"]):
-		if threat_cells(after, patterns, claimed_after, me).size() >= 2:
+		if _playable(state, after, threat_cells(after, patterns, claimed_after, me)).size() >= 2:
 			score += FORK_BONUS
 	return score
 
@@ -201,6 +233,7 @@ static func apply_move(state: Dictionary, move: Dictionary) -> Array:
 		return GameLogic.shift_board(
 			board, int(state["cols"]), int(state["rows"]), String(move["dir"]),
 			_wraps(state), _tiles(state))
+	# A placement or a steal: the cell becomes the player's.
 	var after: Array = board.duplicate()
 	after[int(move["index"])] = int(state["player"])
 	return after
@@ -222,7 +255,7 @@ static func best_reply(
 	var points_mode := bool(state["points_mode"])
 	var target := int(state["target"])
 
-	var threats := threat_cells(board, patterns, claimed, opp)
+	var threats := _playable(state, board, threat_cells(board, patterns, claimed, opp))
 	var gain := 0
 	for cell in threats:
 		gain = maxi(gain, int(threats[cell]))
@@ -240,6 +273,8 @@ static func best_reply(
 	for i in range(board.size()):
 		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
 			open_empty.append(i)
+	if bool(state.get("gravity", false)):
+		open_empty = GameLogic.landing_cells(board, int(state["cols"]), int(state["rows"]), tiles)
 	if not wins and open_empty.size() == 1:
 		var last: Array = board.duplicate()
 		last[int(open_empty[0])] = opp
@@ -349,6 +384,17 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 static func _scores_for(pattern: Variant, player: int) -> bool:
 	var only := GameLogic.pattern_player(pattern)
 	return only == 0 or only == player
+
+# Narrow a threat_cells result to the cells a mark can actually be placed on
+# now: all of them normally, only resting cells under gravity.
+static func _playable(state: Dictionary, board: Array, threats: Dictionary) -> Dictionary:
+	if not bool(state.get("gravity", false)):
+		return threats
+	var out: Dictionary = {}
+	for cell in threats:
+		if GameLogic.drop_cell(board, int(state["cols"]), int(state["rows"]), int(cell), _tiles(state)) == int(cell):
+			out[cell] = threats[cell]
+	return out
 
 # The board's terrain, or an empty Array for a plain board.
 static func _tiles(state: Dictionary) -> Array:
