@@ -78,6 +78,46 @@ const SHAPE_OFFSETS := {
 	KIND_RING: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]],
 }
 
+# ---------------------------------------------------------------------------
+# Terrain tiles (runs)
+# ---------------------------------------------------------------------------
+# A run board can carry a terrain tile on each cell: a `tiles` Array parallel
+# to the board, "" for plain ground. An empty `tiles` Array means the whole
+# board is plain, which is what free play always uses, and every function that
+# takes `tiles` treats a missing entry as plain too.
+const TILE_WALL := "wall"
+const TILE_PIT := "pit"
+const TILE_VOID := "void"
+const TILE_ICE := "ice"
+const TILE_GOLD := "gold"
+const TILE_TRAP := "trap"
+const TILE_BOLT := "bolt"
+
+# Tiles no piece can sit on. Shapes through them are never generated, and an
+# empty closed cell doesn't stop the board counting as full.
+const CLOSED_TILES := [TILE_WALL, TILE_PIT, TILE_VOID]
+
+const TILE_NAMES := {
+	TILE_WALL: "Wall",
+	TILE_PIT: "Pit",
+	TILE_VOID: "Gap",
+	TILE_ICE: "Ice",
+	TILE_GOLD: "Gold",
+	TILE_TRAP: "Trap",
+	TILE_BOLT: "Bolt",
+}
+
+# What each tile does, for tooltips and the run bar.
+const TILE_TEXT := {
+	TILE_WALL: "Can't be played on. Sliding pieces stop against it.",
+	TILE_PIT: "Can't be played on. A piece that slides in is lost.",
+	TILE_VOID: "Not part of the board: pieces that slide off here are lost, as at the edge.",
+	TILE_ICE: "A piece slid onto ice keeps sliding.",
+	TILE_GOLD: "Every shape through this cell is worth 1 more.",
+	TILE_TRAP: "Placing a mark here gives your opponent 1 point (once).",
+	TILE_BOLT: "A piece here never moves when the board shifts.",
+}
+
 # "Edge squares" asks for any `count` of the non-corner border cells, which
 # is a combinatorial explosion on big boards (40 edge cells choose 5 is over
 # half a million patterns). Generation bails out and returns nothing rather
@@ -488,8 +528,53 @@ static func pattern_owner(board: Array, pattern: Variant) -> int:
 		return 0
 	return first
 
-static func is_board_full(board: Array) -> bool:
-	return not 0 in board
+# True when no cell that can take a piece is empty. Closed tiles (walls,
+# pits, gaps) are always empty and never count.
+static func is_board_full(board: Array, tiles: Array = []) -> bool:
+	if tiles.is_empty():
+		return not 0 in board
+	for i in range(board.size()):
+		if int(board[i]) == 0 and is_open(tiles, i):
+			return false
+	return true
+
+# The tile on cell `index`, or "" for plain ground.
+static func tile_at(tiles: Array, index: int) -> String:
+	if index < 0 or index >= tiles.size():
+		return ""
+	return String(tiles[index])
+
+# True when a piece can sit on cell `index` (it isn't a wall, pit or gap).
+static func is_open(tiles: Array, index: int) -> bool:
+	return not CLOSED_TILES.has(tile_at(tiles, index))
+
+# Fit a pattern set to the board's terrain: drop every pattern that runs
+# through a closed tile (it could never be completed), and add 1 point for
+# each gold tile a pattern covers. Returns a new Array; patterns that change
+# are copied, so the input is left alone.
+static func apply_tiles(patterns: Array, tiles: Array) -> Array:
+	if tiles.is_empty():
+		return patterns
+	var out: Array = []
+	for pattern in patterns:
+		var gold := 0
+		var blocked := false
+		for idx in pattern_cells(pattern):
+			var t := tile_at(tiles, int(idx))
+			if CLOSED_TILES.has(t):
+				blocked = true
+				break
+			if t == TILE_GOLD:
+				gold += 1
+		if blocked:
+			continue
+		if gold > 0 and typeof(pattern) == TYPE_DICTIONARY:
+			var golden: Dictionary = pattern.duplicate()
+			golden["points"] = int(golden.get("points", 0)) + gold
+			out.append(golden)
+		else:
+			out.append(pattern)
+	return out
 
 # Inspect a board (row-major, 0 = empty, 1 = X, 2 = O) against a precomputed
 # set of winning patterns (Dictionaries or bare index Arrays). Returns:
@@ -577,6 +662,8 @@ static func total_points(entries: Array, player: int) -> int:
 #   points_mode  — true for "first to `target` points", false for the classic
 #                  "first completed condition takes the round"
 #   mover        — the player who just moved; wins exact ties
+#   tiles        — the board's terrain, if any; only "is the board full?"
+#                  needs it (closed tiles never fill up)
 #
 # Returns a Dictionary:
 #   "winner"  — 0 while the round goes on, 1 or 2 for a winner, -1 for a draw
@@ -593,7 +680,8 @@ static func resolve_round(
 		round_points: Dictionary,
 		points_mode: bool,
 		target: int,
-		mover: int) -> Dictionary:
+		mover: int,
+		tiles: Array = []) -> Dictionary:
 	var points := {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))}
 	var new_claimed: Dictionary = claimed.duplicate(true)
 	for p in [1, 2]:
@@ -627,7 +715,7 @@ static func resolve_round(
 			points[winner] += pattern_points(best["pattern"])
 			awarded = [best]
 
-	if winner == 0 and is_board_full(board):
+	if winner == 0 and is_board_full(board, tiles):
 		# Board full and nobody reached the target. In points mode the round
 		# still has a result: whoever banked more takes it, and dead even is a
 		# draw. In classic mode a full board is simply a draw.
@@ -676,52 +764,94 @@ const SHIFT_DIRECTIONS := ["up", "down", "left", "right"]
 # column left behind is empty. Returns a new array and leaves `board` alone.
 # An unknown direction returns an unchanged copy.
 #
-# Pieces belonging to a player listed in `wrap_players` don't fall off: they
-# come back in on the opposite edge (the run's Wraparound relic). That edge
-# has just been emptied by the slide, so there's always room.
+# Pieces belonging to a player listed in `wrap_players` don't fall off the
+# edge: they come back in on the opposite edge (the run's Wraparound relic),
+# as long as that cell is free.
+#
+# `tiles` adds terrain (see the TILE_* constants):
+#   wall — a piece won't move into it, and so neither will the pieces behind
+#   pit, gap — a piece that moves into one is lost
+#   ice  — a piece that lands on ice keeps going, one cell at a time
+#   bolt — a piece on it doesn't move (and blocks the pieces behind it)
+#
+# Each row (or column) is worked from its leading edge backwards, so every
+# piece sees where the ones ahead of it ended up. On a plain board that's the
+# same as everything moving one step at once.
 static func shift_board(
 		board: Array, cols: int, rows: int, direction: String,
-		wrap_players: Array = []) -> Array:
-	var out: Array = []
-	out.resize(cols * rows)
-	out.fill(0)
-	match direction:
-		"up":
-			for c in range(cols):
-				for r in range(rows - 1):
-					out[r * cols + c] = board[(r + 1) * cols + c]
-				if wrap_players.has(int(board[c])):
-					out[(rows - 1) * cols + c] = board[c]
-		"down":
-			for c in range(cols):
-				for r in range(1, rows):
-					out[r * cols + c] = board[(r - 1) * cols + c]
-				if wrap_players.has(int(board[(rows - 1) * cols + c])):
-					out[c] = board[(rows - 1) * cols + c]
-		"left":
-			for r in range(rows):
-				for c in range(cols - 1):
-					out[r * cols + c] = board[r * cols + c + 1]
-				if wrap_players.has(int(board[r * cols])):
-					out[r * cols + cols - 1] = board[r * cols]
-		"right":
-			for r in range(rows):
-				for c in range(1, cols):
-					out[r * cols + c] = board[r * cols + c - 1]
-				if wrap_players.has(int(board[r * cols + cols - 1])):
-					out[r * cols] = board[r * cols + cols - 1]
-		_:
-			return board.duplicate()
+		wrap_players: Array = [], tiles: Array = []) -> Array:
+	var lines := _shift_lines(cols, rows, direction)
+	if lines.is_empty():
+		return board.duplicate()
+	var out: Array = board.duplicate()
+	for line in lines:
+		var wrapped: Array = []
+		for i in range(line.size()):
+			var piece := int(out[line[i]])
+			if piece == 0 or tile_at(tiles, line[i]) == TILE_BOLT:
+				continue
+			var pos := i
+			while true:
+				if pos == 0:
+					# Off the leading edge.
+					out[line[0]] = 0
+					if wrap_players.has(piece):
+						wrapped.append(piece)
+					break
+				var ahead: int = line[pos - 1]
+				var t := tile_at(tiles, ahead)
+				if t == TILE_WALL or int(out[ahead]) != 0:
+					break  # blocked: the piece stays put
+				out[line[pos]] = 0
+				if t == TILE_PIT or t == TILE_VOID:
+					break  # fell in
+				out[ahead] = piece
+				pos -= 1
+				if t != TILE_ICE:
+					break  # only ice keeps a piece sliding
+		# Wrapping pieces come back in on the far edge, if there's room.
+		var far: int = line[line.size() - 1]
+		for piece in wrapped:
+			if int(out[far]) == 0 and is_open(tiles, far):
+				out[far] = piece
 	return out
+
+# The board's rows (for left/right) or columns (for up/down) as index lists,
+# each ordered from the edge the pieces are moving toward.
+static func _shift_lines(cols: int, rows: int, direction: String) -> Array:
+	var lines: Array = []
+	match direction:
+		"left", "right":
+			for r in range(rows):
+				var line: Array = []
+				for c in range(cols):
+					line.append(r * cols + c)
+				if direction == "right":
+					line.reverse()
+				lines.append(line)
+		"up", "down":
+			for c in range(cols):
+				var line: Array = []
+				for r in range(rows):
+					line.append(r * cols + c)
+				if direction == "down":
+					line.reverse()
+				lines.append(line)
+	return lines
 
 # A square `size` x `size` board turned a quarter turn clockwise: the top row
 # becomes the right-hand column. Returns a new array. (The run's Rotate item.)
-static func rotate_board(board: Array, size: int) -> Array:
+# Only the pieces turn; the terrain in `tiles` stays where it is, and a piece
+# that lands on a closed tile (wall, pit, gap) is lost.
+static func rotate_board(board: Array, size: int, tiles: Array = []) -> Array:
 	var out: Array = []
 	out.resize(size * size)
 	for r in range(size):
 		for c in range(size):
 			out[r * size + c] = board[(size - 1 - c) * size + r]
+	for i in range(out.size()):
+		if int(out[i]) != 0 and not is_open(tiles, i):
+			out[i] = 0
 	return out
 
 # ---------------------------------------------------------------------------

@@ -29,6 +29,11 @@ func run_all() -> Array:
 	test_ignores_shapes_the_other_side_cant_score()
 	test_blocks_only_shapes_you_can_score()
 	test_simulates_wraparound()
+	# Terrain
+	test_never_plays_on_closed_cells()
+	test_avoids_a_trap_that_loses()
+	test_avoids_traps_without_a_reason()
+	test_simulates_terrain_in_slides()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -187,6 +192,45 @@ func test_simulates_wraparound() -> void:
 	state["wrap_players"] = []
 	_expect_eq(AIPlayer.apply_move(state, {"type": "shift", "dir": "left"}).count(2), 0,
 		"without Wraparound the same pieces fall off")
+
+# ---------------------------------------------------------------------------
+# Terrain
+# ---------------------------------------------------------------------------
+
+func test_never_plays_on_closed_cells() -> void:
+	var state := _state([0, 0, 0, 0, 1, 0, 0, 0, 0], AIPlayer.HARD)
+	state["tiles"] = ["wall", "", "pit", "", "", "", "void", "", ""]
+	for move in AIPlayer.legal_moves(state):
+		if String(move["type"]) == "place":
+			_expect_true(int(move["index"]) not in [0, 2, 6],
+				"cell %d is closed and shouldn't be offered" % int(move["index"]))
+
+# X is one point from the target. Every free cell but one is a trap, and
+# stepping on a trap would hand X the round.
+func test_avoids_a_trap_that_loses() -> void:
+	var state := _state([1, 2, 1, 0, 0, 0, 0, 0, 0], AIPlayer.EASY)
+	state["round_points"] = {1: 2, 2: 0}
+	state["tiles"] = ["", "", "", "trap", "trap", "trap", "trap", "", "trap"]
+	state["shifts_left"] = {1: 0, 2: 0}
+	for s in SEEDS:
+		_expect_place(AIPlayer.choose_move(state, _rng(s)), 7,
+			"seed %d should stay off the traps when one would lose the round" % s)
+
+# With nothing at stake a trap still costs a point, so Hard steps around it.
+func test_avoids_traps_without_a_reason() -> void:
+	var state := _state([1, 0, 0, 0, 0, 0, 0, 0, 0], AIPlayer.HARD)
+	state["target"] = 99
+	state["tiles"] = ["", "trap", "trap", "trap", "trap", "trap", "trap", "trap", ""]
+	state["shifts_left"] = {1: 0, 2: 0}
+	for s in SEEDS:
+		_expect_place(AIPlayer.choose_move(state, _rng(s)), 8,
+			"seed %d should take the one cell that isn't a trap" % s)
+
+func test_simulates_terrain_in_slides() -> void:
+	var state := _state([0, 2, 0, 0, 0, 0, 0, 0, 0], AIPlayer.MEDIUM)
+	state["tiles"] = ["pit", "", "", "", "", "", "", "", ""]
+	var after := AIPlayer.apply_move(state, {"type": "shift", "dir": "left"})
+	_expect_eq(after.count(2), 0, "the AI's look-ahead should see O slide into the pit")
 
 # ---------------------------------------------------------------------------
 # Strength

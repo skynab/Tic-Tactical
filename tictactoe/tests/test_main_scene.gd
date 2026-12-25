@@ -68,6 +68,15 @@ func run_all(root: Window) -> Array:
 	test_rotate_item(root)
 	test_items_wait_for_your_turn(root)
 	test_layout_fits_with_a_full_build(root)
+	# Terrain
+	test_free_play_has_no_terrain(root)
+	test_the_donut_has_a_hole(root)
+	test_gold_pays_extra(root)
+	test_traps_go_off_once(root)
+	test_terrain_shapes_slides_in_play(root)
+	test_computer_stays_off_closed_cells(root)
+	test_terrain_clears_after_the_run(root)
+	test_layout_fits_with_every_tile(root)
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -949,12 +958,157 @@ func _replay_round(main: Node) -> void:
 	main._on_run_result_closed()
 	main.run.hearts = main.run.max_hearts
 
-# A run on round 2 (4x4, 3 in a row, first to 6).
+# A run on round 2 (4x4, 3 in a row, first to 6), with its terrain cleared
+# so tests about relics aren't thrown by a gold tile landing in the way.
 func _make_round2_main(root: Window) -> Node:
 	var main := _make_run_main(root, 1)
 	main._end_round(RunState.PLAYER)
 	main._skip_reward()
+	_clear_terrain(main)
 	return main
+
+func _clear_terrain(main: Node) -> void:
+	main.tiles = []
+	main._rebuild_patterns()
+	main._apply_tile_visuals()
+
+# Lay `kinds` (cell index -> tile) on the current board and refit the shapes.
+func _lay_terrain(main: Node, kinds: Dictionary) -> void:
+	var tiles: Array = []
+	tiles.resize(main.board.size())
+	tiles.fill("")
+	for i in kinds:
+		tiles[int(i)] = kinds[i]
+	main.tiles = tiles
+	main._rebuild_patterns()
+	main._apply_tile_visuals()
+
+# A run moved on to the round whose name contains `name_part`, by winning
+# (and skipping the rewards for) the rounds before it.
+func _make_run_main_at(root: Window, seed_value: int, name_part: String) -> Node:
+	var main := _make_run_main(root, seed_value)
+	for i in range(RunState.ROUNDS.size()):
+		if String(main.run.current_round()["name"]).contains(name_part):
+			break
+		main._end_round(RunState.PLAYER)
+		main._skip_reward()
+	return main
+
+# ---------------------------------------------------------------------------
+# Terrain
+# ---------------------------------------------------------------------------
+
+func test_free_play_has_no_terrain(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.tiles.size(), 0, "free play should have a plain board")
+	_expect_false(main.run_build.visible, "no terrain legend outside a run")
+	_free_main(root, main)
+
+# Round 4 has a gap in the middle: not drawn, not playable, no shape through it.
+func test_the_donut_has_a_hole(root: Window) -> void:
+	var main := _make_run_main_at(root, 3, "Donut")
+	var center := 12
+	_expect_eq(GameLogic.tile_at(main.tiles, center), GameLogic.TILE_VOID, "the middle should be a gap")
+	var cell: Button = main.cells[center]
+	_expect_eq(cell.modulate.a, 0.0, "a gap shouldn't be drawn")
+	_expect_true(cell.disabled, "a gap can't be clicked")
+	main._on_cell_pressed(center)
+	_expect_eq(main.board[center], 0, "a mark can't go in the gap")
+	for pattern in main.win_patterns:
+		if GameLogic.pattern_cells(pattern).has(center):
+			failures.append("no shape should run through the gap: %s" % str(pattern["id"]))
+			break
+	_expect_true(main.run_terrain_label.text.contains("Gold"),
+		"the run bar should explain the gold, got: %s" % main.run_terrain_label.text)
+	_free_main(root, main)
+
+func test_gold_pays_extra(root: Window) -> void:
+	var main := _make_round2_main(root)
+	_lay_terrain(main, {0: GameLogic.TILE_GOLD})
+	main.ai_move_delay = 60.0
+	# X: 0, 1, 2 (the top row, through the gold cell).
+	main.board[1] = 1; main.board[2] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(0)
+	_expect_eq(main.round_points[1], 4, "a line through gold should pay 3 + 1")
+	_expect_true(main.cells[0].tooltip_text.contains("worth 1 more"), "the gold cell should explain itself")
+	_free_main(root, main)
+
+func test_traps_go_off_once(root: Window) -> void:
+	var main := _make_round2_main(root)
+	_lay_terrain(main, {5: GameLogic.TILE_TRAP})
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(5)
+	_expect_eq(main.round_points[2], 1, "stepping on a trap should give O a point")
+	_expect_eq(GameLogic.tile_at(main.tiles, 5), "", "the trap should be spent")
+	_expect_true(main.status_label.text.contains("Trap"), "the status should say so, got: %s" % main.status_label.text)
+	_free_main(root, main)
+
+func test_terrain_shapes_slides_in_play(root: Window) -> void:
+	var main := _make_round2_main(root)
+	# Row 0: ice at 1 and 2; row 1: a pit at 4; row 2: a wall at 8.
+	_lay_terrain(main, {1: "ice", 2: "ice", 4: "pit", 8: "wall"})
+	main.ai_move_delay = 60.0
+	main.board[3] = 1    # slides over the ice to the left edge
+	main.board[5] = 2    # slides into the pit
+	main.board[9] = 1    # stops against the wall
+	main._refresh_cells()
+	main._on_shift("left")
+	_expect_eq(main.board[0], 1, "X should slide across the ice to the edge")
+	_expect_eq(main.board[5], 0, "O should have slid into the pit")
+	_expect_eq(main.board.count(2), 0, "and be gone")
+	_expect_eq(main.board[9], 1, "X should stop against the wall")
+	_free_main(root, main)
+
+# The boss board is scattered with walls; the computer must never play one.
+func test_computer_stays_off_closed_cells(root: Window) -> void:
+	var main := _make_run_main_at(root, 11, "Boss")
+	var stand_in := RandomNumberGenerator.new()
+	stand_in.seed = 2
+	for _turn in range(30):
+		if main.game_over:
+			break
+		var move: Dictionary = AIPlayer.choose_move({
+			"board": main.board, "cols": main.grid_cols, "rows": main.grid_rows,
+			"patterns": main.win_patterns, "claimed": main.claimed_patterns,
+			"round_points": main.round_points, "points_mode": true,
+			"target": main.points_target, "player": 1, "shifts_left": main.shifts_left,
+			"arrows_end_turn": true, "difficulty": AIPlayer.MEDIUM, "tiles": main.tiles,
+		}, stand_in)
+		if String(move["type"]) == "shift":
+			main._on_shift(String(move["dir"]))
+		else:
+			main._on_cell_pressed(int(move["index"]))
+	for i in range(main.board.size()):
+		if int(main.board[i]) != 0 and not GameLogic.is_open(main.tiles, i):
+			failures.append("cell %d is a %s but holds a mark" % [i, GameLogic.tile_at(main.tiles, i)])
+	_expect_true(main.tiles.count(GameLogic.TILE_WALL) == 2, "the boss board should have two walls")
+	_free_main(root, main)
+
+func test_terrain_clears_after_the_run(root: Window) -> void:
+	var main := _make_run_main_at(root, 3, "Donut")
+	main.end_run()
+	_expect_eq(main.tiles.size(), 0, "free play after a run should be plain")
+	for cell in main.cells:
+		_expect_eq(cell.modulate.a, 1.0, "every free-play cell should be drawn")
+		_expect_false(cell.disabled, "every free-play cell should be playable")
+		_expect_eq(cell.tile, "", "no free-play cell should carry terrain")
+	_free_main(root, main)
+
+func test_layout_fits_with_every_tile(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	for id in RunState.RELICS:
+		main.run.apply_reward({"type": "relic", "id": id})
+	for id in RunState.ITEMS:
+		main.run.apply_reward({"type": "item", "id": id})
+	_lay_terrain(main, {0: "wall", 1: "pit", 2: "ice", 3: "gold", 5: "trap", 6: "bolt"})
+	main._update_run_ui()
+	_expect_true(main.run_terrain_label.visible, "the terrain legend should show")
+	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+	var design := _design_viewport()
+	_expect_true(needed.y + 16.0 <= design.y,
+		"with every tile explained the layout needs %dpx but the design viewport is %d" % [int(needed.y), int(design.y)])
+	_free_main(root, main)
 
 # A run on round 1 holding one `item`, with one O mark on the board and X to
 # move. The computer is slowed down so tests control every move.

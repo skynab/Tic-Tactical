@@ -32,6 +32,11 @@ func run_all() -> Array:
 	test_quiver_adds_an_arrow()
 	test_items_are_spent()
 	test_every_reward_can_be_described()
+	# Terrain
+	test_plain_rounds_have_no_terrain()
+	test_round_terrain_counts_and_map()
+	test_round_terrain_is_seeded()
+	test_terrain_summary()
 	return failures
 
 func test_new_run_starts_fresh() -> void:
@@ -154,6 +159,26 @@ func test_ladder_rounds_are_playable() -> void:
 			config[kind] = {"enabled": true, "points": int(shapes[kind])}
 		_expect_true(not GameLogic.build_patterns(cols, rows, k, config).is_empty(),
 			"%s: its shapes produce no win conditions on %dx%d" % [round_name, cols, rows])
+		# A map has to fit the board, in characters the legend knows.
+		var map: Array = spec.get("map", [])
+		if not map.is_empty():
+			_expect_eq(map.size(), rows, "%s: the map should have one row per board row" % round_name)
+			for line in map:
+				_expect_eq(String(line).length(), cols, "%s: map rows should be %d wide" % [round_name, cols])
+				for ch in String(line):
+					_expect_true(RunState.MAP_LEGEND.has(ch), "%s: unknown map character '%s'" % [round_name, ch])
+		var scatter: Dictionary = spec.get("terrain", {})
+		for kind in scatter:
+			_expect_true(GameLogic.TILE_NAMES.has(kind), "%s: unknown tile %s" % [round_name, str(kind)])
+		# Whatever the terrain rolls, the computer must still have shapes to
+		# score (or it could never win), and so must you with lines alone.
+		for seed_value in range(1, 21):
+			var tiles := RunState.new(seed_value).round_tiles(spec)
+			_expect_true(not GameLogic.apply_tiles(GameLogic.build_patterns(cols, rows, k, config), tiles).is_empty(),
+				"%s: seed %d's terrain leaves the computer nothing to score" % [round_name, seed_value])
+			var lines := GameLogic.build_patterns(cols, rows, k, {"line": {"enabled": true, "points": 3}})
+			_expect_true(not GameLogic.apply_tiles(lines, tiles).is_empty(),
+				"%s: seed %d's terrain leaves no line to make" % [round_name, seed_value])
 
 func test_describe_mentions_the_essentials() -> void:
 	var text := RunState.new(1).describe(RunState.ROUNDS[1])
@@ -303,6 +328,56 @@ func test_every_reward_can_be_described() -> void:
 	for reward in rewards:
 		_expect_true(RunState.reward_title(reward) not in ["", "?"], "no title for %s" % str(reward))
 		_expect_true(run.reward_text(reward, spec) != "", "no description for %s" % str(reward))
+
+# ---------------------------------------------------------------------------
+# Terrain
+# ---------------------------------------------------------------------------
+
+func _round_named(name_part: String) -> Dictionary:
+	for spec in RunState.ROUNDS:
+		if String(spec["name"]).contains(name_part):
+			return spec
+	failures.append("no round named like %s" % name_part)
+	return RunState.ROUNDS[0]
+
+func test_plain_rounds_have_no_terrain() -> void:
+	var run := RunState.new(1)
+	_expect_eq(run.round_tiles(RunState.ROUNDS[0]).size(), 0, "the warm-up is a plain board")
+
+# Every scattered tile lands on its own plain cell, and the map's cells keep
+# what the map says.
+func test_round_terrain_counts_and_map() -> void:
+	var spec := {
+		"cols": 4, "rows": 4, "k": 3,
+		"map": ["....", ". ..", "....", "...#"],
+		"terrain": {"ice": 3, "gold": 2},
+	}
+	for seed_value in [1, 2, 3, 4, 5]:
+		var tiles := RunState.new(seed_value).round_tiles(spec)
+		_expect_eq(tiles.size(), 16, "one tile entry per cell")
+		_expect_eq(tiles[5], GameLogic.TILE_VOID, "the map's space should be a gap")
+		_expect_eq(tiles[15], GameLogic.TILE_WALL, "the map's # should be a wall")
+		_expect_eq(tiles.count(GameLogic.TILE_ICE), 3, "three ice should be scattered")
+		_expect_eq(tiles.count(GameLogic.TILE_GOLD), 2, "two gold should be scattered")
+
+func test_round_terrain_is_seeded() -> void:
+	var spec := _round_named("Ice Rink")
+	var a := RunState.new(77)
+	var b := RunState.new(77)
+	_expect_eq(str(a.round_tiles(spec)), str(b.round_tiles(spec)), "the same seed lays the same terrain")
+	var layouts: Dictionary = {}
+	for attempt in range(6):
+		layouts[str(a.round_tiles(spec))] = true
+		a.attempt += 1
+	_expect_true(layouts.size() > 1, "replays should get a fresh scatter")
+
+func test_terrain_summary() -> void:
+	var text := RunState.terrain_summary({"map": [".. ..", "#...."], "terrain": {"gold": 2, "trap": 1}})
+	_expect_eq(text, "1 gap, 1 wall, 2 gold, 1 trap", "the summary should count map and scatter")
+	_expect_eq(RunState.terrain_summary({}), "", "a plain board has no summary")
+	var run := RunState.new(1)
+	_expect_true(run.describe(_round_named("Donut")).contains("Terrain: 1 gap, 2 gold"),
+		"the round preview should mention its terrain: %s" % run.describe(_round_named("Donut")))
 
 func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
 	if actual != expected:

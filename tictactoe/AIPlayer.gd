@@ -85,6 +85,9 @@ const DEEP_WORK_LIMIT := 40000
 #   bonus_cells         — (optional) indices of still-armed ★ cells
 #   wrap_players        — (optional) players whose pieces wrap around the
 #                         edge when shifted (GameLogic.shift_board)
+#   tiles               — (optional) the board's terrain (GameLogic.TILE_*);
+#                         closed cells are never played, slides follow the
+#                         terrain, and a trap costs the placer a point
 #
 # Returns {"type": "place", "index": int} or {"type": "shift", "dir": String},
 # or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
@@ -125,7 +128,7 @@ static func legal_moves(state: Dictionary) -> Array:
 	if int(shifts_left.get(me, 0)) > 0:
 		for direction in GameLogic.SHIFT_DIRECTIONS:
 			# An arrow that moves nothing would just burn a use.
-			if GameLogic.shift_board(board, cols, rows, direction, _wraps(state)) != board:
+			if GameLogic.shift_board(board, cols, rows, direction, _wraps(state), _tiles(state)) != board:
 				moves.append({"type": "shift", "dir": direction})
 	return moves
 
@@ -145,9 +148,15 @@ static func score_move(
 	var is_shift: bool = String(move.get("type", "")) == "shift"
 
 	var after := apply_move(state, move)
+	# A trap hands the opponent a point before the board is scored, which
+	# can be the point that wins it for them.
+	var points_in: Dictionary = round_points
+	if not is_shift and GameLogic.tile_at(_tiles(state), int(move["index"])) == GameLogic.TILE_TRAP:
+		points_in = round_points.duplicate()
+		points_in[opp] = int(points_in.get(opp, 0)) + 1
 	var result: Dictionary = GameLogic.resolve_round(
-		after, patterns, state["claimed"], round_points,
-		bool(state["points_mode"]), int(state["target"]), me)
+		after, patterns, state["claimed"], points_in,
+		bool(state["points_mode"]), int(state["target"]), me, _tiles(state))
 	var winner := int(result["winner"])
 	if winner == me:
 		return WIN_SCORE
@@ -190,7 +199,8 @@ static func apply_move(state: Dictionary, move: Dictionary) -> Array:
 	var board: Array = state["board"]
 	if String(move.get("type", "")) == "shift":
 		return GameLogic.shift_board(
-			board, int(state["cols"]), int(state["rows"]), String(move["dir"]), _wraps(state))
+			board, int(state["cols"]), int(state["rows"]), String(move["dir"]),
+			_wraps(state), _tiles(state))
 	var after: Array = board.duplicate()
 	after[int(move["index"])] = int(state["player"])
 	return after
@@ -225,11 +235,16 @@ static func best_reply(
 
 	# On the very last empty cell the full-board rule decides the round on
 	# points, which a threat count can't see, so play that one out exactly.
-	if not wins and board.count(0) == 1:
+	var tiles := _tiles(state)
+	var open_empty: Array = []
+	for i in range(board.size()):
+		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
+			open_empty.append(i)
+	if not wins and open_empty.size() == 1:
 		var last: Array = board.duplicate()
-		last[board.find(0)] = opp
+		last[int(open_empty[0])] = opp
 		var r: Dictionary = GameLogic.resolve_round(
-			last, patterns, claimed, points, points_mode, target, opp)
+			last, patterns, claimed, points, points_mode, target, opp, tiles)
 		wins = int(r["winner"]) == opp
 
 	var shifts_left: Dictionary = state.get("shifts_left", {})
@@ -237,11 +252,11 @@ static func best_reply(
 		var cols := int(state["cols"])
 		var rows := int(state["rows"])
 		for direction in GameLogic.SHIFT_DIRECTIONS:
-			var shifted := GameLogic.shift_board(board, cols, rows, direction, _wraps(state))
+			var shifted := GameLogic.shift_board(board, cols, rows, direction, _wraps(state), tiles)
 			if shifted == board:
 				continue
 			var r: Dictionary = GameLogic.resolve_round(
-				shifted, patterns, claimed, points, points_mode, target, opp)
+				shifted, patterns, claimed, points, points_mode, target, opp, tiles)
 			if int(r["winner"]) == opp:
 				wins = true
 				break
@@ -335,6 +350,11 @@ static func _scores_for(pattern: Variant, player: int) -> bool:
 	var only := GameLogic.pattern_player(pattern)
 	return only == 0 or only == player
 
+# The board's terrain, or an empty Array for a plain board.
+static func _tiles(state: Dictionary) -> Array:
+	var tiles: Variant = state.get("tiles", [])
+	return tiles if tiles is Array else []
+
 # The players whose pieces wrap around the edge when shifted.
 static func _wraps(state: Dictionary) -> Array:
 	var wraps: Variant = state.get("wrap_players", [])
@@ -345,17 +365,19 @@ static func _claims(claimed: Dictionary, player: int) -> Dictionary:
 	var owned: Variant = claimed.get(player, {})
 	return owned if typeof(owned) == TYPE_DICTIONARY else {}
 
-# Empty cells worth simulating. Every empty cell on a small board; on a big
-# one, only those within NEAR_RADIUS of a mark, plus any cell that would
-# complete a shape for either side (so distant corners and edges aren't
-# missed), plus the center on an empty board.
+# Empty cells worth simulating: never a closed tile (wall, pit, gap). Every
+# playable empty cell on a small board; on a big one, only those within
+# NEAR_RADIUS of a mark, plus any cell that would complete a shape for either
+# side (so distant corners and edges aren't missed), plus the center on an
+# empty board.
 static func _candidate_cells(state: Dictionary) -> Array:
 	var board: Array = state["board"]
 	var cols := int(state["cols"])
 	var rows := int(state["rows"])
+	var tiles := _tiles(state)
 	var empties: Array = []
 	for i in range(board.size()):
-		if int(board[i]) == 0:
+		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
 			empties.append(i)
 	if board.size() <= PRUNE_ABOVE_CELLS:
 		return empties
@@ -374,7 +396,8 @@ static func _candidate_cells(state: Dictionary) -> Array:
 				if int(board[j]) == 0:
 					keep[j] = true
 	if not any_mark:
-		return [(rows / 2) * cols + cols / 2]
+		var center := (rows / 2) * cols + cols / 2
+		return [center] if empties.has(center) else empties
 	for player in [1, 2]:
 		for cell in threat_cells(board, state["patterns"], state["claimed"], player):
 			keep[cell] = true

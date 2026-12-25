@@ -184,6 +184,18 @@ var run_build: VBoxContainer
 var run_you_label: Label
 var run_cpu_label: Label
 var run_relics_label: Label
+var run_terrain_label: Label
+
+# ---- Terrain (runs) ----
+# The board's terrain tiles (GameLogic.TILE_*), one per cell, "" for plain
+# ground. Empty in free play, which always has a plain board.
+var tiles: Array = []
+# The terrain the next New Game should lay down: set by a run for each of its
+# rounds, empty otherwise.
+var _round_tiles: Array = []
+# Notes from things that happen outside scoring (a trap going off) that the
+# next _resolve_board should add to the status line.
+var _pending_notes: Array = []
 var items_row: HBoxContainer
 var reward_dialog: AcceptDialog
 var reward_intro_label: Label
@@ -425,6 +437,7 @@ func _ready() -> void:
 	run_you_label = $VBox/RunBuild/RunYouLabel
 	run_cpu_label = $VBox/RunBuild/RunCpuLabel
 	run_relics_label = $VBox/RunBuild/RunRelicsLabel
+	run_terrain_label = $VBox/RunBuild/RunTerrainLabel
 	items_row = $VBox/ItemsRow
 	reward_dialog = $RewardDialog
 	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
@@ -581,6 +594,8 @@ func _rebuild_patterns() -> void:
 		for player in [1, 2]:
 			win_patterns.append_array(GameLogic.build_patterns(
 				grid_cols, grid_rows, win_length, _round_shape_configs.get(player, {}), player))
+	# Terrain: no shape through a wall, pit or gap, and +1 per gold cell.
+	win_patterns = GameLogic.apply_tiles(win_patterns, tiles)
 	claimed_patterns = {1: {}, 2: {}}
 
 # ---------------------------------------------------------------------------
@@ -593,6 +608,9 @@ func _on_cell_pressed(index: int) -> void:
 		_use_targeted_item(index)
 		return
 	if game_over or board[index] != 0:
+		return
+	# Walls, pits and gaps can't take a mark.
+	if not GameLogic.is_open(tiles, index):
 		return
 	# While the computer is on move, clicks are ignored; its own move comes
 	# through here with _ai_acting set.
@@ -607,6 +625,14 @@ func _on_cell_pressed(index: int) -> void:
 		Multiplayer.send({"t": "click", "i": index})
 	board[index] = current_player
 	cells[index].set_mark(current_player)
+	# A trap hands the other side a point, once, then it's plain ground.
+	if GameLogic.tile_at(tiles, index) == GameLogic.TILE_TRAP:
+		var other := 3 - current_player
+		round_points[other] = int(round_points.get(other, 0)) + 1
+		tiles[index] = ""
+		cells[index].set_tile("")
+		cells[index].set_mark(current_player)
+		_pending_notes.append("Trap! %s +1" % ("X" if other == 1 else "O"))
 	# If this cell was armed with a bonus ★, grant the current player +1
 	# arrow use and consume the bonus. Note: the bonus only triggers on
 	# direct placement (cell click), not when a piece is shifted onto an
@@ -643,12 +669,13 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	# the computer opponent. Here we just adopt the result.
 	var result: Dictionary = GameLogic.resolve_round(
 		board, win_patterns, claimed_patterns, round_points,
-		win_mode == WinMode.POINTS, points_target, current_player)
+		win_mode == WinMode.POINTS, points_target, current_player, tiles)
 	round_points = result["points"]
 	claimed_patterns = result["claimed"]
 	# The payouts arrive most valuable first, so the status note leads with
 	# the best of a simultaneous batch.
-	var notes: Array = []
+	var notes: Array = _pending_notes.duplicate()
+	_pending_notes.clear()
 	for entry in result["awarded"]:
 		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
 	# Momentum: an arrow press of yours that scored gives the arrow back.
@@ -731,7 +758,7 @@ func _on_shift(direction: String) -> void:
 
 	# The slide itself is pure board math, shared with the computer opponent.
 	# Wraparound pieces come back in on the far edge instead of falling off.
-	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction, _wrap_players())
+	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction, _wrap_players(), tiles)
 	_refresh_cells()
 	# After pieces move, update the bonus icons — they should show only on
 	# empty, still-armed corner cells.
@@ -789,6 +816,7 @@ func _take_ai_turn(token: int) -> void:
 		"difficulty": ai_level,
 		"bonus_cells": armed,
 		"wrap_players": _wrap_players(),
+		"tiles": tiles,
 	}, ai_rng)
 	if move.is_empty():
 		return
@@ -848,6 +876,8 @@ func _start_run_round() -> void:
 		RunState.PLAYER: run.player_shape_config(spec),
 		RunState.COMPUTER: RunState.enemy_shape_config(spec),
 	}
+	# The round's terrain, rolled from the round seed; New Game lays it down.
+	_round_tiles = run.round_tiles(spec)
 	_apply_settings(_run_round_settings(spec))
 	# New Game gives both sides the same arrow budget; a run round may not,
 	# and the Quiver adds one to yours.
@@ -880,6 +910,7 @@ func end_run() -> void:
 		reward_dialog.hide()
 	# Back to both sides sharing the free-play shapes.
 	_round_shape_configs = {}
+	_round_tiles = []
 	# Free play shouldn't keep replaying the run's last seed.
 	rng.randomize()
 	ai_rng.randomize()
@@ -958,6 +989,8 @@ func _on_run_result_closed() -> void:
 	if not _run_result_open or run == null:
 		return
 	_run_result_open = false
+	if run_result_dialog.visible:
+		run_result_dialog.hide()
 	if run.is_over():
 		end_run()
 	else:
@@ -1043,6 +1076,10 @@ func _skip_reward() -> void:
 		return
 	_reward_open = false
 	run.skip_offers()
+	# The dialog's own button already closes it; this covers being called
+	# any other way, so it can't linger over the next screen.
+	if reward_dialog.visible:
+		reward_dialog.hide()
 	_start_run_round()
 
 # ---- Relics and items ----
@@ -1095,7 +1132,7 @@ func _on_item_pressed(id: String) -> void:
 			_update_status()
 			_update_items_ui()
 		"rotate":
-			board = GameLogic.rotate_board(board, grid_cols)
+			board = GameLogic.rotate_board(board, grid_cols, tiles)
 			_refresh_cells()
 			_refresh_bonus_icons()
 			# The turn carries on, but a rotation can complete shapes.
@@ -1177,6 +1214,24 @@ func _update_run_ui() -> void:
 		relic_names.append(RunState.RELICS[id]["name"])
 	run_relics_label.text = "Relics: %s" % ", ".join(relic_names)
 	run_relics_label.visible = not relic_names.is_empty()
+	run_terrain_label.text = _terrain_legend()
+	run_terrain_label.visible = run_terrain_label.text != ""
+
+# "Ice — A piece slid onto ice keeps sliding.   ·   Gold — ..." for each kind
+# of tile on the board, or "" for a plain board. Gaps are left out: they're just
+# the board's shape.
+func _terrain_legend() -> String:
+	var seen: Array = []
+	for t in tiles:
+		var kind := String(t)
+		if kind != "" and kind != GameLogic.TILE_VOID and not seen.has(kind):
+			seen.append(kind)
+	if seen.is_empty():
+		return ""
+	var parts: Array = []
+	for kind in seen:
+		parts.append("%s — %s" % [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]])
+	return "   ·   ".join(parts)
 
 func _run_intro_text() -> String:
 	return ("Take on %d rounds in a row against the computer. You're X and you always "
@@ -1360,6 +1415,10 @@ func _on_restart_pressed() -> void:
 	grid_cols = new_cols
 	grid_rows = new_rows
 	win_length = new_k
+	# Terrain comes before the patterns are built (they skip closed cells and
+	# pay extra for gold). Only a run supplies any; free play stays plain.
+	tiles = _round_tiles.duplicate() if _round_tiles.size() == grid_cols * grid_rows else []
+	_pending_notes.clear()
 
 	# Read the win-condition settings before (re)generating patterns, since
 	# both the dimensions and the enabled shapes feed into them.
@@ -1376,6 +1435,7 @@ func _on_restart_pressed() -> void:
 			cell.reset()
 		_apply_cell_styles()
 		_rebuild_patterns()
+	_apply_tile_visuals()
 
 	round_points = {1: 0, 2: 0}
 	last_score_note = ""
@@ -1720,7 +1780,15 @@ func _bonus_indices(mode: int) -> Array:
 func _init_bonuses(indices: Array) -> void:
 	bonus_armed.clear()
 	for idx in indices:
-		bonus_armed[int(idx)] = true
+		# A ★ can't sit on a wall, pit or gap.
+		if GameLogic.is_open(tiles, int(idx)):
+			bonus_armed[int(idx)] = true
+
+# Draw each cell's terrain tile, with what it does as the tooltip.
+func _apply_tile_visuals() -> void:
+	for i in range(cells.size()):
+		var kind := GameLogic.tile_at(tiles, i)
+		cells[i].set_tile(kind, String(GameLogic.TILE_TEXT.get(kind, "")))
 
 # Update the yellow ★ icon on every cell. A cell shows its bonus icon
 # only when it's still armed AND empty — so shifts that move pieces onto

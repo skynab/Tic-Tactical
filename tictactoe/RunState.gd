@@ -80,6 +80,18 @@ const ITEMS := {
 # How many rewards are offered after each round won.
 const OFFER_COUNT := 3
 
+# Characters in a round's "map". "." is plain ground.
+const MAP_LEGEND := {
+	".": "",
+	" ": GameLogic.TILE_VOID,
+	"#": GameLogic.TILE_WALL,
+	"o": GameLogic.TILE_PIT,
+	"~": GameLogic.TILE_ICE,
+	"$": GameLogic.TILE_GOLD,
+	"!": GameLogic.TILE_TRAP,
+	"+": GameLogic.TILE_BOLT,
+}
+
 # The ladder, easiest first. Each round:
 #   name                  — shown in the run bar and result screens
 #   cols, rows, k         — board size and how many in a row make a line
@@ -93,6 +105,11 @@ const OFFER_COUNT := 3
 #   player_arrows         — your arrow uses for the round
 #   enemy_arrows          — the computer's arrow uses
 #   bonus                 — where ★ cells go: "off", "corners" or "random"
+#   map                   — (optional) fixed terrain, one string per row, one
+#                           character per cell (see MAP_LEGEND); a space is a
+#                           gap, which is how odd-shaped boards are made
+#   terrain               — (optional) random terrain: tile kind -> how many,
+#                           scattered over plain cells, fresh each attempt
 #
 # Tuned against AI-vs-AI play, with a Medium AI standing in for a reasonable
 # player as X. Moving first is a big edge on these boards, so later rounds
@@ -101,10 +118,14 @@ const OFFER_COUNT := 3
 #
 # You start with lines only and pick up shapes, relics and items as you go,
 # so the boss is the steepest step: it scores two of the reward shapes as
-# well. In simulation (shapes only; relics and items not modelled) a
-# reasonable player with a good build (lines, L, T, 2x2 square) takes the
-# boss a bit over half the time, and one with a poor build about one time in
-# five. Rounds 1-2 are deliberately gentle while the build gets going.
+# well, on a board scattered with walls, traps and a bolt. In simulation
+# (relics and items not modelled) a reasonable player with a good build
+# (lines, L, T, 2x2 square) takes the boss a bit under half the time and a
+# strong one about three times in four; a poor build does far worse. Rounds
+# 1-2 are deliberately gentle while the build gets going.
+#
+# The terrain ramps up too: plain, then gold, ice with a pit, a board with a
+# hole in the middle, and walls, traps and a bolt for the boss.
 const ROUNDS := [
 	{
 		"name": "Warm-up",
@@ -123,24 +144,36 @@ const ROUNDS := [
 		"ai": AIPlayer.MEDIUM,
 		"player_arrows": 3, "enemy_arrows": 2,
 		"bonus": "random",
+		"terrain": {"gold": 2},
 	},
 	{
-		"name": "Shape Up",
+		"name": "Ice Rink",
 		"cols": 4, "rows": 4, "k": 3,
 		"shapes": {"line": 3, "square": 2, "diamond": 2},
 		"target": 8,
 		"ai": AIPlayer.HARD,
 		"player_arrows": 3, "enemy_arrows": 3,
 		"bonus": "random",
+		"terrain": {"ice": 3, "pit": 1},
 	},
 	{
-		"name": "Wide Board",
+		"name": "The Donut",
 		"cols": 5, "rows": 5, "k": 4,
 		"shapes": {"line": 4, "square": 2, "diamond": 2, "corners": 3},
 		"target": 9,
 		"ai": AIPlayer.HARD,
 		"player_arrows": 3, "enemy_arrows": 3,
 		"bonus": "random",
+		# A hole in the middle: no line or shape runs through it, and pieces
+		# slid into it are lost.
+		"map": [
+			".....",
+			".....",
+			".. ..",
+			".....",
+			".....",
+		],
+		"terrain": {"gold": 2},
 	},
 	{
 		"name": "Boss: The Grandmaster",
@@ -153,6 +186,7 @@ const ROUNDS := [
 		"ai": AIPlayer.HARD,
 		"player_arrows": 1, "enemy_arrows": 3,
 		"bonus": "off",
+		"terrain": {"wall": 2, "trap": 2, "bolt": 1},
 	},
 ]
 
@@ -246,15 +280,80 @@ func record_result(winner: int) -> String:
 	return last_outcome
 
 # "4x4 board, 3 in a row, first to 6 points.
-# Computer (Medium) scores: In a row 3, 2x2 square 2. Arrows: you 3, computer 2."
-# Your arrow count includes the Quiver when you have it.
+# Computer (Medium) scores: In a row 3, 2x2 square 2. Arrows: you 3, computer 2.
+# Terrain: 2 gold."
+# Your arrow count includes the Quiver when you have it. The terrain line is
+# left out for a plain board.
 func describe(spec: Dictionary) -> String:
-	return "%dx%d board, %d in a row, first to %d points.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d." % [
+	var text := "%dx%d board, %d in a row, first to %d points.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d." % [
 		int(spec["cols"]), int(spec["rows"]), int(spec["k"]), int(spec["target"]),
 		AIPlayer.NAMES.get(int(spec["ai"]), "?"),
 		_shape_list(enemy_shape_config(spec)),
 		player_arrows(spec), int(spec["enemy_arrows"]),
 	]
+	var terrain := terrain_summary(spec)
+	if terrain != "":
+		text += "\nTerrain: %s." % terrain
+	return text
+
+# ---------------------------------------------------------------------------
+# Terrain
+# ---------------------------------------------------------------------------
+
+# The terrain for the current attempt at round `spec`, as a tiles Array for
+# GameLogic (one entry per cell, "" for plain): the round's fixed "map" if it
+# has one, then its random "terrain" scattered over the plain cells that
+# are left. Rolled from the round seed, so a seed always lays out the same
+# board, while a replay gets a fresh scatter. Empty for a round with no
+# terrain at all.
+func round_tiles(spec: Dictionary) -> Array:
+	var cols := int(spec["cols"])
+	var rows := int(spec["rows"])
+	var map: Array = spec.get("map", [])
+	var scatter: Dictionary = spec.get("terrain", {})
+	if map.is_empty() and scatter.is_empty():
+		return []
+	var tiles: Array = []
+	tiles.resize(cols * rows)
+	tiles.fill("")
+	for r in range(mini(rows, map.size())):
+		var line := String(map[r])
+		for c in range(mini(cols, line.length())):
+			tiles[r * cols + c] = String(MAP_LEGEND.get(line[c], ""))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:tiles" % round_seed())
+	var plain: Array = []
+	for i in range(tiles.size()):
+		if tiles[i] == "":
+			plain.append(i)
+	for kind in scatter:
+		for n in range(int(scatter[kind])):
+			if plain.is_empty():
+				break
+			tiles[int(plain.pop_at(rng.randi_range(0, plain.size() - 1)))] = String(kind)
+	return tiles
+
+# "4 gaps, 1 pit, 2 gold": what terrain round `spec` has, counting its map
+# and its random scatter. "" for a plain board.
+static func terrain_summary(spec: Dictionary) -> String:
+	var counts: Dictionary = {}
+	for line in spec.get("map", []):
+		for ch in String(line):
+			var kind := String(MAP_LEGEND.get(ch, ""))
+			if kind != "":
+				counts[kind] = int(counts.get(kind, 0)) + 1
+	var scatter: Dictionary = spec.get("terrain", {})
+	for kind in scatter:
+		counts[kind] = int(counts.get(kind, 0)) + int(scatter[kind])
+	var parts: Array = []
+	for kind in counts:
+		var label := String(GameLogic.TILE_NAMES.get(kind, kind)).to_lower()
+		var n := int(counts[kind])
+		# "1 wall", "2 walls"; gold and ice don't take an s.
+		if n != 1 and kind not in [GameLogic.TILE_GOLD, GameLogic.TILE_ICE]:
+			label += "s"
+		parts.append("%d %s" % [n, label])
+	return ", ".join(parts)
 
 # ---------------------------------------------------------------------------
 # Your build
