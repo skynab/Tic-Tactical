@@ -1,7 +1,8 @@
 # Tic Tac Toe — Godot 4 Project
 
-A complete two-player Tic Tac Toe game built with Godot 4. Supports local
-hot-seat play out of the box, plus optional **online multiplayer** over
+A complete Tic Tac Toe game built with Godot 4. Supports local hot-seat play
+out of the box, a **computer opponent** at three difficulty levels, a
+single-player **roguelike run** mode, plus optional **online multiplayer** over
 WebSockets via a tiny relay server (see `relay_server/README.md`).
 
 The Godot project itself lives in the `tictactoe/` subfolder — everything
@@ -24,6 +25,25 @@ separate ~150-line Node.js service used only for online play.
 
 ## Features
 - Two-player local play (X and O take turns)
+- **Computer opponent** *(in the New Game dialog)*: the **Opponent** dropdown at the top of the dialog hands O to the computer at **Easy**, **Medium** or **Hard** (default: **Human (hot-seat)**). The computer pauses briefly ("O is thinking…") and then moves; your clicks and arrows are ignored on its turn, and the turn indicator reads **X (You)** / **O (CPU)**. It plays every rule the game has: it places, presses arrows (including to knock your pieces off the edge), values ★ cells, and plays both classic and points rounds.
+  - **Easy** chases its own shapes and only notices your threats about half the time, so it misses blocks.
+  - **Medium** always checks where you could score next and blocks reliably, but doesn't anticipate your arrows.
+  - **Hard** also sees your arrow replies, sets up double threats, and plays with almost no randomness.
+
+  The computer evaluates moves with the same rulebook the game scores with (`GameLogic.resolve_round`), so it can't misjudge a position. On boards bigger than 6x6 it only considers cells near the action, which keeps a 12x12 game responsive. Online games are always person against person: connecting switches the opponent back to Human and locks the dropdown.
+- **Roguelike runs** *(the **Start Run** button)*: a single-player ladder of **5 rounds** against the computer. You're X and always move first; every round is played to a points target, and each is tougher than the last: bigger boards, more scoring shapes, a smarter opponent, and in the boss round, fewer arrows for you. **Lose a round and you lose a heart**, then play that round again; lose all **3 hearts** and the run is over. A draw costs nothing and replays the round. A bar under the title shows the round, your hearts, and the run's seed, and a result screen after each round says what happened and previews the next round.
+
+  | Round | Board | Scores | Target | Computer | Arrows (you / CPU) |
+  | --- | --- | --- | --- | --- | --- |
+  | 1. Warm-up | 3x3, 3 in a row | line 3, corners 2 | 3 | Easy | 3 / 1 |
+  | 2. Open Ground | 4x4, 3 in a row | line 3, 2x2 square 2 | 6 | Medium | 3 / 2 |
+  | 3. Shape Up | 4x4, 3 in a row | line 3, square 2, diamond 2 | 8 | Hard | 3 / 3 |
+  | 4. Wide Board | 5x5, 4 in a row | line 4, square 2, diamond 2, corners 3 | 9 | Hard | 3 / 3 |
+  | 5. Boss: The Grandmaster | 5x5, 4 in a row | as round 4 | 9 | Hard | 1 / 3 |
+
+  - **Seeds**: every random roll in a run (the ★ layout, the computer's choices) comes from the run's seed, shown in the run bar. Leave the seed box blank for a random six-digit seed, or type one (a number or any word) to replay a run. Each replay of a round gets its own seed derived from the run's, so a retry isn't the identical board.
+  - **During a run**, New Game, Reset Scores and the multiplayer controls are locked, and the **Start Run** button becomes **Abandon Run**. When the run ends, won, lost or abandoned, the free-play settings you had before it are put back.
+  - **Tuning**: the ladder is the `ROUNDS` table at the top of `RunState.gd`, one dictionary per round. It was balanced with AI-vs-AI play, a Medium AI standing in for a reasonable player. Moving first is a big edge on these boards, so later rounds lean on the Hard AI and fewer arrows for you rather than letting the computer start (which made rounds close to unwinnable). Expect to retune it once real people play it. `tests/test_run_state.gd` checks that every round can actually be set up.
 - Winning line highlights when someone wins
 - Score tracking across rounds (X wins / O wins / Draws)
 - **New Game Settings dialog**: clicking **New Game** opens a popup that holds every game-config option in one place — Grid Size, Arrow Uses per Player, Arrows End Turn, Corner Bonus, and the **win conditions** (which shapes count and what each is worth). The controls are pre-filled with the currently-applied settings every time you open the dialog. Click **Start Game** to apply the settings and reset the board, or **Cancel** to discard any changes and leave the current game alone.
@@ -33,7 +53,7 @@ separate ~150-line Node.js service used only for online play.
   - On startup the game shrinks its window to fit the desktop's **usable** area (accounting for the taskbar and the title bar) and re-centers it. Without this the window opened taller than the desktop on an ordinary 1080p screen — a 1040px window plus a 39px title bar against 1040px of usable height — and the bottom row of controls, **New Game** included, sat below the edge of the screen where they couldn't be reached or scrolled to.
 
   The window is freely resizable down to a 400x500 floor. If you add rows to the layout, keep the design resolution in step with them — `tests/test_main_scene.gd` fails if the content grows taller than the design viewport, which is what stops this regressing.
-- **Turn indicator**: two chips near the top of the screen showing **X** and **O**. The active player's chip lights up with a bright player-colored border, a tinted background, and a full-color letter; the inactive chip is dimmed. When the game ends both chips are dimmed.
+- **Turn indicator**: two chips near the top of the screen showing **X** and **O**. The active player's chip lights up with a bright player-colored border, a tinted background, and a full-color letter; the inactive chip is dimmed. When the game ends both chips are dimmed. Against the computer the chips read **X (You)** and **O (CPU)** (and widen to fit).
 - Directional shift arrows (▲ ▼ ◀ ▶) that slide every piece one cell in that direction; pieces sliding off the edge are removed
 - **Per-player arrow-use limit** *(in the New Game dialog)*: a SpinBox lets you set how many times each player can click an arrow per game (default **3**). Remaining counts for each player are shown above the board. When a player runs out, the arrows disable on their turn.
 - **Arrows end turn toggle** *(in the New Game dialog)*: a CheckBox (**on by default**). When enabled (default), pressing an arrow also ends the current player's turn — just like placing a piece. When disabled, a player can keep pressing arrows until they run out of uses or place a piece.
@@ -74,7 +94,9 @@ Inside `tictactoe/`:
 - `project.godot` — Godot project config (registers the `Multiplayer` autoload)
 - `Main.tscn` — Main scene with all UI nodes
 - `Main.gd` — Game logic (win detection, score, turn management, network input gating)
-- `GameLogic.gd` — Pure static helpers (win-condition generation, corner/edge indices, winner detection, point scoring and claim tracking). Lives here so the unit tests can exercise it without the scene tree.
+- `GameLogic.gd` — Pure static helpers (win-condition generation, corner/edge indices, winner detection, point scoring and claim tracking, board shifting, and `resolve_round`, the one rulebook that scores a position and decides the round, shared by `Main.gd` and the computer opponent). Lives here so the unit tests can exercise it without the scene tree.
+- `AIPlayer.gd` — The computer opponent. Pure and stateless like `GameLogic.gd`: `choose_move` takes a snapshot of the round and returns a placement or an arrow press, which `Main.gd` plays through the same handlers a click uses. The difficulty knobs are the `PROFILES` table at the top.
+- `RunState.gd` — Roguelike-run bookkeeping: the round ladder (`ROUNDS`), hearts, progress, and per-round seeds. No nodes or UI; `Main.gd` owns one while a run is in progress.
 - `Cell.gd` — Individual board cell button behavior
 - `PatternIcon.gd` — Draws the small win-condition diagrams in the New Game dialog (a miniature board with the shape's cells lit). Pure `_draw()`, no child nodes.
 - `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive). Edit `RELAY_URL` at the top to point at your deployed relay.
@@ -111,10 +133,12 @@ godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ```
 
 ## Running Tests
-Two suites run from the same headless runner:
+Four suites run from the same headless runner:
 
-- **`test_game_logic.gd`** — the pure board math in `GameLogic.gd`: win-line generation for every grid mode, corner and edge indices, winner detection (row/column/diagonal/draw/in-progress plus the 4x4 square and diamond cases), scored-pattern construction, the combinatorics behind "any N side squares", and the claim bookkeeping that stops a shape from paying twice.
-- **`test_main_scene.gd`** — integration tests that instantiate `Main.tscn` and play moves through it. These cover the things pure functions can't see: that every node path in the scene/script wiring resolves, that classic and points modes reach the right verdicts, that shifting can't farm the same line repeatedly, that New Game clears banked points, and that the New Game dialog is still big enough for the controls it holds.
+- **`test_game_logic.gd`** — the pure board math in `GameLogic.gd`: win-line generation for every grid mode, corner and edge indices, winner detection (row/column/diagonal/draw/in-progress plus the 4x4 square and diamond cases), scored-pattern construction, the combinatorics behind "any N side squares", and the claim bookkeeping that stops a shape from paying twice. Also board shifting and `resolve_round` (banking, targets, tie-breaks, full-board verdicts).
+- **`test_ai.gd`** — the computer opponent: every level takes an immediate win, Medium and Hard always stop an immediate loss (by blocking or by shifting the threat away), it presses an arrow when only an arrow wins, it never offers an illegal move, the same seed gives the same move, big boards are pruned, and Hard beats Easy over a fixed set of games.
+- **`test_run_state.gd`** — the run rules: winning advances, losing costs a heart and replays, draws are free, running out of hearts ends the run, round seeds are stable and distinct, seed parsing, and a sanity check that every round in the ladder can be set up and won.
+- **`test_main_scene.gd`** — integration tests that instantiate `Main.tscn` and play moves through it. These cover the things pure functions can't see: that every node path in the scene/script wiring resolves, that classic and points modes reach the right verdicts, that shifting can't farm the same line repeatedly, that New Game clears banked points, and that the New Game dialog is still big enough for the controls it holds. Also the computer opponent in the real scene (it replies, blocks, ignores your clicks on its turn, and switches off when you connect online) and the run flow end to end: setting up each round, hearts, the result screens, restoring free play, the same seed arming the same ★ cells, the layout fitting with the run bar showing, and a whole run round played to a finish.
 
 To run them locally (from the repo root):
 

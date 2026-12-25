@@ -50,6 +50,15 @@ func run_all() -> Array:
 	test_collect_unclaimed_is_per_player()
 	test_collect_unclaimed_prefers_higher_points_per_key()
 	test_total_points()
+	# Shared rulebook (used by Main.gd and the computer opponent)
+	test_shift_board_each_direction()
+	test_shift_board_leaves_input_alone()
+	test_resolve_round_points_mode_banks_and_continues()
+	test_resolve_round_points_mode_target_wins()
+	test_resolve_round_both_hit_target_tie_goes_to_mover()
+	test_resolve_round_full_board_goes_to_points_leader()
+	test_resolve_round_classic_prefers_best_pattern()
+	test_resolve_round_does_not_modify_inputs()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -440,6 +449,101 @@ func test_total_points() -> void:
 	_expect_eq(GameLogic.total_points(entries, 1), 5, "X should total 5 points")
 	_expect_eq(GameLogic.total_points(entries, 2), 1, "O should total 1 point")
 	_expect_eq(GameLogic.total_points([], 1), 0, "no entries should total 0")
+
+# ---------------------------------------------------------------------------
+# shift_board
+# ---------------------------------------------------------------------------
+
+# A 3-wide, 2-tall board so rows and columns can't be mixed up:
+#   1 2 0
+#   0 1 2
+func test_shift_board_each_direction() -> void:
+	var board := [1, 2, 0, 0, 1, 2]
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "up"), [0, 1, 2, 0, 0, 0],
+		"shift up should drop the top row and empty the bottom")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "down"), [0, 0, 0, 1, 2, 0],
+		"shift down should drop the bottom row and empty the top")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "left"), [2, 0, 0, 1, 2, 0],
+		"shift left should drop the left column and empty the right")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "right"), [0, 1, 2, 0, 0, 1],
+		"shift right should drop the right column and empty the left")
+	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "sideways"), board,
+		"an unknown direction should leave the board as it was")
+
+func test_shift_board_leaves_input_alone() -> void:
+	var board := [1, 2, 0, 0, 1, 2]
+	GameLogic.shift_board(board, 3, 2, "left")
+	_expect_array_eq(board, [1, 2, 0, 0, 1, 2], "shift_board must not modify its input")
+
+# ---------------------------------------------------------------------------
+# resolve_round
+# ---------------------------------------------------------------------------
+
+# Lines worth 3 and corners worth 2 on a 3x3.
+func _scored_3x3() -> Array:
+	return GameLogic.build_patterns(3, 3, 3, {
+		"line": {"enabled": true, "points": 3},
+		"corners": {"enabled": true, "points": 2},
+	})
+
+func _empty_claims() -> Dictionary:
+	return {1: {}, 2: {}}
+
+func test_resolve_round_points_mode_banks_and_continues() -> void:
+	# X holds the top row; nothing else is complete.
+	var board := [1, 1, 1, 2, 2, 0, 0, 0, 0]
+	var r := GameLogic.resolve_round(board, _scored_3x3(), _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	_expect_eq(r["winner"], 0, "the round should go on below the target")
+	_expect_eq(r["points"][1], 3, "the row should bank 3 points")
+	_expect_eq(r["awarded"].size(), 1, "one condition should have paid out")
+	_expect_eq(r["claimed"][1].size(), 1, "the row should now be claimed by X")
+
+func test_resolve_round_points_mode_target_wins() -> void:
+	var board := [1, 1, 1, 2, 2, 0, 0, 0, 0]
+	var r := GameLogic.resolve_round(board, _scored_3x3(), _empty_claims(), {1: 0, 2: 0}, true, 3, 1)
+	_expect_eq(r["winner"], 1, "reaching the target should take the round")
+
+# One shift can push both players over the target at once; equal totals go to
+# whoever made the move.
+func test_resolve_round_both_hit_target_tie_goes_to_mover() -> void:
+	# X has the top row, O the bottom row, both unbanked.
+	var board := [1, 1, 1, 0, 0, 0, 2, 2, 2]
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, true, 3, 2)
+	_expect_eq(r["winner"], 2, "a dead-even double hit should go to the mover")
+	var r2 := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 2, 2: 0}, true, 3, 2)
+	_expect_eq(r2["winner"], 1, "with unequal totals the higher one should win")
+
+func test_resolve_round_full_board_goes_to_points_leader() -> void:
+	# A full board with no line for anyone.
+	var board := [1, 2, 1, 1, 2, 2, 2, 1, 1]
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 3}, true, 99, 1)
+	_expect_eq(r["winner"], 2, "a full board should go to whoever banked more")
+	var even := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 3, 2: 3}, true, 99, 1)
+	_expect_eq(even["winner"], -1, "a full board on equal points should be a draw")
+	var classic := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 3}, false, 99, 1)
+	_expect_eq(classic["winner"], -1, "in classic mode a full board is always a draw")
+
+# Classic mode credits the most valuable of several completed conditions.
+func test_resolve_round_classic_prefers_best_pattern() -> void:
+	# O holds all four corners and the left column; corners are worth more here.
+	var board := [2, 1, 2, 2, 1, 0, 2, 0, 2]
+	var patterns := GameLogic.build_patterns(3, 3, 3, {
+		"line": {"enabled": true, "points": 1},
+		"corners": {"enabled": true, "points": 5},
+	})
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, false, 99, 2)
+	_expect_eq(r["winner"], 2, "O should take the round")
+	_expect_eq(r["points"][2], 5, "the corners (5) should be credited over a line (1)")
+
+func test_resolve_round_does_not_modify_inputs() -> void:
+	var board := [1, 1, 1, 2, 2, 0, 0, 0, 0]
+	var claimed := _empty_claims()
+	var points := {1: 0, 2: 0}
+	GameLogic.resolve_round(board, _scored_3x3(), claimed, points, true, 99, 1)
+	_expect_eq(claimed[1].size(), 0, "resolve_round must not bank into the caller's claims")
+	_expect_eq(points[1], 0, "resolve_round must not add to the caller's points")
 
 # ---------------------------------------------------------------------------
 # Tiny assertion helpers — each records a failure instead of aborting so one

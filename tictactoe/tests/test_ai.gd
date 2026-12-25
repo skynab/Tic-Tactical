@@ -1,0 +1,253 @@
+extends RefCounted
+
+# Unit tests for AIPlayer.gd, the computer opponent. Pure like
+# test_game_logic.gd: they hand AIPlayer.choose_move a board and check the
+# move it picks. No scene tree is needed.
+#
+# Where a test asks "does it always do X", it tries several RNG seeds, since
+# every difficulty adds some noise to its choices.
+
+var failures: Array = []
+
+const SEEDS := [1, 2, 3, 4, 5, 6, 7, 8]
+
+func run_all() -> Array:
+	failures = []
+	test_every_level_takes_an_immediate_win()
+	test_medium_and_hard_block_an_immediate_loss()
+	test_win_beats_block()
+	test_blocks_in_classic_mode_too()
+	test_uses_an_arrow_when_only_an_arrow_wins()
+	test_no_arrow_moves_without_uses()
+	test_no_arrow_moves_that_change_nothing()
+	test_only_empty_cells_are_offered()
+	test_same_seed_same_move()
+	test_threat_cells()
+	test_big_board_prunes_far_cells()
+	test_hard_beats_easy()
+	return failures
+
+# ---------------------------------------------------------------------------
+# Tactics
+# ---------------------------------------------------------------------------
+
+# O has 3 and 4 in the middle row, so 5 wins. Even Easy never misses that.
+func test_every_level_takes_an_immediate_win() -> void:
+	var board := [1, 0, 1, 2, 2, 0, 1, 0, 0]
+	for level in [AIPlayer.EASY, AIPlayer.MEDIUM, AIPlayer.HARD]:
+		for s in SEEDS:
+			var move := AIPlayer.choose_move(_state(board, level), _rng(s))
+			_expect_place(move, 5, "level %d seed %d should complete the middle row" % [level, s])
+
+# X has 0 and 1, so O must stop the top row. O has no win of its own here.
+# Taking 2 does it, and so does sliding the board up (which pushes both X
+# marks off the edge), so the test checks the outcome rather than the cell.
+func test_medium_and_hard_block_an_immediate_loss() -> void:
+	var board := [1, 1, 0, 0, 2, 0, 0, 0, 0]
+	for level in [AIPlayer.MEDIUM, AIPlayer.HARD]:
+		for s in SEEDS:
+			var state := _state(board, level)
+			var move := AIPlayer.choose_move(state, _rng(s))
+			_expect_no_winning_reply(state, move,
+				"level %d seed %d should stop the top row" % [level, s])
+
+# Both sides are one away; winning now beats blocking.
+func test_win_beats_block() -> void:
+	# X threatens 2 (top row), O can win at 5 (middle row).
+	var board := [1, 1, 0, 2, 2, 0, 1, 0, 0]
+	for s in SEEDS:
+		var move := AIPlayer.choose_move(_state(board, AIPlayer.HARD), _rng(s))
+		_expect_place(move, 5, "seed %d should take the win rather than block" % s)
+
+func test_blocks_in_classic_mode_too() -> void:
+	var board := [1, 1, 0, 0, 2, 0, 0, 0, 0]
+	var state := _state(board, AIPlayer.MEDIUM)
+	state["points_mode"] = false
+	for s in SEEDS:
+		_expect_no_winning_reply(state, AIPlayer.choose_move(state, _rng(s)),
+			"seed %d should block in classic mode" % s)
+
+# O has already banked the middle row (3 points of 6). No placement completes
+# anything, but sliding the row up or down lands it on a line O hasn't been
+# paid for, which reaches the target.
+func test_uses_an_arrow_when_only_an_arrow_wins() -> void:
+	var board := [0, 0, 0, 2, 2, 2, 1, 0, 1]
+	var state := _state(board, AIPlayer.MEDIUM)
+	state["target"] = 6
+	state["round_points"] = {1: 0, 2: 3}
+	state["claimed"] = {1: {}, 2: {"line:3,4,5": true}}
+	for s in SEEDS:
+		var move := AIPlayer.choose_move(state, _rng(s))
+		_expect_eq(String(move.get("type", "")), "shift", "seed %d should press an arrow" % s)
+		_expect_true(String(move.get("dir", "")) in ["up", "down"],
+			"seed %d should slide the row onto a fresh line, got %s" % [s, str(move)])
+
+func test_no_arrow_moves_without_uses() -> void:
+	var state := _state([1, 0, 0, 0, 2, 0, 0, 0, 0], AIPlayer.HARD)
+	state["shifts_left"] = {1: 3, 2: 0}
+	for move in AIPlayer.legal_moves(state):
+		_expect_eq(String(move["type"]), "place", "with no arrow uses only placements are legal")
+
+# On an empty board every arrow is a no-op, so none should be offered.
+func test_no_arrow_moves_that_change_nothing() -> void:
+	var state := _state([0, 0, 0, 0, 0, 0, 0, 0, 0], AIPlayer.HARD)
+	for move in AIPlayer.legal_moves(state):
+		_expect_eq(String(move["type"]), "place", "an arrow on an empty board changes nothing")
+
+func test_only_empty_cells_are_offered() -> void:
+	var board := [1, 2, 1, 0, 2, 0, 0, 1, 0]
+	for move in AIPlayer.legal_moves(_state(board, AIPlayer.HARD)):
+		if String(move["type"]) == "place":
+			_expect_eq(int(board[int(move["index"])]), 0,
+				"cell %d is taken and shouldn't be offered" % int(move["index"]))
+
+# The noise comes from the RNG passed in, so a seeded RNG repeats itself.
+# That's what makes a run seed replay the same computer play.
+func test_same_seed_same_move() -> void:
+	var board := [0, 0, 0, 0, 1, 0, 0, 0, 0]
+	for s in SEEDS:
+		var a := AIPlayer.choose_move(_state(board, AIPlayer.EASY), _rng(s))
+		var b := AIPlayer.choose_move(_state(board, AIPlayer.EASY), _rng(s))
+		_expect_eq(str(a), str(b), "seed %d should choose the same move twice" % s)
+
+# ---------------------------------------------------------------------------
+# Helpers it's built from
+# ---------------------------------------------------------------------------
+
+func test_threat_cells() -> void:
+	# X: 0, 1 (top row needs 2) and 3 (left column 0, 3 needs 6).
+	var board := [1, 1, 0, 1, 2, 0, 0, 0, 2]
+	var threats := AIPlayer.threat_cells(board, _lines_3x3(), {1: {}, 2: {}}, 1)
+	_expect_eq(threats.get(2, 0), 3, "2 should complete X's top row")
+	_expect_eq(threats.get(6, 0), 3, "6 should complete X's left column")
+	_expect_eq(threats.size(), 2, "X should have exactly two winning cells")
+	# Once the top row is banked it's no longer a threat.
+	var banked := AIPlayer.threat_cells(board, _lines_3x3(), {1: {"line:0,1,2": true}, 2: {}}, 1)
+	_expect_false(banked.has(2), "a banked line shouldn't count as a threat")
+
+# On a 12x12 board the AI only looks near the marks, not at all 143 cells.
+func test_big_board_prunes_far_cells() -> void:
+	var board: Array = []
+	board.resize(144)
+	board.fill(0)
+	board[5 * 12 + 5] = 1
+	var patterns := GameLogic.build_patterns(12, 12, 5, {"line": {"enabled": true, "points": 3}})
+	var state := _state(board, AIPlayer.HARD)
+	state["cols"] = 12
+	state["rows"] = 12
+	state["patterns"] = patterns
+	var places := 0
+	for move in AIPlayer.legal_moves(state):
+		if String(move["type"]) == "place":
+			places += 1
+	# A 5x5 window around the mark, less the mark itself.
+	_expect_eq(places, 24, "only cells within two of the mark should be considered")
+
+# ---------------------------------------------------------------------------
+# Strength
+# ---------------------------------------------------------------------------
+
+# Hard as O should beat Easy as X most of the time, despite X moving first.
+# The seeds are fixed, so this is deterministic.
+func test_hard_beats_easy() -> void:
+	var patterns := GameLogic.build_patterns(4, 4, 3, {
+		"line": {"enabled": true, "points": 3},
+		"square": {"enabled": true, "points": 2},
+	})
+	var hard_wins := 0
+	var games := 10
+	for g in range(games):
+		if _play_out(4, 4, patterns, 6, AIPlayer.EASY, AIPlayer.HARD, 100 + g) == 2:
+			hard_wins += 1
+	_expect_true(hard_wins >= 7,
+		"Hard should win at least 7 of %d games against Easy, won %d" % [games, hard_wins])
+
+# Play a points-mode round between two AIs, following the same move rules as
+# Main.gd. Returns the winner (1, 2, or -1 for a draw).
+func _play_out(cols: int, rows: int, patterns: Array, target: int,
+		x_level: int, o_level: int, seed_value: int) -> int:
+	var board: Array = []
+	board.resize(cols * rows)
+	board.fill(0)
+	var claimed := {1: {}, 2: {}}
+	var points := {1: 0, 2: 0}
+	var shifts := {1: 3, 2: 3}
+	var rng := _rng(seed_value)
+	var mover := 1
+	for _turn in range(200):
+		var move := AIPlayer.choose_move({
+			"board": board, "cols": cols, "rows": rows, "patterns": patterns,
+			"claimed": claimed, "round_points": points, "points_mode": true,
+			"target": target, "player": mover, "shifts_left": shifts,
+			"arrows_end_turn": true,
+			"difficulty": x_level if mover == 1 else o_level,
+		}, rng)
+		if String(move["type"]) == "shift":
+			shifts[mover] -= 1
+			board = GameLogic.shift_board(board, cols, rows, String(move["dir"]))
+		else:
+			board[int(move["index"])] = mover
+		var r := GameLogic.resolve_round(board, patterns, claimed, points, true, target, mover)
+		points = r["points"]
+		claimed = r["claimed"]
+		if int(r["winner"]) != 0:
+			return int(r["winner"])
+		mover = 3 - mover
+	failures.append("an AI-vs-AI game ran 200 turns without finishing")
+	return 0
+
+# ---------------------------------------------------------------------------
+# Harness
+# ---------------------------------------------------------------------------
+
+func _lines_3x3() -> Array:
+	return GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+
+# A 3x3, lines-only, points-mode round with O (2) to move and a target of 3,
+# so completing any line wins.
+func _state(board: Array, level: int) -> Dictionary:
+	return {
+		"board": board,
+		"cols": 3,
+		"rows": 3,
+		"patterns": _lines_3x3(),
+		"claimed": {1: {}, 2: {}},
+		"round_points": {1: 0, 2: 0},
+		"points_mode": true,
+		"target": 3,
+		"player": 2,
+		"shifts_left": {1: 3, 2: 3},
+		"arrows_end_turn": true,
+		"difficulty": level,
+	}
+
+func _rng(s: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = s
+	return r
+
+# After O plays `move`, X (1) must have no placement that completes a line.
+func _expect_no_winning_reply(state: Dictionary, move: Dictionary, msg: String) -> void:
+	if move.is_empty():
+		failures.append("%s (no move chosen)" % msg)
+		return
+	var after := AIPlayer.apply_move(state, move)
+	var threats := AIPlayer.threat_cells(after, state["patterns"], state["claimed"], 1)
+	if not threats.is_empty():
+		failures.append("%s (after %s, X can still win at %s)" % [msg, str(move), str(threats.keys())])
+
+func _expect_place(move: Dictionary, index: int, msg: String) -> void:
+	if String(move.get("type", "")) != "place" or int(move.get("index", -1)) != index:
+		failures.append("%s (expected place at %d, got %s)" % [msg, index, str(move)])
+
+func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
+	if actual != expected:
+		failures.append("%s (expected %s, got %s)" % [msg, str(expected), str(actual)])
+
+func _expect_true(value: bool, msg: String) -> void:
+	if not value:
+		failures.append("%s (expected true)" % msg)
+
+func _expect_false(value: bool, msg: String) -> void:
+	if value:
+		failures.append("%s (expected false)" % msg)

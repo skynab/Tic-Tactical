@@ -36,6 +36,22 @@ func run_all(root: Window) -> Array:
 	test_win_condition_diagrams(root)
 	test_diagrams_dim_when_condition_is_off(root)
 	test_export_presets_match_the_build_workflow(root)
+	test_placed_marks_keep_their_color(root)
+	# Computer opponent
+	test_opponent_defaults_to_human(root)
+	test_computer_replies_to_your_move(root)
+	test_computer_blocks_in_the_real_game(root)
+	test_clicks_are_ignored_on_the_computers_turn(root)
+	test_connecting_switches_the_computer_off(root)
+	# Roguelike run
+	test_starting_a_run_sets_up_round_one(root)
+	test_winning_a_run_round_moves_on(root)
+	test_losing_a_run_round_costs_a_heart(root)
+	test_losing_every_heart_returns_to_free_play(root)
+	test_abandoning_a_run_restores_free_play(root)
+	test_same_run_seed_same_board(root)
+	test_layout_fits_during_a_run(root)
+	test_a_run_round_plays_to_a_finish(root)
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -461,6 +477,239 @@ func test_export_presets_match_the_build_workflow(_root: Window) -> void:
 			"build.yml exports a preset named \"%s\" but export_presets.cfg has %s"
 			% [expected, str(names)])
 
+# A placed mark disables its cell, and a disabled button draws its text in
+# the theme's grey unless told otherwise. X should stay blue and O orange.
+func test_placed_marks_keep_their_color(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [4, 0])
+	var x_cell: Button = main.cells[4]
+	var o_cell: Button = main.cells[0]
+	_expect_true(x_cell.disabled, "a placed mark should disable its cell")
+	_expect_eq(x_cell.get_theme_color("font_disabled_color"), x_cell.COLOR_X,
+		"a placed X should still draw in X's color")
+	_expect_eq(o_cell.get_theme_color("font_disabled_color"), o_cell.COLOR_O,
+		"a placed O should still draw in O's color")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Computer opponent
+# ---------------------------------------------------------------------------
+
+# Hot-seat stays the default, so the game plays as it always has until the
+# player picks a computer opponent.
+func test_opponent_defaults_to_human(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.ai_level, main.Opponent.HUMAN, "the default opponent should be a human")
+	_expect_eq(main.opponent_option.get_selected_id(), main.Opponent.HUMAN,
+		"the dialog should show a human opponent by default")
+	_free_main(root, main)
+
+func test_computer_replies_to_your_move(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.MEDIUM)
+	_expect_eq(main.ai_level, main.Opponent.MEDIUM, "New Game should apply the chosen opponent")
+	main._on_cell_pressed(4)
+	_expect_eq(main.board.count(1), 1, "X's mark should be on the board")
+	_expect_eq(main.board.count(2), 1, "the computer should have answered with one O")
+	_expect_eq(main.current_player, 1, "play should be back with X")
+	_expect_eq(main.turn_o_label.text, "O (CPU)", "the O chip should say it's the computer")
+	_free_main(root, main)
+
+# Set up "X threatens the top row" by hand and hand the move to the computer.
+func test_computer_blocks_in_the_real_game(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.MEDIUM)
+	# Arrows are spent, so placing on 2 is the only way to stop the row.
+	main.shifts_left = {1: 0, 2: 0}
+	main.board[0] = 1; main.board[1] = 1; main.board[4] = 2; main.board[8] = 1
+	main._refresh_cells()
+	main.current_player = 2
+	main._maybe_schedule_ai()
+	_expect_eq(main.board[2], 2, "the computer should block the top row at 2")
+	_expect_eq(main.current_player, 1, "the computer's move should end its turn")
+	_free_main(root, main)
+
+# While the computer is thinking, the board and arrows are its, not yours.
+func test_clicks_are_ignored_on_the_computers_turn(root: Window) -> void:
+	var main := _make_main(root)
+	# A long delay keeps the computer "thinking" for the rest of the test.
+	main.ai_move_delay = 60.0
+	_select_opponent(main, main.Opponent.EASY)
+	main._on_cell_pressed(4)
+	_expect_eq(main.current_player, 2, "it should be the computer's turn")
+	_expect_true(main.status_label.text.contains("thinking"),
+		"the status line should say the computer is thinking, got: %s" % main.status_label.text)
+	main._on_cell_pressed(0)
+	_expect_eq(main.board[0], 0, "a click on the computer's turn should be ignored")
+	main._on_shift("left")
+	_expect_eq(main.board[4], 1, "an arrow on the computer's turn should be ignored")
+	_expect_true(main.shift_left_button.disabled, "arrows should be disabled on the computer's turn")
+	_free_main(root, main)
+
+# Online play is always person against person.
+func test_connecting_switches_the_computer_off(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.HARD)
+	main._on_mp_join_succeeded()
+	_expect_eq(main.ai_level, main.Opponent.HUMAN, "joining a room should switch the computer off")
+	_expect_eq(main.opponent_option.get_selected_id(), main.Opponent.HUMAN,
+		"the dialog should show a human opponent once connected")
+	_expect_true(main.opponent_option.disabled, "the opponent can't be changed while connected")
+	_expect_true(main.run_button.disabled, "a run can't start while connected")
+	main._on_mp_disconnected("test over")
+	_expect_false(main.opponent_option.disabled, "the opponent can be changed again after leaving")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Roguelike run
+# ---------------------------------------------------------------------------
+
+func test_starting_a_run_sets_up_round_one(root: Window) -> void:
+	var main := _make_run_main(root, 12345)
+	var spec: Dictionary = RunState.ROUNDS[0]
+	_expect_true(main.run != null, "a run should be in progress")
+	_expect_eq(main.run.run_seed, 12345, "the run should use the seed it was given")
+	_expect_eq(main.grid_cols, int(spec["cols"]), "round 1's board width")
+	_expect_eq(main.grid_rows, int(spec["rows"]), "round 1's board height")
+	_expect_eq(main.win_length, int(spec["k"]), "round 1's line length")
+	_expect_eq(main.win_mode, main.WinMode.POINTS, "run rounds are played to a points target")
+	_expect_eq(main.points_target, int(spec["target"]), "round 1's points target")
+	_expect_eq(main.ai_level, int(spec["ai"]), "round 1's computer level")
+	_expect_eq(main.shifts_left[1], int(spec["player_arrows"]), "your arrows for round 1")
+	_expect_eq(main.shifts_left[2], int(spec["enemy_arrows"]), "the computer's arrows for round 1")
+	_expect_true(main.run_row.visible, "the run bar should show during a run")
+	_expect_true(main.run_round_label.text.contains(String(spec["name"])),
+		"the run bar should name the round, got: %s" % main.run_round_label.text)
+	_expect_true(main.run_seed_label.text.contains("12345"), "the run bar should show the seed")
+	_expect_false(main.get_node("VBox/MPRow").visible, "multiplayer controls should hide during a run")
+	_expect_true(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game is locked during a run")
+	_expect_true(main.get_node("VBox/ButtonRow/ResetScoresButton").disabled, "Reset Scores is locked during a run")
+	_expect_eq(main.run_button.text, "Abandon Run", "the run button should offer to abandon")
+	_free_main(root, main)
+
+func test_winning_a_run_round_moves_on(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.PLAYER)
+	_expect_true(main.run_result_dialog.visible, "a result screen should show after the round")
+	_expect_eq(main.run_result_dialog.title, "Round won!", "the result screen should say you won")
+	var next: Dictionary = RunState.ROUNDS[1]
+	_expect_true(main.run_result_dialog.dialog_text.contains(String(next["name"])),
+		"the result screen should preview the next round")
+	main._on_run_result_closed()
+	_expect_eq(main.run.round_number(), 2, "closing the result screen should start round 2")
+	_expect_eq(main.grid_cols, int(next["cols"]), "round 2's board should be set up")
+	_expect_eq(main.ai_level, int(next["ai"]), "round 2's computer level should be set")
+	_expect_false(main.game_over, "round 2 should be ready to play")
+	_free_main(root, main)
+
+func test_losing_a_run_round_costs_a_heart(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.COMPUTER)
+	_expect_eq(main.run_result_dialog.title, "Round lost", "the result screen should say you lost")
+	main._on_run_result_closed()
+	_expect_eq(main.run.hearts, RunState.STARTING_HEARTS - 1, "a loss should cost a heart")
+	_expect_eq(main.run.round_number(), 1, "a loss should replay the round")
+	_expect_true(main.run_hearts_label.text.contains("%d/" % (RunState.STARTING_HEARTS - 1)),
+		"the run bar should show the hearts left, got: %s" % main.run_hearts_label.text)
+	_expect_false(main.game_over, "the replay should be ready to play")
+	_free_main(root, main)
+
+# Losing the run puts back exactly the free-play game that was set up before.
+func test_losing_every_heart_returns_to_free_play(root: Window) -> void:
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	_select_grid_mode(main, main.GridMode.FOUR)
+	_configure(main, main.WinMode.FIRST, 5, {"line": {"enabled": true, "points": 3}})
+	main.start_run(99)
+	for i in range(RunState.STARTING_HEARTS):
+		main._end_round(RunState.COMPUTER)
+		main._on_run_result_closed()
+	_expect_true(main.run == null, "running out of hearts should end the run")
+	_expect_eq(main.grid_cols, 4, "the free-play 4x4 board should be back")
+	_expect_eq(main.win_mode, main.WinMode.FIRST, "the free-play round rule should be back")
+	_expect_eq(main.ai_level, main.Opponent.HUMAN, "the free-play opponent should be back")
+	_expect_false(main.run_row.visible, "the run bar should hide after the run")
+	_expect_true(main.get_node("VBox/MPRow").visible, "multiplayer controls should come back")
+	_expect_false(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game should unlock")
+	_expect_eq(main.run_button.text, "Start Run", "the run button should offer a new run")
+	_free_main(root, main)
+
+func test_abandoning_a_run_restores_free_play(root: Window) -> void:
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	_select_opponent(main, main.Opponent.HARD)
+	main.start_run(5)
+	main.end_run()
+	_expect_true(main.run == null, "abandoning should end the run")
+	_expect_eq(main.ai_level, main.Opponent.HARD, "the free-play opponent should be restored")
+	_expect_eq(main.grid_cols, 3, "the free-play board should be restored")
+	_expect_false(main.game_over, "a fresh free-play game should be ready")
+	_free_main(root, main)
+
+# Round 2 rolls its ★ cells at random; the same run seed rolls the same ones.
+func test_same_run_seed_same_board(root: Window) -> void:
+	var layouts: Array = []
+	for attempt in range(2):
+		var main := _make_run_main(root, 2468)
+		main._end_round(RunState.PLAYER)
+		main._on_run_result_closed()
+		var armed: Array = main.bonus_armed.keys()
+		armed.sort()
+		layouts.append(armed)
+		_free_main(root, main)
+	_expect_eq(str(layouts[1]), str(layouts[0]), "the same run seed should arm the same ★ cells")
+
+# The run bar adds a row, so the layout has to fit the design viewport with
+# it showing too.
+func test_layout_fits_during_a_run(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+	var design := _design_viewport()
+	_expect_true(needed.y + 16.0 <= design.y,
+		"during a run the layout needs %dpx of height but the design viewport is %d"
+		% [int(needed.y), int(design.y)])
+	_free_main(root, main)
+
+# Play a whole run round through the real scene: X is driven by a Hard AI
+# standing in for the player, O by the game's own computer opponent. Checks
+# that turns hand over, the round finishes, and the run records the result.
+func test_a_run_round_plays_to_a_finish(root: Window) -> void:
+	var main := _make_run_main(root, 777)
+	var stand_in := RandomNumberGenerator.new()
+	stand_in.seed = 1
+	for _turn in range(100):
+		if main.game_over:
+			break
+		_expect_eq(main.current_player, 1, "after each computer reply it should be X's turn")
+		var move: Dictionary = AIPlayer.choose_move({
+			"board": main.board, "cols": main.grid_cols, "rows": main.grid_rows,
+			"patterns": main.win_patterns, "claimed": main.claimed_patterns,
+			"round_points": main.round_points, "points_mode": true,
+			"target": main.points_target, "player": 1, "shifts_left": main.shifts_left,
+			"arrows_end_turn": main.arrows_end_turn, "difficulty": AIPlayer.HARD,
+		}, stand_in)
+		if String(move["type"]) == "shift":
+			main._on_shift(String(move["dir"]))
+		else:
+			main._on_cell_pressed(int(move["index"]))
+	_expect_true(main.game_over, "the round should finish")
+	_expect_true(main.run.last_outcome != "", "the run should have recorded the round")
+	_expect_true(main.run_result_dialog.visible, "the result screen should be showing")
+	_free_main(root, main)
+
+# A Main with a run already started from `seed_value`, with the computer and
+# the result screen both acting immediately.
+func _make_run_main(root: Window, seed_value: int) -> Node:
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	main.start_run(seed_value)
+	return main
+
+# Choose an opponent in the dialog and start a game with it, as a player would.
+func _select_opponent(main: Node, level: int) -> void:
+	main.opponent_option.select(main.opponent_option.get_item_index(level))
+	main._on_restart_pressed()
+
 # The design resolution the layout is built against, from project.godot.
 func _design_viewport() -> Vector2:
 	return Vector2(
@@ -485,11 +734,14 @@ func _select_mnk(main: Node, rows: int, cols: int, k: int) -> void:
 	main.mnk_n_spin.value = float(cols)
 	main.mnk_k_spin.value = float(k)
 
-# Instantiate Main.tscn and add it to the tree so _ready runs.
+# Instantiate Main.tscn and add it to the tree so _ready runs. The computer
+# opponent replies instantly in tests, so a test can make a move and check
+# the reply on the next line; a test that needs it slow sets the delay back.
 func _make_main(root: Window) -> Node:
 	var scene: PackedScene = load("res://Main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)
+	main.ai_move_delay = 0.0
 	return main
 
 func _free_main(root: Window, main: Node) -> void:

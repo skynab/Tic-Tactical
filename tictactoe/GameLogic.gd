@@ -411,8 +411,7 @@ static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 
 # Completed patterns that the owning player hasn't banked yet. `claimed` maps
 # player mark -> Dictionary of claim-key -> true, and is NOT modified here —
-# the caller decides whether to bank what comes back (Main.gd does, in
-# `_award_points`).
+# the caller decides whether to bank what comes back (`resolve_round` does).
 #
 # This is what stops a player from farming the same pattern over and over by
 # shifting pieces off it and back on: once banked, that claim key is worth
@@ -453,6 +452,144 @@ static func total_points(entries: Array, player: int) -> int:
 		if int(entry.get("player", 0)) == player:
 			sum += pattern_points(entry.get("pattern", null))
 	return sum
+
+# ---------------------------------------------------------------------------
+# Round resolution
+# ---------------------------------------------------------------------------
+
+# Score `board` and decide whether the round is over, without touching any
+# game state. This is the one rulebook for the round: Main.gd runs it after
+# every real move, and AIPlayer runs it on every move it considers. Because
+# both use it, the computer can't misjudge a position the game would score
+# differently.
+#
+#   claimed      — player -> {claim key: true}, banked so far this round
+#   round_points — player -> points banked so far this round
+#   points_mode  — true for "first to `target` points", false for the classic
+#                  "first completed condition takes the round"
+#   mover        — the player who just moved; wins exact ties
+#
+# Returns a Dictionary:
+#   "winner"  — 0 while the round goes on, 1 or 2 for a winner, -1 for a draw
+#   "awarded" — the {"player", "pattern"} entries this resolution paid out,
+#               most valuable first
+#   "points"  — a fresh copy of round_points with those payouts added
+#   "claimed" — a fresh copy of claimed with those payouts banked
+# The caller adopts "points" and "claimed" to apply the move; the AI just
+# reads them and throws them away.
+static func resolve_round(
+		board: Array,
+		patterns: Array,
+		claimed: Dictionary,
+		round_points: Dictionary,
+		points_mode: bool,
+		target: int,
+		mover: int) -> Dictionary:
+	var points := {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))}
+	var new_claimed: Dictionary = claimed.duplicate(true)
+	for p in [1, 2]:
+		if typeof(new_claimed.get(p, null)) != TYPE_DICTIONARY:
+			new_claimed[p] = {}
+
+	var awarded: Array = []
+	var winner := 0
+	if points_mode:
+		# Bank every newly completed condition. A single shift can complete
+		# several at once, and each one pays. Then see if anyone hit the target.
+		awarded = collect_unclaimed(board, patterns, new_claimed)
+		awarded.sort_custom(func(a, b):
+			return pattern_points(a["pattern"]) > pattern_points(b["pattern"]))
+		for entry in awarded:
+			var player := int(entry["player"])
+			points[player] += pattern_points(entry["pattern"])
+			new_claimed[player][pattern_claim_key(entry["pattern"])] = true
+		winner = points_leader(points, target, mover)
+	else:
+		# Classic rule: the first completed condition takes the round outright,
+		# whatever it's worth. When one move completes several at once (quite
+		# possible after a shift), the most valuable one is credited, with ties
+		# going to the player who just moved.
+		var best: Variant = null
+		for entry in completed_patterns(board, patterns):
+			if best == null or _outranks(entry, best, mover):
+				best = entry
+		if best != null:
+			winner = int(best["player"])
+			points[winner] += pattern_points(best["pattern"])
+			awarded = [best]
+
+	if winner == 0 and is_board_full(board):
+		# Board full and nobody reached the target. In points mode the round
+		# still has a result: whoever banked more takes it, and dead even is a
+		# draw. In classic mode a full board is simply a draw.
+		if points_mode and points[1] != points[2]:
+			winner = 1 if points[1] > points[2] else 2
+		else:
+			winner = -1
+
+	return {"winner": winner, "awarded": awarded, "points": points, "claimed": new_claimed}
+
+# Which player, if any, has reached `target`. If both crossed it in the same
+# resolution the higher total takes the round, and a dead-even tie goes to
+# `mover`, the player who just moved.
+static func points_leader(points: Dictionary, target: int, mover: int) -> int:
+	var px: int = int(points.get(1, 0))
+	var po: int = int(points.get(2, 0))
+	var x_hit: bool = px >= target
+	var o_hit: bool = po >= target
+	if x_hit and o_hit:
+		if px != po:
+			return 1 if px > po else 2
+		return mover
+	if x_hit:
+		return 1
+	if o_hit:
+		return 2
+	return 0
+
+# Tie-break between two completed patterns in classic mode: more points wins,
+# and an exact tie goes to whichever belongs to the player who just moved.
+static func _outranks(candidate: Dictionary, incumbent: Dictionary, mover: int) -> bool:
+	var cp := pattern_points(candidate["pattern"])
+	var ip := pattern_points(incumbent["pattern"])
+	if cp != ip:
+		return cp > ip
+	return int(candidate["player"]) == mover and int(incumbent["player"]) != mover
+
+# ---------------------------------------------------------------------------
+# Shifting
+# ---------------------------------------------------------------------------
+
+const SHIFT_DIRECTIONS := ["up", "down", "left", "right"]
+
+# The board after sliding every piece one cell in `direction` ("up", "down",
+# "left" or "right"). Pieces pushed off the edge are removed, and the row or
+# column left behind is empty. Returns a new array and leaves `board` alone.
+# An unknown direction returns an unchanged copy.
+static func shift_board(board: Array, cols: int, rows: int, direction: String) -> Array:
+	var out: Array = []
+	out.resize(cols * rows)
+	out.fill(0)
+	match direction:
+		"up":
+			for c in range(cols):
+				for r in range(rows - 1):
+					out[r * cols + c] = board[(r + 1) * cols + c]
+		"down":
+			for c in range(cols):
+				for r in range(1, rows):
+					out[r * cols + c] = board[(r - 1) * cols + c]
+		"left":
+			for r in range(rows):
+				for c in range(cols - 1):
+					out[r * cols + c] = board[r * cols + c + 1]
+		"right":
+			for r in range(rows):
+				for c in range(1, cols):
+					out[r * cols + c] = board[r * cols + c - 1]
+		_:
+			return board.duplicate()
+	return out
 
 # ---------------------------------------------------------------------------
 # Combinatorics

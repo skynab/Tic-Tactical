@@ -65,12 +65,13 @@ func apply_base_style() -> void:
 
 func set_mark(player: int) -> void:
 	mark = player
-	if player == 1:
-		text = "X"
-		add_theme_color_override("font_color", COLOR_X)
-	else:
-		text = "O"
-		add_theme_color_override("font_color", COLOR_O)
+	var color := COLOR_X if player == 1 else COLOR_O
+	text = "X" if player == 1 else "O"
+	add_theme_color_override("font_color", color)
+	# A placed mark disables the button, and a disabled button draws its text
+	# in the theme's grey "disabled" color, so the mark needs its color there
+	# too or every mark shows up grey.
+	add_theme_color_override("font_disabled_color", color)
 	add_theme_font_size_override("font_size", 56)
 	disabled = true
 

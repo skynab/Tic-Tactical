@@ -36,6 +36,31 @@ text = "Tic Tac Toe"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 36
 
+[node name="RunRow" type="HBoxContainer" parent="VBox"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+alignment = 1
+theme_override_constants/separation = 18
+
+[node name="RunRoundLabel" type="Label" parent="VBox/RunRow"]
+layout_mode = 2
+text = "Round 1/5: Warm-up"
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.85, 0.85, 0.95, 1)
+
+[node name="RunHeartsLabel" type="Label" parent="VBox/RunRow"]
+layout_mode = 2
+text = "♥ 3/3"
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(1, 0.45, 0.5, 1)
+
+[node name="RunSeedLabel" type="Label" parent="VBox/RunRow"]
+layout_mode = 2
+text = "Seed 0"
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
+
 [node name="Spacer1" type="Control" parent="VBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 8)
@@ -316,6 +341,12 @@ custom_minimum_size = Vector2(140, 44)
 text = "Reset Scores"
 theme_override_font_sizes/font_size = 18
 
+[node name="RunButton" type="Button" parent="VBox/ButtonRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(140, 44)
+text = "Start Run"
+theme_override_font_sizes/font_size = 18
+
 [node name="ConfigDialog" type="ConfirmationDialog" parent="."]
 title = "New Game Settings"
 size = Vector2i(620, 660)
@@ -325,6 +356,20 @@ cancel_button_text = "Cancel"
 [node name="ConfigBox" type="VBoxContainer" parent="ConfigDialog"]
 custom_minimum_size = Vector2(560, 0)
 theme_override_constants/separation = 10
+
+[node name="OpponentRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="OpponentLabel" type="Label" parent="ConfigDialog/ConfigBox/OpponentRow"]
+layout_mode = 2
+text = "Opponent (plays O):"
+theme_override_font_sizes/font_size = 14
+
+[node name="OpponentOption" type="OptionButton" parent="ConfigDialog/ConfigBox/OpponentRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(190, 0)
 
 [node name="GridSizeRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
 layout_mode = 2
@@ -661,3 +706,49 @@ autowrap_mode = 2
 custom_minimum_size = Vector2(560, 0)
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(1.0, 0.75, 0.35, 1)
+
+[node name="RunStartDialog" type="ConfirmationDialog" parent="."]
+title = "Start a Run"
+size = Vector2i(560, 380)
+ok_button_text = "Start Run"
+cancel_button_text = "Cancel"
+
+[node name="RunStartBox" type="VBoxContainer" parent="RunStartDialog"]
+custom_minimum_size = Vector2(500, 0)
+theme_override_constants/separation = 14
+
+[node name="RunIntroLabel" type="Label" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(500, 0)
+text = ""
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+
+[node name="RunSeedRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="RunSeedCaption" type="Label" parent="RunStartDialog/RunStartBox/RunSeedRow"]
+layout_mode = 2
+text = "Seed (optional):"
+theme_override_font_sizes/font_size = 14
+
+[node name="RunSeedEdit" type="LineEdit" parent="RunStartDialog/RunStartBox/RunSeedRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+placeholder_text = "blank = random"
+
+[node name="RunResultDialog" type="AcceptDialog" parent="."]
+title = "Round won!"
+size = Vector2i(520, 260)
+ok_button_text = "Continue"
+dialog_autowrap = true
+
+[node name="RunAbandonDialog" type="ConfirmationDialog" parent="."]
+title = "Abandon Run?"
+size = Vector2i(440, 160)
+ok_button_text = "Abandon"
+cancel_button_text = "Keep playing"
+dialog_text = "Abandon this run? Your progress in it will be lost."
+dialog_autowrap = true

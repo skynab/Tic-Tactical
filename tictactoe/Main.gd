@@ -118,6 +118,56 @@ var _remote_bonus_indices: Variant = null
 # arrow uses or decide to place.
 var arrows_end_turn := true
 
+# ---- Computer opponent ----
+# Who plays O. Opponent.HUMAN is hot-seat play; the others hand O to AIPlayer
+# at that difficulty (the ids match AIPlayer.EASY / MEDIUM / HARD). Picked in
+# the New Game dialog, and set per round during a run. Ignored in networked
+# games, where O is always the remote player.
+enum Opponent { HUMAN = 0, EASY = 1, MEDIUM = 2, HARD = 3 }
+const AI_SIDE := 2
+var ai_level: int = Opponent.HUMAN
+# Seconds the computer "thinks" before moving, so its move doesn't land the
+# same frame as yours. The tests set this to 0, which makes it reply
+# synchronously.
+var ai_move_delay := 0.45
+# Bumped whenever a pending computer move should be dropped (New Game, a run
+# starting or ending), so a timer from the old board can't move on the new one.
+var _ai_token := 0
+# True while the computer's own move is being applied, which is what lets it
+# past the "not your turn" gate in _on_cell_pressed and _on_shift.
+var _ai_acting := false
+var opponent_option: OptionButton
+
+# Every random roll that sets up a board (the Random ★ layout) comes from
+# `rng`, and the computer's noise from `ai_rng`. Free play randomizes both. A
+# run seeds them from the run seed, so the same seed sets up the same boards.
+var rng := RandomNumberGenerator.new()
+var ai_rng := RandomNumberGenerator.new()
+
+# ---- Roguelike run ----
+# Non-null while a run is in progress. RunState holds the run's rules and
+# progress; this script sets up each of its rounds and reports results back.
+var run: RunState = null
+# The free-play settings in force when the run started, restored when it ends.
+var _free_play_settings: Dictionary = {}
+# Seconds between a run round ending and its result screen appearing, so the
+# final board can be seen first. The tests set this to 0.
+var run_result_delay := 0.8
+# Bumped to drop a result screen scheduled for a run that has since ended.
+var _run_token := 0
+# True while the result screen is up, so closing it moves the run on once.
+var _run_result_open := false
+var run_row: HBoxContainer
+var run_round_label: Label
+var run_hearts_label: Label
+var run_seed_label: Label
+var run_button: Button
+var run_start_dialog: ConfirmationDialog
+var run_intro_label: Label
+var run_seed_edit: LineEdit
+var run_result_dialog: AcceptDialog
+var run_abandon_dialog: ConfirmationDialog
+
 var cells: Array = []
 var status_label: Label
 var score_x: Label
@@ -189,6 +239,8 @@ var mp_status_label: Label
 
 func _ready() -> void:
 	_fit_window_to_screen()
+	rng.randomize()
+	ai_rng.randomize()
 
 	status_label = $VBox/StatusLabel
 	score_x = $VBox/ScoreContainer/ScoreX/ScoreValueX
@@ -249,6 +301,14 @@ func _ready() -> void:
 
 	arrows_end_turn_checkbox = $ConfigDialog/ConfigBox/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
 	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
+
+	opponent_option = $ConfigDialog/ConfigBox/OpponentRow/OpponentOption
+	opponent_option.clear()
+	opponent_option.add_item("Human (hot-seat)", Opponent.HUMAN)
+	opponent_option.add_item("Computer: Easy", Opponent.EASY)
+	opponent_option.add_item("Computer: Medium", Opponent.MEDIUM)
+	opponent_option.add_item("Computer: Hard", Opponent.HARD)
+	opponent_option.select(opponent_option.get_item_index(ai_level))
 
 	points_row = $VBox/PointsRow
 	points_label_x = $VBox/PointsRow/PointsX
@@ -312,6 +372,28 @@ func _ready() -> void:
 	turn_x_label = $VBox/TurnIndicatorRow/TurnXBox/TurnXLabel
 	turn_o_label = $VBox/TurnIndicatorRow/TurnOBox/TurnOLabel
 
+	# Run mode: the run bar, the Start Run button and its three dialogs.
+	run_row = $VBox/RunRow
+	run_round_label = $VBox/RunRow/RunRoundLabel
+	run_hearts_label = $VBox/RunRow/RunHeartsLabel
+	run_seed_label = $VBox/RunRow/RunSeedLabel
+	run_button = $VBox/ButtonRow/RunButton
+	run_button.pressed.connect(_on_run_button_pressed)
+	run_start_dialog = $RunStartDialog
+	run_intro_label = $RunStartDialog/RunStartBox/RunIntroLabel
+	run_intro_label.text = _run_intro_text()
+	run_seed_edit = $RunStartDialog/RunStartBox/RunSeedRow/RunSeedEdit
+	# Enter in the seed box starts the run, like pressing Start Run.
+	run_start_dialog.register_text_enter(run_seed_edit)
+	run_start_dialog.confirmed.connect(_on_run_start_confirmed)
+	run_result_dialog = $RunResultDialog
+	# OK and closing the window both move the run on, so it can't get stuck
+	# behind a dismissed dialog.
+	run_result_dialog.confirmed.connect(_on_run_result_closed)
+	run_result_dialog.canceled.connect(_on_run_result_closed)
+	run_abandon_dialog = $RunAbandonDialog
+	run_abandon_dialog.confirmed.connect(end_run)
+
 	# Multiplayer UI + autoload wiring.
 	mp_host_button = $VBox/MPRow/HostButton
 	mp_join_button = $VBox/MPRow/JoinButton
@@ -341,6 +423,7 @@ func _ready() -> void:
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
+	_update_run_ui()
 	_update_mp_ui()
 
 # ---------------------------------------------------------------------------
@@ -457,6 +540,10 @@ func _rebuild_patterns() -> void:
 func _on_cell_pressed(index: int) -> void:
 	if game_over or board[index] != 0:
 		return
+	# While the computer is on move, clicks are ignored; its own move comes
+	# through here with _ai_acting set.
+	if _is_ai_turn() and not _ai_acting:
+		return
 	# In a network game, only the local side's player can initiate a move;
 	# moves received from the opponent arrive through _on_mp_message with
 	# applying_remote=true and bypass this gate.
@@ -487,40 +574,21 @@ func _on_cell_pressed(index: int) -> void:
 # other player: always true after placing a piece, and true after an arrow
 # press only when the "arrows end turn" rule is on.
 func _resolve_board(advance_turn: bool) -> void:
-	last_score_note = ""
-	var winner := 0
+	# The scoring rules themselves live in GameLogic.resolve_round, shared with
+	# the computer opponent. Here we just adopt the result.
+	var result: Dictionary = GameLogic.resolve_round(
+		board, win_patterns, claimed_patterns, round_points,
+		win_mode == WinMode.POINTS, points_target, current_player)
+	round_points = result["points"]
+	claimed_patterns = result["claimed"]
+	# The payouts arrive most valuable first, so the status note leads with
+	# the best of a simultaneous batch.
+	var notes: Array = []
+	for entry in result["awarded"]:
+		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
+	last_score_note = ", ".join(notes)
 
-	if win_mode == WinMode.POINTS:
-		# Bank every newly-completed condition — a single shift can complete
-		# several at once, and each pays — then see if anyone hit the target.
-		_award_points(GameLogic.collect_unclaimed(board, win_patterns, claimed_patterns))
-		winner = _points_winner()
-	else:
-		# Classic rule: the first completed condition takes the round outright,
-		# whatever it's worth. When one move completes several at once (quite
-		# possible after a shift), the most valuable one is credited, with ties
-		# going to the player who just moved.
-		var best: Variant = null
-		for entry in GameLogic.completed_patterns(board, win_patterns):
-			if best == null or _outranks(entry, best):
-				best = entry
-		if best != null:
-			winner = int(best["player"])
-			var earned := GameLogic.pattern_points(best["pattern"])
-			round_points[winner] = round_points.get(winner, 0) + earned
-			last_score_note = _score_note(winner, best["pattern"])
-
-	if winner == 0 and GameLogic.is_board_full(board):
-		# Board full and nobody reached the target. In points mode the round
-		# still has a result — whoever banked more takes it, dead even is a
-		# draw. In classic mode a full board is simply a draw.
-		var px: int = round_points.get(1, 0)
-		var po: int = round_points.get(2, 0)
-		if win_mode == WinMode.POINTS and px != po:
-			winner = 1 if px > po else 2
-		else:
-			winner = -1
-
+	var winner: int = int(result["winner"])
 	if winner != 0:
 		_end_round(winner)
 		return
@@ -531,53 +599,9 @@ func _resolve_board(advance_turn: bool) -> void:
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
-
-# Pay out and bank each entry returned by GameLogic.collect_unclaimed.
-# Entries are processed highest-value first so the status note leads with the
-# best of a simultaneous batch.
-func _award_points(entries: Array) -> void:
-	if entries.is_empty():
-		return
-	var ordered: Array = entries.duplicate()
-	ordered.sort_custom(func(a, b):
-		return GameLogic.pattern_points(a["pattern"]) > GameLogic.pattern_points(b["pattern"]))
-	var notes: Array = []
-	for entry in ordered:
-		var player := int(entry["player"])
-		var pattern: Variant = entry["pattern"]
-		round_points[player] = round_points.get(player, 0) + GameLogic.pattern_points(pattern)
-		if not claimed_patterns.has(player):
-			claimed_patterns[player] = {}
-		claimed_patterns[player][GameLogic.pattern_claim_key(pattern)] = true
-		notes.append(_score_note(player, pattern))
-	last_score_note = ", ".join(notes)
-
-# Which player, if any, has reached `points_target`. If both crossed it in the
-# same resolution the higher total takes the round; a dead-even tie goes to
-# the player who just moved.
-func _points_winner() -> int:
-	var px: int = round_points.get(1, 0)
-	var po: int = round_points.get(2, 0)
-	var x_hit: bool = px >= points_target
-	var o_hit: bool = po >= points_target
-	if x_hit and o_hit:
-		if px != po:
-			return 1 if px > po else 2
-		return current_player
-	if x_hit:
-		return 1
-	if o_hit:
-		return 2
-	return 0
-
-# Tie-break between two completed patterns in WinMode.FIRST: more points wins,
-# and an exact tie goes to whichever belongs to the player who just moved.
-func _outranks(candidate: Dictionary, incumbent: Dictionary) -> bool:
-	var cp := GameLogic.pattern_points(candidate["pattern"])
-	var ip := GameLogic.pattern_points(incumbent["pattern"])
-	if cp != ip:
-		return cp > ip
-	return int(candidate["player"]) == current_player and int(incumbent["player"]) != current_player
+	# Keep this last: with no move delay (the tests) the computer replies
+	# synchronously, re-entering this function for its own move.
+	_maybe_schedule_ai()
 
 # "X +2 Four corners" — one scoring event, for the status line.
 func _score_note(player: int, pattern: Variant) -> String:
@@ -608,6 +632,8 @@ func _end_round(winner: int) -> void:
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
+	if run != null:
+		_record_run_round(winner)
 
 # Shift all pieces on the board in a direction, working on any N x N board.
 # Pieces that slide off the edge are removed. Uses the current player's
@@ -616,6 +642,8 @@ func _on_shift(direction: String) -> void:
 	if game_over:
 		return
 	if shifts_left.get(current_player, 0) <= 0:
+		return
+	if _is_ai_turn() and not _ai_acting:
 		return
 	# Only the side whose turn it is may press arrows; remote shifts arrive
 	# via _on_mp_message with applying_remote=true.
@@ -626,39 +654,8 @@ func _on_shift(direction: String) -> void:
 
 	shifts_left[current_player] -= 1
 
-	var cols := grid_cols
-	var rows := grid_rows
-	var total := cols * rows
-	var new_board: Array = []
-	new_board.resize(total)
-	for i in range(total):
-		new_board[i] = 0
-
-	match direction:
-		"up":
-			# Each column shifts up by one; top row falls off, bottom row clears.
-			for c in range(cols):
-				for r in range(rows - 1):
-					new_board[r * cols + c] = board[(r + 1) * cols + c]
-				new_board[(rows - 1) * cols + c] = 0
-		"down":
-			# Each column shifts down by one; bottom row falls off, top row clears.
-			for c in range(cols):
-				for r in range(rows - 1, 0, -1):
-					new_board[r * cols + c] = board[(r - 1) * cols + c]
-				new_board[c] = 0
-		"left":
-			for r in range(rows):
-				for c in range(cols - 1):
-					new_board[r * cols + c] = board[r * cols + c + 1]
-				new_board[r * cols + (cols - 1)] = 0
-		"right":
-			for r in range(rows):
-				for c in range(cols - 1, 0, -1):
-					new_board[r * cols + c] = board[r * cols + c - 1]
-				new_board[r * cols] = 0
-
-	board = new_board
+	# The slide itself is pure board math, shared with the computer opponent.
+	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction)
 	_refresh_cells()
 	# After pieces move, update the bonus icons — they should show only on
 	# empty, still-armed corner cells.
@@ -667,6 +664,294 @@ func _on_shift(direction: String) -> void:
 	# After pieces move, score the new board and check for a winner. A shift
 	# only ends the turn when the "arrows end turn" rule is on.
 	_resolve_board(arrows_end_turn)
+
+# ---------------------------------------------------------------------------
+# Computer opponent
+# ---------------------------------------------------------------------------
+
+# True when the side on move is played by the computer.
+func _is_ai_turn() -> bool:
+	return (
+		ai_level != Opponent.HUMAN
+		and not multiplayer_enabled
+		and not game_over
+		and current_player == AI_SIDE)
+
+# If the computer is on move, have it move: after `ai_move_delay` seconds, or
+# right away when the delay is 0.
+func _maybe_schedule_ai() -> void:
+	if not _is_ai_turn():
+		return
+	_ai_token += 1
+	var token := _ai_token
+	if ai_move_delay <= 0.0 or not is_inside_tree():
+		_take_ai_turn(token)
+	else:
+		get_tree().create_timer(ai_move_delay).timeout.connect(_take_ai_turn.bind(token))
+
+# Ask AIPlayer for a move and play it through the normal handlers. `token`
+# drops a move scheduled for a board that has since been replaced.
+func _take_ai_turn(token: int) -> void:
+	if token != _ai_token or not _is_ai_turn():
+		return
+	var armed: Array = []
+	for idx in bonus_armed:
+		if bonus_armed[idx]:
+			armed.append(int(idx))
+	var move: Dictionary = AIPlayer.choose_move({
+		"board": board,
+		"cols": grid_cols,
+		"rows": grid_rows,
+		"patterns": win_patterns,
+		"claimed": claimed_patterns,
+		"round_points": round_points,
+		"points_mode": win_mode == WinMode.POINTS,
+		"target": points_target,
+		"player": AI_SIDE,
+		"shifts_left": shifts_left,
+		"arrows_end_turn": arrows_end_turn,
+		"difficulty": ai_level,
+		"bonus_cells": armed,
+	}, ai_rng)
+	if move.is_empty():
+		return
+	_ai_acting = true
+	if String(move["type"]) == "shift":
+		_on_shift(String(move["dir"]))
+	else:
+		_on_cell_pressed(int(move["index"]))
+	_ai_acting = false
+
+# ---------------------------------------------------------------------------
+# Roguelike run
+# ---------------------------------------------------------------------------
+#
+# A run is a ladder of rounds against the computer (see RunState for the
+# rules and the ladder itself). Each round is set up by pushing its settings
+# onto the New Game dialog's controls and starting a game, the same way an
+# inbound network "new_game" message does, so a run round is an ordinary game
+# with ordinary rules. The free-play settings are saved when the run starts and
+# put back when it ends. While a run is on, New Game, Reset Scores and the
+# multiplayer controls are locked.
+
+func _on_run_button_pressed() -> void:
+	if run != null:
+		run_abandon_dialog.popup_centered()
+		return
+	if multiplayer_enabled:
+		return
+	run_seed_edit.text = ""
+	run_start_dialog.popup_centered()
+
+func _on_run_start_confirmed() -> void:
+	start_run(RunState.parse_seed(run_seed_edit.text))
+
+# Begin a run from `seed_value`, or from a random seed when it's 0.
+func start_run(seed_value: int = 0) -> void:
+	if run != null or multiplayer_enabled:
+		return
+	if seed_value == 0:
+		seed_value = RunState.random_seed(rng)
+	_free_play_settings = _capture_settings()
+	run = RunState.new(seed_value)
+	_start_run_round()
+	_update_mp_ui()
+
+# Set up the run's current round on a fresh board.
+func _start_run_round() -> void:
+	_run_result_open = false
+	var spec: Dictionary = run.current_round()
+	var round_seed: int = run.round_seed()
+	rng.seed = round_seed
+	ai_rng.seed = hash("%d:ai" % round_seed)
+	_apply_settings(_run_round_settings(spec))
+	# New Game gives both sides the same arrow budget; a run round may not.
+	shifts_left = {
+		RunState.PLAYER: int(spec["player_arrows"]),
+		RunState.COMPUTER: int(spec["enemy_arrows"]),
+	}
+	_update_shift_ui()
+	_update_run_ui()
+
+# Leave the run (finished or abandoned) and go back to free play with the
+# settings that were in force before it started.
+func end_run() -> void:
+	if run == null:
+		return
+	run = null
+	_run_token += 1
+	_run_result_open = false
+	if run_result_dialog != null and run_result_dialog.visible:
+		run_result_dialog.hide()
+	# Free play shouldn't keep replaying the run's last seed.
+	rng.randomize()
+	ai_rng.randomize()
+	var restore := _free_play_settings
+	_free_play_settings = {}
+	if not restore.is_empty():
+		_apply_settings(restore)
+	_update_run_ui()
+	_update_mp_ui()
+
+# Called from _end_round for every round played in a run.
+func _record_run_round(winner: int) -> void:
+	if run == null or run.is_over():
+		return
+	run.record_result(winner)
+	_run_token += 1
+	var token := _run_token
+	if run_result_delay <= 0.0 or not is_inside_tree():
+		_show_run_result(token)
+	else:
+		get_tree().create_timer(run_result_delay).timeout.connect(_show_run_result.bind(token))
+
+func _show_run_result(token: int) -> void:
+	if token != _run_token or run == null:
+		return
+	var played: Dictionary = run.last_round()
+	var hearts := "♥ %d/%d" % [run.hearts, RunState.STARTING_HEARTS]
+	var title := ""
+	var text := ""
+	var ok := ""
+	match run.last_outcome:
+		RunState.ROUND_WON:
+			var next: Dictionary = run.current_round()
+			title = "Round won!"
+			text = "You beat %s.\n\nNext, round %d of %d: %s\n%s" % [
+				played["name"], run.round_number(), run.round_count(), next["name"],
+				RunState.describe(next)]
+			ok = "Next round"
+		RunState.ROUND_LOST:
+			title = "Round lost"
+			text = "%s took this one, and you lose a heart (%s left).\n\nPlay the round again." % [
+				played["name"], hearts]
+			ok = "Try again"
+		RunState.ROUND_DRAWN:
+			title = "Draw"
+			text = "Nobody came out ahead, so no heart is lost. Play the round again."
+			ok = "Replay"
+		RunState.RUN_WON:
+			title = "Run complete!"
+			text = ("You beat all %d rounds with %s left.\n\nSeed %d: share it and someone "
+				+ "else can play the exact same run.") % [run.round_count(), hearts, run.run_seed]
+			ok = "Back to free play"
+		RunState.RUN_LOST:
+			title = "Run over"
+			text = ("Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run "
+				+ "to try the same run again.") % [
+					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed]
+			ok = "Back to free play"
+	run_result_dialog.title = title
+	run_result_dialog.dialog_text = text
+	run_result_dialog.ok_button_text = ok
+	_run_result_open = true
+	run_result_dialog.popup_centered()
+
+# The result screen was dismissed: on to the next round, a replay, or, if
+# the run is over, back to free play.
+func _on_run_result_closed() -> void:
+	if not _run_result_open or run == null:
+		return
+	_run_result_open = false
+	if run.is_over():
+		end_run()
+	else:
+		_start_run_round()
+
+func _update_run_ui() -> void:
+	if run_row == null:
+		return
+	var active := run != null
+	run_row.visible = active
+	# Multiplayer is off-limits during a run, so its controls step aside and
+	# leave the room to the run bar.
+	for path in ["VBox/MPLabel", "VBox/MPRow", "VBox/MPStatusLabel"]:
+		get_node(path).visible = not active
+	if not active:
+		return
+	var spec: Dictionary = run.current_round()
+	run_round_label.text = "Round %d/%d: %s" % [run.round_number(), run.round_count(), spec["name"]]
+	run_hearts_label.text = "♥ %d/%d" % [run.hearts, RunState.STARTING_HEARTS]
+	run_seed_label.text = "Seed %d" % run.run_seed
+
+func _run_intro_text() -> String:
+	return ("Take on %d rounds in a row against the computer. You're X and you always "
+		+ "move first. Each round is played to a points target, and each is tougher than "
+		+ "the last: bigger boards, more shapes, a smarter opponent.\n\n"
+		+ "Lose a round and you lose a heart, then play that round again. Lose all %d "
+		+ "hearts and the run is over. A draw just replays the round.\n\n"
+		+ "Every board in a run is rolled from its seed. Enter one to replay a run, or "
+		+ "leave it blank for a new one.") % [RunState.ROUNDS.size(), RunState.STARTING_HEARTS]
+
+# The settings a run round plays under, in the shape _apply_settings takes.
+func _run_round_settings(spec: Dictionary) -> Dictionary:
+	var shapes: Dictionary = spec["shapes"]
+	var config: Dictionary = {}
+	# Every known shape is listed, off unless this round scores it.
+	for kind in pattern_config:
+		var entry: Dictionary = {
+			"enabled": shapes.has(kind),
+			"points": int(shapes.get(kind, GameLogic.DEFAULT_POINTS.get(kind, 1))),
+		}
+		if kind == GameLogic.KIND_EDGES:
+			entry["count"] = int(spec.get("edge_count", 3))
+		config[kind] = entry
+	var bonus := BonusMode.OFF
+	match String(spec.get("bonus", "off")):
+		"corners":
+			bonus = BonusMode.CORNERS
+		"random":
+			bonus = BonusMode.RANDOM
+	return {
+		# MNK covers every board size, 3x3 included.
+		"grid_mode": GridMode.MNK,
+		"rows": int(spec["rows"]),
+		"cols": int(spec["cols"]),
+		"k": int(spec["k"]),
+		"max_shifts": int(spec["player_arrows"]),
+		"bonus_mode": bonus,
+		"arrows_end_turn": true,
+		"win_mode": WinMode.POINTS,
+		"points_target": int(spec["target"]),
+		"pattern_config": config,
+		"ai_level": int(spec["ai"]),
+	}
+
+# The game settings currently applied, in the shape _apply_settings takes.
+func _capture_settings() -> Dictionary:
+	return {
+		"grid_mode": grid_mode,
+		"rows": grid_rows,
+		"cols": grid_cols,
+		"k": win_length,
+		"max_shifts": max_shifts,
+		"bonus_mode": bonus_mode,
+		"arrows_end_turn": arrows_end_turn,
+		"win_mode": win_mode,
+		"points_target": points_target,
+		"pattern_config": pattern_config.duplicate(true),
+		"ai_level": ai_level,
+	}
+
+# Push `settings` onto the New Game dialog's controls and start a game with
+# them. Going through the controls means the game starts by exactly the path
+# a player's Start Game click takes.
+func _apply_settings(settings: Dictionary) -> void:
+	grid_size_option.select(grid_size_option.get_item_index(int(settings["grid_mode"])))
+	# M = rows, N = columns, as in _on_restart_pressed.
+	mnk_m_spin.value = float(int(settings["rows"]))
+	mnk_n_spin.value = float(int(settings["cols"]))
+	mnk_k_spin.value = float(int(settings["k"]))
+	shift_limit_spin.value = float(int(settings["max_shifts"]))
+	bonus_option.select(bonus_option.get_item_index(int(settings["bonus_mode"])))
+	arrows_end_turn_checkbox.button_pressed = bool(settings["arrows_end_turn"])
+	win_mode_option.select(win_mode_option.get_item_index(int(settings["win_mode"])))
+	points_target_spin.value = float(int(settings["points_target"]))
+	pattern_config = (settings["pattern_config"] as Dictionary).duplicate(true)
+	_sync_pattern_controls_to_config()
+	opponent_option.select(opponent_option.get_item_index(int(settings["ai_level"])))
+	_refresh_mnk_row_visibility()
+	_on_restart_pressed()
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -698,6 +983,8 @@ func _disable_all_cells() -> void:
 func _update_status() -> void:
 	var pname := "X" if current_player == 1 else "O"
 	var text := "%s's turn" % pname
+	if _is_ai_turn():
+		text = "%s is thinking…" % pname
 	# Lead with what just scored, if anything, so a point payout doesn't
 	# vanish the instant play passes to the other side.
 	if last_score_note != "":
@@ -707,6 +994,9 @@ func _update_status() -> void:
 	status_label.add_theme_color_override("font_color", col)
 
 func _on_reset_scores_pressed() -> void:
+	# A run sets up its own rounds; resetting mid-run would restart one.
+	if run != null:
+		return
 	# In a network game, only the host may reset the shared scores.
 	if multiplayer_enabled and not applying_remote:
 		if not is_net_host:
@@ -819,6 +1109,15 @@ func _on_restart_pressed() -> void:
 	if arrows_end_turn_checkbox != null:
 		arrows_end_turn = arrows_end_turn_checkbox.button_pressed
 
+	# The computer only ever plays in local games. A connected game always
+	# pits the two players against each other, whatever this machine had set.
+	if multiplayer_enabled:
+		ai_level = Opponent.HUMAN
+	elif opponent_option != null:
+		ai_level = int(opponent_option.get_selected_id())
+	# Drop any computer move still pending from the previous board.
+	_ai_token += 1
+
 	current_player = 1
 	game_over = false
 	_update_shift_ui()
@@ -826,6 +1125,7 @@ func _on_restart_pressed() -> void:
 	_update_status()
 	_refresh_turn_indicator()
 	_update_mp_ui()
+	_maybe_schedule_ai()
 
 func _apply_cell_styles() -> void:
 	for cell in cells:
@@ -993,6 +1293,9 @@ func _on_new_game_pressed() -> void:
 	# In a network game, only the host can change settings / start a new game.
 	if multiplayer_enabled and not is_net_host:
 		return
+	# A run picks each round's settings itself.
+	if run != null:
+		return
 	_sync_ui_to_applied_state()
 	config_dialog.popup_centered()
 
@@ -1022,6 +1325,10 @@ func _sync_ui_to_applied_state() -> void:
 			win_mode_option.select(widx)
 	if points_target_spin != null:
 		points_target_spin.value = float(points_target)
+	if opponent_option != null:
+		var oidx := opponent_option.get_item_index(ai_level)
+		if oidx >= 0:
+			opponent_option.select(oidx)
 	_sync_pattern_controls_to_config()
 	_refresh_mnk_row_visibility()
 
@@ -1069,7 +1376,8 @@ func _corner_indices() -> Array:
 
 # Returns the set of board indices that should be armed with a ★ for the
 # given bonus mode. Called fresh each New Game — RANDOM re-rolls every cell
-# at a 25% chance, so each game gets a different pattern. Add future modes
+# at a 25% chance, so each game gets a different pattern. The roll comes from
+# `rng`, so a seeded run gets the same layout every time. Add future modes
 # by extending this match.
 func _bonus_indices(mode: int) -> Array:
 	match mode:
@@ -1079,7 +1387,7 @@ func _bonus_indices(mode: int) -> Array:
 			var indices: Array = []
 			var total := grid_cols * grid_rows
 			for i in range(total):
-				if randf() < 0.25:
+				if rng.randf() < 0.25:
 					indices.append(i)
 			return indices
 		_:
@@ -1118,17 +1426,28 @@ func _refresh_turn_indicator() -> void:
 	var o_active: bool = not game_over and current_player == 2
 	_apply_turn_chip(turn_x_box, turn_x_label, x_active, Color(0.4, 0.8, 1.0))
 	_apply_turn_chip(turn_o_box, turn_o_label, o_active, Color(1.0, 0.6, 0.4))
-	# Mark which side the local user controls in a networked game.
+	# Mark which side the local user controls in a networked game, and which
+	# side is the computer in a game against it.
 	if multiplayer_enabled:
-		turn_x_label.text = "X (You)" if my_side == 1 else "X"
-		turn_o_label.text = "O (You)" if my_side == 2 else "O"
-		turn_x_label.add_theme_font_size_override("font_size", 22)
-		turn_o_label.add_theme_font_size_override("font_size", 22)
+		_label_turn_chips("X (You)" if my_side == 1 else "X", "O (You)" if my_side == 2 else "O")
+	elif ai_level != Opponent.HUMAN:
+		_label_turn_chips("X (You)", "O (CPU)")
 	else:
-		turn_x_label.text = "X"
-		turn_o_label.text = "O"
-		turn_x_label.add_theme_font_size_override("font_size", 36)
-		turn_o_label.add_theme_font_size_override("font_size", 36)
+		_label_turn_chips("X", "O")
+
+# Set the turn chips' text. A bare "X"/"O" is drawn large in a square chip;
+# a labeled one like "O (CPU)" gets a smaller font and a wider chip so the
+# text stays inside it.
+func _label_turn_chips(x_text: String, o_text: String) -> void:
+	var labeled := x_text.length() > 1 or o_text.length() > 1
+	var font_px := 20 if labeled else 36
+	var chip := Vector2(108 if labeled else 70, 70)
+	turn_x_label.text = x_text
+	turn_o_label.text = o_text
+	turn_x_label.add_theme_font_size_override("font_size", font_px)
+	turn_o_label.add_theme_font_size_override("font_size", font_px)
+	turn_x_box.custom_minimum_size = chip
+	turn_o_box.custom_minimum_size = chip
 
 func _apply_turn_chip(panel: Panel, label: Label, active: bool, player_color: Color) -> void:
 	var style := StyleBoxFlat.new()
@@ -1177,8 +1496,11 @@ func _update_shift_ui() -> void:
 		shift_remaining_o.text = "O arrows: %d" % shifts_left.get(2, 0)
 	var out_of_shifts: bool = shifts_left.get(current_player, 0) <= 0
 	var disabled: bool = game_over or out_of_shifts
-	# In a network game, the opponent's arrows are locked on your machine.
+	# In a network game, the opponent's arrows are locked on your machine, and
+	# the computer's arrows are never yours to press.
 	if multiplayer_enabled and current_player != my_side:
+		disabled = true
+	if _is_ai_turn():
 		disabled = true
 	if shift_up_button != null:
 		shift_up_button.disabled = disabled
@@ -1224,6 +1546,7 @@ func _on_mp_opponent_joined() -> void:
 	multiplayer_enabled = true
 	is_net_host = true
 	my_side = 1  # host = X
+	_set_opponent_human()
 	mp_status_label.text = "Opponent joined. You are X."
 	_update_mp_ui()
 	# Start a fresh game; _on_restart_pressed broadcasts the settings.
@@ -1233,8 +1556,18 @@ func _on_mp_join_succeeded() -> void:
 	multiplayer_enabled = true
 	is_net_host = false
 	my_side = 2  # client = O
+	_set_opponent_human()
 	mp_status_label.text = "Connected. You are O. Waiting for host to start..."
 	_update_mp_ui()
+
+# A connected game is always person against person, so connecting switches
+# the computer off, and leaves it off after disconnecting too: nobody gets a
+# surprise CPU taking over their opponent's side mid-game.
+func _set_opponent_human() -> void:
+	ai_level = Opponent.HUMAN
+	_ai_token += 1
+	if opponent_option != null:
+		opponent_option.select(opponent_option.get_item_index(Opponent.HUMAN))
 
 func _on_mp_disconnected(reason: String) -> void:
 	multiplayer_enabled = false
@@ -1328,8 +1661,10 @@ func _update_mp_ui() -> void:
 		return
 	var plugin_ok := Multiplayer != null and Multiplayer.is_plugin_available()
 	var in_lobby := multiplayer_enabled or (Multiplayer != null and Multiplayer.is_connected_in_lobby())
-	mp_host_button.disabled = (not plugin_ok) or in_lobby
-	mp_join_button.disabled = (not plugin_ok) or in_lobby
+	var run_active := run != null
+	# A run is single-player, so hosting or joining waits until it's over.
+	mp_host_button.disabled = (not plugin_ok) or in_lobby or run_active
+	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active
 	mp_lobby_edit.editable = not in_lobby
 	mp_leave_button.disabled = not in_lobby
 	# When connected as the non-host, lock all rule-setting controls — only
@@ -1354,5 +1689,12 @@ func _update_mp_ui() -> void:
 	# Owns the points-target spinbox's editable state (it also depends on the
 	# selected win mode), so run it after the lock flags above.
 	_refresh_win_rule_visibility()
-	$VBox/ButtonRow/RestartButton.disabled = client_locked
-	$VBox/ButtonRow/ResetScoresButton.disabled = client_locked
+	# A connected game is always two people, so the opponent can't be changed.
+	if opponent_option != null:
+		opponent_option.disabled = multiplayer_enabled
+	$VBox/ButtonRow/RestartButton.disabled = client_locked or run_active
+	$VBox/ButtonRow/ResetScoresButton.disabled = client_locked or run_active
+	if run_button != null:
+		run_button.text = "Abandon Run" if run_active else "Start Run"
+		# Runs are single-player: none can start while connected to a room.
+		run_button.disabled = in_lobby and not run_active

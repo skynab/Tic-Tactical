@@ -8,8 +8,10 @@ extends SceneTree
 # in this file makes Godot exit 0 without running anything, so the CI step
 # also greps for the success line; see .github/workflows/tests.yml.
 #
-# Runs two suites:
+# Runs four suites:
 #   - test_game_logic.gd  — pure static board math, no scene tree needed.
+#   - test_ai.gd          — the computer opponent's move choices, also pure.
+#   - test_run_state.gd   — the roguelike run's rules and seeds, also pure.
 #   - test_main_scene.gd  — instantiates Main.tscn and plays moves through it,
 #                           which is what catches scene/script wiring breaks.
 
@@ -25,6 +27,8 @@ func _process(_delta: float) -> bool:
 
 	for suite in [
 			{"path": "res://tests/test_game_logic.gd", "needs_root": false},
+			{"path": "res://tests/test_ai.gd", "needs_root": false},
+			{"path": "res://tests/test_run_state.gd", "needs_root": false},
 			{"path": "res://tests/test_main_scene.gd", "needs_root": true}]:
 		var result: Variant = _run_suite(String(suite["path"]), bool(suite["needs_root"]))
 		if result == null:
