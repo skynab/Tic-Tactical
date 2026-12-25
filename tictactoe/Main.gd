@@ -1,3 +1,4 @@
+class_name Main
 extends Control
 
 # Generalized to an M x N (cols x rows) board with a configurable "k in a
@@ -144,123 +145,24 @@ var opponent_option: OptionButton
 var rng := RandomNumberGenerator.new()
 var ai_rng := RandomNumberGenerator.new()
 
-# ---- Roguelike run ----
-# Non-null while a run is in progress. RunState holds the run's rules and
-# progress; this script sets up each of its rounds and reports results back.
-var run: RunState = null
-# The free-play settings in force when the run started, restored when it ends.
-var _free_play_settings: Dictionary = {}
-# Seconds between a run round ending and its result screen appearing, so the
-# final board can be seen first. The tests set this to 0.
-var run_result_delay := 0.8
-# Bumped to drop a result screen scheduled for a run that has since ended.
-var _run_token := 0
-# True while the result screen is up, so closing it moves the run on once.
-var _run_result_open := false
-var run_row: HBoxContainer
-var run_round_label: Label
-var run_hearts_label: Label
-var run_seed_label: Label
-var run_button: Button
-var run_start_dialog: ConfirmationDialog
-var run_intro_label: Label
-var run_seed_edit: LineEdit
-var run_result_dialog: AcceptDialog
-var run_abandon_dialog: ConfirmationDialog
-
-# ---- Progress between runs ----
-# Your saved profile: unlocks, difficulty tiers, bests (see Profile.gd).
-var profile: Profile
-var run_character_option: OptionButton
-var run_character_text: Label
-var run_tier_option: OptionButton
-var run_tier_text: Label
-var run_daily_check: CheckBox
-var run_profile_label: Label
-var run_unlocks_label: Label
-# True once the current run's result has gone into the profile.
-var _run_recorded := false
-
-# ---- Run build: per-side shapes, relics, items, rewards ----
-# During a run each side scores its own shapes: {1: config, 2: config}, each
-# a GameLogic.build_patterns config. Empty in free play, where both sides
-# share `pattern_config`.
-var _round_shape_configs: Dictionary = {}
-# Extra placements the player still has this turn, from First Strike or the
-# Double Move item. Spent one per placement; dropped when the turn ends.
-var _extra_placements := 0
-# The item waiting for the player to pick one of O's marks, or "".
-var _targeting_item := ""
-# True while the reward screen is up, so taking or skipping happens once.
-var _reward_open := false
-var run_build: VBoxContainer
-var run_you_label: Label
-var run_cpu_label: Label
-var run_relics_label: Label
-var run_terrain_label: Label
-
-# ---- Terrain (runs) ----
+# ---- Terrain ----
 # The board's terrain tiles (GameLogic.TILE_*), one per cell, "" for plain
-# ground. Empty in free play, which always has a plain board.
+# ground. Empty in free play, which always has a plain board; a run lays down
+# its round's terrain at each New Game (see RunController.terrain_for).
 var tiles: Array = []
-# The terrain the next New Game should lay down: set by a run for each of its
-# rounds, empty otherwise.
-var _round_tiles: Array = []
-# Notes from things that happen outside scoring (a trap going off) that the
-# next _resolve_board should add to the status line.
+# Notes from things that happen outside scoring (a trap going off, a run's
+# rival or boss rule acting) that the next _resolve_board should add to the
+# status line.
 var _pending_notes: Array = []
 
-# ---- Rivals and boss rules (runs) ----
-# The current run round's rival (RunState.RIVALS id) and boss rule
-# (RunState.BOSS_RULES id), "" when it has none.
-var _rival := ""
-var _boss_rule := ""
-var run_rule_label: Label
-# The Mirror: where you last placed a mark this turn, for it to answer.
-var _last_placement := -1
-# The Thief: steals it may still make this round.
-var _steals_left := 0
-# The Twins: placements they still have this turn after the one in hand,
-# whether the next one is the turn's second (which lands at random), and how
-# many turns they've had (the extra mark comes every other turn).
-var _ai_extra := 0
-var _twins_second := false
-var _twins_turns := 0
-# How much better (in AIPlayer score) the Mirror's own move has to be before
-# it stops copying you: a couple of points' worth, so it still copies small
-# stuff but deals with threats and takes wins.
-const MIRROR_SLACK := 25.0
-# Quake: turns until the board lurches, and which way it will go.
-var _quake_countdown := 0
-var _quake_dir := ""
-var _quake_rng := RandomNumberGenerator.new()
-# Closing In: turns until the next wall rises.
-var _closing_countdown := 0
-var _closing_rng := RandomNumberGenerator.new()
-const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
-
-# ---- The map, and its shops, events and rests (runs) ----
-var map_overlay: Control
-var map_hint: Label
-var map_layers: VBoxContainer
-var map_close_button: Button
-var run_map_button: Button
-# True while the map is waiting for you to pick where to go.
-var _choosing := false
-# The shop / event / rest screen, and what it's showing.
-var node_dialog: AcceptDialog
-var node_text: Label
-var node_options: VBoxContainer
-var _node_open := false
-var _node_kind := ""
-var _event_id := ""
-# True once an event or rest choice has been made, so it can't be made twice.
-var _node_done := false
-var items_row: HBoxContainer
-var reward_dialog: AcceptDialog
-var reward_intro_label: Label
-var reward_cards: HBoxContainer
-const PatternIconScript = preload("res://PatternIcon.gd")
+# ---- Roguelike run ----
+# The run mode lives in RunController.gd, on the RunMode node: the Start Run
+# screen and profile, round setup, rewards, the map and its stops, relics,
+# items, rivals and boss rules. This script plays the board and hands over to
+# `run_mode` wherever a run can change how a round plays: a click, a
+# placement, a score, the turn passing, the round ending. Outside a run those
+# hooks leave the game as it is.
+var run_mode: RunController
 
 var cells: Array = []
 var status_label: Label
@@ -471,75 +373,10 @@ func _ready() -> void:
 	turn_x_label = $VBox/TurnIndicatorRow/TurnXBox/TurnXLabel
 	turn_o_label = $VBox/TurnIndicatorRow/TurnOBox/TurnOLabel
 
-	# Run mode: the run bar, the Start Run button and its three dialogs.
-	run_row = $VBox/RunRow
-	run_round_label = $VBox/RunRow/RunRoundLabel
-	run_hearts_label = $VBox/RunRow/RunHeartsLabel
-	run_seed_label = $VBox/RunRow/RunSeedLabel
-	run_button = $VBox/ButtonRow/RunButton
-	run_button.pressed.connect(_on_run_button_pressed)
-	run_start_dialog = $RunStartDialog
-	run_intro_label = $RunStartDialog/RunStartBox/RunIntroLabel
-	run_intro_label.text = _run_intro_text()
-	profile = Profile.open()
-	run_character_option = $RunStartDialog/RunStartBox/RunCharacterRow/RunCharacterOption
-	run_character_text = $RunStartDialog/RunStartBox/RunCharacterText
-	run_tier_option = $RunStartDialog/RunStartBox/RunTierRow/RunTierOption
-	run_tier_text = $RunStartDialog/RunStartBox/RunTierText
-	run_daily_check = $RunStartDialog/RunStartBox/RunDailyCheck
-	run_profile_label = $RunStartDialog/RunStartBox/RunProfileLabel
-	run_unlocks_label = $RunStartDialog/RunStartBox/RunUnlocksLabel
-	run_character_option.item_selected.connect(_refresh_start_texts.unbind(1))
-	run_tier_option.item_selected.connect(_refresh_start_texts.unbind(1))
-	run_daily_check.toggled.connect(_refresh_start_texts.unbind(1))
-	run_seed_edit = $RunStartDialog/RunStartBox/RunSeedRow/RunSeedEdit
-	# Enter in the seed box starts the run, like pressing Start Run.
-	run_start_dialog.register_text_enter(run_seed_edit)
-	run_start_dialog.confirmed.connect(_on_run_start_confirmed)
-	run_result_dialog = $RunResultDialog
-	# OK and closing the window both move the run on, so it can't get stuck
-	# behind a dismissed dialog.
-	run_result_dialog.confirmed.connect(_on_run_result_closed)
-	run_result_dialog.canceled.connect(_on_run_result_closed)
-	run_abandon_dialog = $RunAbandonDialog
-	run_abandon_dialog.confirmed.connect(end_run)
-	# The run's build readout, item bar, and reward screen.
-	run_build = $VBox/RunBuild
-	run_you_label = $VBox/RunBuild/RunYouLabel
-	run_cpu_label = $VBox/RunBuild/RunCpuLabel
-	run_relics_label = $VBox/RunBuild/RunRelicsLabel
-	run_terrain_label = $VBox/RunBuild/RunTerrainLabel
-	run_rule_label = $VBox/RunBuild/RunRuleLabel
-	items_row = $VBox/ItemsRow
-	reward_dialog = $RewardDialog
-	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
-	reward_cards = $RewardDialog/RewardBox/RewardCards
-	# The dialog's own button is Skip; closing it skips too, so the run can't
-	# get stuck behind a dismissed reward screen.
-	reward_dialog.confirmed.connect(_skip_reward)
-	reward_dialog.canceled.connect(_skip_reward)
-	# The map and its stops.
-	map_overlay = $MapOverlay
-	map_hint = $MapOverlay/MapCenter/MapPanel/MapBox/MapHint
-	map_layers = $MapOverlay/MapCenter/MapPanel/MapBox/MapLayers
-	map_close_button = $MapOverlay/MapCenter/MapPanel/MapBox/MapCloseButton
-	map_close_button.pressed.connect(_on_map_closed)
-	# A solid panel, so the game behind doesn't show through the road.
-	var map_style := StyleBoxFlat.new()
-	map_style.bg_color = Color(0.11, 0.11, 0.15)
-	map_style.border_color = Color(0.34, 0.34, 0.44)
-	map_style.set_border_width_all(1)
-	map_style.set_corner_radius_all(12)
-	map_style.set_content_margin_all(18)
-	$MapOverlay/MapCenter/MapPanel.add_theme_stylebox_override("panel", map_style)
-	run_map_button = $VBox/RunRow/RunMapButton
-	run_map_button.pressed.connect(_show_map.bind(false))
-	node_dialog = $NodeDialog
-	node_text = $NodeDialog/NodeBox/NodeTextLabel
-	node_options = $NodeDialog/NodeBox/NodeOptions
-	# Leaving (the dialog's button, or closing it) moves on down the road.
-	node_dialog.confirmed.connect(_on_node_left)
-	node_dialog.canceled.connect(_on_node_left)
+	# Run mode: the run bar, the Start Run button, and the run's dialogs and
+	# map, wired up by its own script.
+	run_mode = $RunMode
+	run_mode.setup(self)
 
 	# Multiplayer UI + autoload wiring.
 	mp_host_button = $VBox/MPRow/HostButton
@@ -570,7 +407,7 @@ func _ready() -> void:
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
-	_update_run_ui()
+	run_mode.update_run_ui()
 	_update_mp_ui()
 
 # ---------------------------------------------------------------------------
@@ -677,24 +514,22 @@ func _rebuild_board() -> void:
 # same 3x3 board), and clears the round's claim bookkeeping either way — a
 # banked pattern id is only meaningful against the set it came from.
 #
-# In a run each side has its own shapes (`_round_shape_configs`), so each
-# side's set is built separately, tagged with its owner, and the two lists
-# are joined.
+# In a run each side has its own shapes (`run_mode.round_shape_configs`), so
+# each side's set is built separately, tagged with its owner, and the two
+# lists are joined.
 func _rebuild_patterns() -> void:
-	if _round_shape_configs.is_empty():
+	var side_configs: Dictionary = run_mode.round_shape_configs
+	if side_configs.is_empty():
 		win_patterns = GameLogic.build_patterns(grid_cols, grid_rows, win_length, pattern_config)
 	else:
 		win_patterns = []
 		for player in [1, 2]:
 			win_patterns.append_array(GameLogic.build_patterns(
-				grid_cols, grid_rows, win_length, _round_shape_configs.get(player, {}), player))
+				grid_cols, grid_rows, win_length, side_configs.get(player, {}), player))
 	# Terrain: no shape through a wall, pit or gap, and +1 per gold cell.
 	win_patterns = GameLogic.apply_tiles(win_patterns, tiles)
-	# The Crooked Lines curse: your diagonal lines don't count.
-	if run != null and run.has_curse("crooked"):
-		win_patterns = win_patterns.filter(func(pattern):
-			return not (GameLogic.pattern_player(pattern) == RunState.PLAYER
-				and GameLogic.is_diagonal_line(pattern, grid_cols)))
+	# A run's curses can take shapes away (Crooked Lines: your diagonals).
+	win_patterns = run_mode.apply_curses(win_patterns)
 	claimed_patterns = {1: {}, 2: {}}
 
 # ---------------------------------------------------------------------------
@@ -702,16 +537,14 @@ func _rebuild_patterns() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_cell_pressed(index: int) -> void:
-	# An item waiting for a target takes the click instead of a placement.
-	if _targeting_item != "":
-		_use_targeted_item(index)
+	# A run's item waiting for a target takes the click instead of a placement.
+	if run_mode.take_click(index):
 		return
 	if game_over:
 		return
 	if board[index] != 0:
-		# Under fog a hidden mark still blocks the cell; say so.
-		if _boss_rule == "fog" and cells[index].fogged and not _ai_acting:
-			_show_hint("Something's hidden in the fog there.")
+		# Under a run's fog a hidden mark still blocks the cell; the run says so.
+		run_mode.on_taken_cell_clicked(index)
 		return
 	# Walls, pits and gaps can't take a mark.
 	if not GameLogic.is_open(tiles, index):
@@ -727,16 +560,12 @@ func _on_cell_pressed(index: int) -> void:
 		if current_player != my_side:
 			return
 		Multiplayer.send({"t": "click", "i": index})
-	# Gravity: the mark falls from where it was placed to where it lands.
-	if _boss_rule == "gravity":
-		var landing := GameLogic.drop_cell(board, grid_cols, grid_rows, index, tiles)
-		if landing < 0:
-			if not _ai_acting:
-				_show_hint("That mark would fall into the hole.")
-			return
-		index = landing
-	if current_player == RunState.PLAYER:
-		_last_placement = index
+	# Under the Gravity boss rule the mark falls to where it lands, and can't
+	# go down at all (-1) when it would fall into a hole.
+	index = run_mode.landing_cell(index)
+	if index < 0:
+		return
+	run_mode.note_placement(index, current_player)
 	board[index] = current_player
 	cells[index].set_mark(current_player)
 	# A trap hands the other side a point, once, then it's plain ground.
@@ -753,21 +582,13 @@ func _on_cell_pressed(index: int) -> void:
 	# armed cell, because shifts don't call _on_cell_pressed.
 	if bonus_armed.get(index, false):
 		bonus_armed[index] = false
-		# The Star Seeker relic doubles what a ★ gives you.
-		var gain := 2 if _player_relic(current_player, "star_seeker") else 1
+		# A run's Star Seeker relic doubles what a ★ gives you.
+		var gain := run_mode.star_gain(current_player)
 		shifts_left[current_player] = shifts_left.get(current_player, 0) + gain
 	_refresh_bonus_icons()
-	# An extra placement (First Strike, Double Move) keeps the turn going.
-	var advance := true
-	if _extra_placements > 0 and current_player == RunState.PLAYER and run != null:
-		_extra_placements -= 1
-		advance = false
-	elif _ai_extra > 0 and current_player == AI_SIDE:
-		# The Twins' first mark of the turn: the second comes next.
-		_ai_extra -= 1
-		_twins_second = true
-		advance = false
-	_resolve_board(advance)
+	# An extra placement in a run (First Strike, Double Move, the Twins'
+	# second mark) keeps the turn going.
+	_resolve_board(not run_mode.use_extra_placement(current_player))
 
 # ---------------------------------------------------------------------------
 # Resolution & scoring
@@ -783,8 +604,7 @@ func _on_cell_pressed(index: int) -> void:
 # the Momentum relic checks for.
 func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	var mover := current_player
-	var points_before: int = int(round_points.get(mover, 0))
-	var computer_before: int = int(round_points.get(AI_SIDE, 0))
+	var points_before: Dictionary = round_points.duplicate()
 	# The scoring rules themselves live in GameLogic.resolve_round, shared with
 	# the computer opponent. Here we just adopt the result.
 	var result: Dictionary = GameLogic.resolve_round(
@@ -798,16 +618,9 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	_pending_notes.clear()
 	for entry in result["awarded"]:
 		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
-	# The Banker: every time it scores, it takes coins from your purse.
-	if _rival == "banker" and run != null and int(round_points.get(AI_SIDE, 0)) > computer_before and run.coins > 0:
-		var taken := mini(RunState.BANKER_TAKE, run.coins)
-		run.coins -= taken
-		notes.append("The Banker takes %d coin%s" % [taken, "" if taken == 1 else "s"])
-		_update_run_ui()
-	# Momentum: an arrow press of yours that scored gives the arrow back.
-	if by_shift and _player_relic(mover, "momentum") and int(round_points.get(mover, 0)) > points_before:
-		shifts_left[mover] = int(shifts_left.get(mover, 0)) + 1
-		notes.append("Momentum: arrow back")
+	# What a run adds once the board is scored: the Banker's toll, Momentum
+	# handing back an arrow that scored.
+	notes.append_array(run_mode.after_scoring(mover, points_before, by_shift))
 	last_score_note = ", ".join(notes)
 
 	var winner: int = int(result["winner"])
@@ -817,28 +630,11 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 
 	if advance_turn:
 		current_player = 2 if current_player == 1 else 1
-		# Extra placements are for the turn they were granted in.
-		_extra_placements = 0
-		_cancel_targeting()
-		# The Twins get a second (random) mark every TWINS_EVERY-th turn.
-		# Tempo is everything on these boards, so even that is a real edge.
-		_ai_extra = 0
-		if _rival == "twins" and current_player == AI_SIDE:
-			_twins_turns += 1
-			if _twins_turns % RunState.TWINS_EVERY == 0:
-				_ai_extra = 1
-		# Quake: count the turn, and lurch the board when it's time.
-		if _boss_rule == "quake":
-			_quake_countdown -= 1
-			if _quake_countdown <= 0:
-				_quake()
-				return
-		# Closing In: count the turn, and raise a wall when it's time.
-		if _boss_rule == "closing":
-			_closing_countdown -= 1
-			if _closing_countdown <= 0:
-				_close_in()
-				return
+		# A run counts the turn: extra placements run out, the Twins' extra
+		# mark comes round, and a Quake or a Closing In wall may go off. One
+		# that does has re-scored the board and finished the turn itself.
+		if run_mode.on_turn_passed():
+			return
 	_update_status()
 	_update_shift_ui()
 	_update_points_ui()
@@ -855,10 +651,9 @@ func _score_note(player: int, pattern: Variant) -> String:
 # Close out the round: -1 for a draw, otherwise the winning mark.
 func _end_round(winner: int) -> void:
 	game_over = true
-	_extra_placements = 0
-	_cancel_targeting()
-	# The round's over: lift the fog so the whole board can be seen.
-	_apply_fog()
+	# A run drops a pending item or extra placement, and lifts its fog so
+	# the whole board can be seen.
+	run_mode.on_round_ending()
 	if winner == -1:
 		status_label.text = "It's a draw!"
 		status_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
@@ -880,8 +675,8 @@ func _end_round(winner: int) -> void:
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
-	if run != null:
-		_record_run_round(winner)
+	# A run records the round; its result screen follows.
+	run_mode.on_round_over(winner)
 
 # Shift all pieces on the board in a direction, working on any N x N board.
 # Pieces that slide off the edge are removed. Uses the current player's
@@ -900,14 +695,12 @@ func _on_shift(direction: String) -> void:
 			return
 		Multiplayer.send({"t": "shift", "d": direction})
 
-	_cancel_targeting()
-	if current_player == RunState.PLAYER:
-		_last_placement = -1
+	run_mode.on_shift(current_player)
 	shifts_left[current_player] -= 1
 
 	# The slide itself is pure board math, shared with the computer opponent.
 	# Wraparound pieces come back in on the far edge instead of falling off.
-	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction, _wrap_players(), tiles)
+	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles)
 	_refresh_cells()
 	# After pieces move, update the bonus icons — they should show only on
 	# empty, still-armed corner cells.
@@ -951,24 +744,12 @@ func _take_ai_turn(token: int) -> void:
 		if bonus_armed[idx]:
 			armed.append(int(idx))
 	var state := _ai_state(armed)
-	var move: Dictionary = {}
-	# The Twins: one aims, the other (the turn's second mark) lands at random.
-	if _rival == "twins" and _ai_extra == 0 and _twins_second:
-		move = _random_placement()
-	_twins_second = false
+	# In a run the round's rival may move in the computer's place (the
+	# Twins' random second mark) or change the move it picks (the Mirror).
+	var move: Dictionary = run_mode.rival_move()
 	if move.is_empty():
 		move = AIPlayer.choose_move(state, ai_rng)
-	# The Mirror answers your placement on the opposite cell when it's free,
-	# unless that would mean ignoring a threat or a win: when its own best
-	# move beats the mirrored one by MIRROR_SLACK or more, it plays that.
-	if _rival == "mirror" and _last_placement >= 0 and String(move.get("type", "")) != "":
-		var mirror := GameLogic.mirror_cell(_last_placement, grid_cols, grid_rows)
-		if board[mirror] == 0 and GameLogic.is_open(tiles, mirror):
-			var mirrored := {"type": "place", "index": mirror}
-			var profile: Dictionary = AIPlayer.PROFILES.get(ai_level, AIPlayer.PROFILES[AIPlayer.MEDIUM])
-			if AIPlayer.score_move(state, move, profile) - AIPlayer.score_move(state, mirrored, profile) < MIRROR_SLACK:
-				move = mirrored
-	_last_placement = -1
+	move = run_mode.adjust_ai_move(state, move)
 	if move.is_empty():
 		return
 	_ai_acting = true
@@ -976,12 +757,14 @@ func _take_ai_turn(token: int) -> void:
 		"shift":
 			_on_shift(String(move["dir"]))
 		"steal":
-			_ai_steal(int(move["index"]))
+			# Only a run's Thief has a steal to make.
+			run_mode.ai_steal(int(move["index"]))
 		_:
 			_on_cell_pressed(int(move["index"]))
 	_ai_acting = false
 
-# What AIPlayer is told about the round, with its rival and boss rule.
+# What AIPlayer is told about the round, with a run round's rival and boss
+# rule.
 func _ai_state(armed: Array) -> Dictionary:
 	return {
 		"board": board,
@@ -997,98 +780,12 @@ func _ai_state(armed: Array) -> Dictionary:
 		"arrows_end_turn": arrows_end_turn,
 		"difficulty": ai_level,
 		"bonus_cells": armed,
-		"wrap_players": _wrap_players(),
+		"wrap_players": run_mode.wrap_players(),
 		"tiles": tiles,
-		"gravity": _boss_rule == "gravity",
-		"steals_left": _steals_left,
-		"shift_cost": RunState.SHIFTER_SHIFT_COST if _rival == "shifter" else AIPlayer.SHIFT_COST,
+		"gravity": run_mode.boss_rule == "gravity",
+		"steals_left": run_mode.steals_left,
+		"shift_cost": RunState.SHIFTER_SHIFT_COST if run_mode.rival == "shifter" else AIPlayer.SHIFT_COST,
 	}
-
-# A placement on a random free cell (the Twins' second mark), or {} if the
-# board has no free cell.
-func _random_placement() -> Dictionary:
-	var free: Array = []
-	for i in range(board.size()):
-		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
-			if _boss_rule != "gravity" or GameLogic.drop_cell(board, grid_cols, grid_rows, i, tiles) == i:
-				free.append(i)
-	if free.is_empty():
-		return {}
-	return {"type": "place", "index": int(free[ai_rng.randi_range(0, free.size() - 1)])}
-
-# The Thief turns one of your marks into its own; that's its turn.
-func _ai_steal(index: int) -> void:
-	if _steals_left <= 0 or int(board[index]) != RunState.PLAYER:
-		return
-	_steals_left -= 1
-	board[index] = AI_SIDE
-	_refresh_cells()
-	_refresh_bonus_icons()
-	_pending_notes.append("O stole a mark!")
-	_resolve_board(true)
-
-# The Quake boss rule: the board lurches the announced way, no arrow spent.
-# Called from _resolve_board as the turn changes hands.
-func _quake() -> void:
-	board = GameLogic.shift_board(board, grid_cols, grid_rows, _quake_dir, _wrap_players(), tiles)
-	_pending_notes.append("Quake! The board lurched %s" % DIRECTION_ARROWS.get(_quake_dir, _quake_dir))
-	_quake_countdown = RunState.QUAKE_EVERY
-	_quake_dir = _roll_quake_dir()
-	_refresh_cells()
-	_refresh_bonus_icons()
-	_resolve_board(false)
-
-# The Closing In boss rule: a wall rises on an empty cell as close to the
-# edge as any is, picked at random among those. Shapes through it are gone
-# for the rest of the round (what's already banked stays banked).
-func _close_in() -> void:
-	_closing_countdown = RunState.CLOSING_EVERY
-	var best_ring := 1 << 30
-	var choices: Array = []
-	for i in range(board.size()):
-		if int(board[i]) != 0 or not GameLogic.is_open(tiles, i):
-			continue
-		var r := i / grid_cols
-		var c := i % grid_cols
-		var ring := mini(mini(r, c), mini(grid_rows - 1 - r, grid_cols - 1 - c))
-		if ring < best_ring:
-			best_ring = ring
-			choices = []
-		if ring == best_ring:
-			choices.append(i)
-	if not choices.is_empty():
-		var cell := int(choices[_closing_rng.randi_range(0, choices.size() - 1)])
-		if tiles.size() != board.size():
-			tiles = []
-			tiles.resize(board.size())
-			tiles.fill("")
-		tiles[cell] = GameLogic.TILE_WALL
-		cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
-		bonus_armed.erase(cell)
-		win_patterns = GameLogic.drop_blocked(win_patterns, tiles)
-		_refresh_bonus_icons()
-		_pending_notes.append("A wall rises")
-	# The new wall can leave no room to play, so let the round settle.
-	_resolve_board(false)
-
-func _roll_quake_dir() -> String:
-	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
-
-# A head start of marks on random plain, empty cells (the Hoarder, and
-# the Sudden Death boss rule).
-func _place_hoard() -> void:
-	var hoard_rng := RandomNumberGenerator.new()
-	hoard_rng.seed = hash("%d:hoard" % run.round_seed())
-	var free: Array = []
-	for i in range(board.size()):
-		if int(board[i]) == 0 and GameLogic.tile_at(tiles, i) == "" and not bonus_armed.get(i, false):
-			free.append(i)
-	for n in range(RunState.HOARDER_MARKS):
-		if free.is_empty():
-			break
-		board[int(free.pop_at(hoard_rng.randi_range(0, free.size() - 1)))] = AI_SIDE
-	_refresh_cells()
-	_refresh_bonus_icons()
 
 # A one-off line in the status bar that doesn't change the game.
 func _show_hint(text: String) -> void:
@@ -1096,858 +793,11 @@ func _show_hint(text: String) -> void:
 	status_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 
 # ---------------------------------------------------------------------------
-# Roguelike run
+# Settings snapshots
 # ---------------------------------------------------------------------------
 #
-# A run is a ladder of rounds against the computer (see RunState for the
-# rules and the ladder itself). Each round is set up by pushing its settings
-# onto the New Game dialog's controls and starting a game, the same way an
-# inbound network "new_game" message does, so a run round is an ordinary game
-# with ordinary rules. The free-play settings are saved when the run starts and
-# put back when it ends. While a run is on, New Game, Reset Scores and the
-# multiplayer controls are locked.
-
-func _on_run_button_pressed() -> void:
-	if run != null:
-		run_abandon_dialog.popup_centered()
-		return
-	if multiplayer_enabled:
-		return
-	run_seed_edit.text = ""
-	_fill_start_dialog()
-	run_start_dialog.popup_centered()
-
-# Fill the Start Run screen from the profile: the characters and tiers you've
-# unlocked, your record, and what's still to unlock.
-func _fill_start_dialog() -> void:
-	run_character_option.clear()
-	var ids: Array = profile.characters()
-	for i in range(ids.size()):
-		run_character_option.add_item(String(RunState.CHARACTERS[ids[i]]["name"]), i)
-		run_character_option.set_item_metadata(i, ids[i])
-	run_character_option.select(0)
-	run_tier_option.clear()
-	for t in range(profile.tier_unlocked + 1):
-		run_tier_option.add_item(String(RunState.TIERS[t]["name"]), t)
-	# Default to the highest tier you've opened: that's the climb.
-	run_tier_option.select(profile.tier_unlocked)
-	run_daily_check.button_pressed = false
-	var today := RunState.today_key()
-	var best := profile.daily_best(today)
-	run_profile_label.text = "Runs %d · Wins %d · Best score %d · Today's daily best: %s" % [
-		profile.runs_finished, profile.runs_won, profile.best_score,
-		str(best) if best >= 0 else "none yet"]
-	var pending: Array = []
-	for m in profile.pending_milestones():
-		pending.append("%s (%s)" % [m["label"], String(m["goal"]).trim_suffix(".").to_lower()])
-	run_unlocks_label.text = ("Still to unlock: " + "; ".join(pending) + ".") if not pending.is_empty() else "Everything's unlocked."
-	_refresh_start_texts()
-
-func _refresh_start_texts() -> void:
-	var daily := run_daily_check.button_pressed
-	# A daily run is the same for everyone: no character, tier or seed choice.
-	run_character_option.disabled = daily
-	run_tier_option.disabled = daily
-	run_seed_edit.editable = not daily
-	var character := _picked_character()
-	run_character_text.text = String(RunState.CHARACTERS[character]["text"])
-	var t := _picked_tier()
-	var lines: Array = []
-	for i in range(1, t + 1):
-		lines.append(String(RunState.TIERS[i]["text"]))
-	run_tier_text.text = " ".join(lines) if not lines.is_empty() else String(RunState.TIERS[0]["text"])
-
-func _picked_character() -> String:
-	if run_daily_check.button_pressed or run_character_option.selected < 0:
-		return "novice"
-	return String(run_character_option.get_item_metadata(run_character_option.selected))
-
-func _picked_tier() -> int:
-	if run_daily_check.button_pressed or run_tier_option.selected < 0:
-		return 0
-	return run_tier_option.get_selected_id()
-
-func _on_run_start_confirmed() -> void:
-	# OK closes the dialog itself; this covers being called any other way.
-	if run_start_dialog.visible:
-		run_start_dialog.hide()
-	if run_daily_check.button_pressed:
-		var today := RunState.today_key()
-		start_run(RunState.daily_seed(today), {"character": "novice", "tier": 0, "locked": [], "daily": today})
-		return
-	start_run(RunState.parse_seed(run_seed_edit.text), {
-		"character": _picked_character(),
-		"tier": _picked_tier(),
-		"locked": profile.locked_ids(),
-	})
-
-# Begin a run from `seed_value`, or from a random seed when it's 0, with
-# RunState `options` (character, tier, locks, daily).
-func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
-	if run != null or multiplayer_enabled:
-		return
-	if seed_value == 0:
-		seed_value = RunState.random_seed(rng)
-	_free_play_settings = _capture_settings()
-	run = RunState.new(seed_value, options)
-	_run_recorded = false
-	profile.record_start()
-	profile.save()
-	_start_run_round()
-	_update_mp_ui()
-
-# Put a finished run into the profile (once) and say what it earned: the
-# score, anything unlocked, a new difficulty tier, a daily best.
-func _record_finished_run() -> String:
-	if _run_recorded or run == null or not run.is_over():
-		return ""
-	_run_recorded = true
-	var record := profile.record_run(run)
-	profile.save()
-	var text := "\n\nScore: %d" % int(record["score"])
-	if bool(record["daily_best"]):
-		text += " (your best for today's daily run)"
-	elif run.daily_key == "" and int(record["score"]) >= profile.best_score:
-		text += " (your best yet)"
-	text += "."
-	for m in record["unlocked"]:
-		text += "\nUnlocked %s." % m["label"]
-	if int(record["tier_up"]) > 0:
-		text += "\nNew difficulty open: %s." % RunState.TIERS[int(record["tier_up"])]["name"]
-	return text
-
-# Set up the run's current round on a fresh board.
-func _start_run_round() -> void:
-	_run_result_open = false
-	_reward_open = false
-	var spec: Dictionary = run.current_round()
-	var round_seed: int = run.round_seed()
-	rng.seed = round_seed
-	ai_rng.seed = hash("%d:ai" % round_seed)
-	# Each side scores its own shapes: yours from your build, the computer's
-	# from the round. _rebuild_patterns picks these up during New Game.
-	_round_shape_configs = {
-		RunState.PLAYER: run.player_shape_config(spec),
-		RunState.COMPUTER: run.computer_shape_config(spec),
-	}
-	_rival = run.rival_for(spec)
-	_boss_rule = run.boss_rule_for(spec)
-	# The round's terrain, rolled from the round seed; New Game lays it down.
-	_round_tiles = run.round_tiles(spec)
-	_apply_settings(_run_round_settings(spec))
-	# New Game gives both sides the same arrow budget; a run round may not:
-	# the Quiver adds one to yours, Short Quiver takes one, and the Shifter
-	# carries plenty.
-	shifts_left = {
-		RunState.PLAYER: run.player_arrows(spec),
-		RunState.COMPUTER: run.enemy_arrows(spec),
-	}
-	# Relics and curses that act at the start of a round.
-	if run.has_relic("head_start"):
-		round_points[RunState.PLAYER] = 1
-	if run.has_curse("rival_edge"):
-		round_points[RunState.COMPUTER] = 1
-	if run.has_relic("first_strike"):
-		_extra_placements = 1
-	# Rivals and boss rules that set up the round.
-	match _rival:
-		"hoarder":
-			_place_hoard()
-		"thief":
-			_steals_left = 1
-	if _boss_rule == "quake":
-		_quake_rng.seed = hash("%d:quake" % round_seed)
-		_quake_countdown = RunState.QUAKE_EVERY
-		_quake_dir = _roll_quake_dir()
-	if _boss_rule == "closing":
-		_closing_rng.seed = hash("%d:closing" % round_seed)
-		_closing_countdown = RunState.CLOSING_EVERY
-	# Sudden Death: one shape decides it, and you'd usually finish first
-	# (you move first), so the computer gets a mark's head start.
-	if _boss_rule == "sudden_death":
-		_place_hoard()
-	_update_shift_ui()
-	_update_points_ui()
-	_update_status()
-	_update_run_ui()
-
-# Leave the run (finished or abandoned) and go back to free play with the
-# settings that were in force before it started.
-func end_run() -> void:
-	if run == null:
-		return
-	run = null
-	_run_token += 1
-	_run_result_open = false
-	_reward_open = false
-	if run_result_dialog != null and run_result_dialog.visible:
-		run_result_dialog.hide()
-	if reward_dialog != null and reward_dialog.visible:
-		reward_dialog.hide()
-	_choosing = false
-	_node_open = false
-	if map_overlay != null:
-		map_overlay.visible = false
-	if node_dialog != null and node_dialog.visible:
-		node_dialog.hide()
-	# Back to both sides sharing the free-play shapes, with no twists.
-	_round_shape_configs = {}
-	_rival = ""
-	_boss_rule = ""
-	_round_tiles = []
-	# Free play shouldn't keep replaying the run's last seed.
-	rng.randomize()
-	ai_rng.randomize()
-	var restore := _free_play_settings
-	_free_play_settings = {}
-	if not restore.is_empty():
-		_apply_settings(restore)
-	_update_run_ui()
-	_update_mp_ui()
-
-# Called from _end_round for every round played in a run.
-func _record_run_round(winner: int) -> void:
-	if run == null or run.is_over():
-		return
-	# The margin sets what a win pays and what a loss costs.
-	var margin := 0
-	if winner == RunState.PLAYER:
-		margin = int(round_points.get(1, 0)) - int(round_points.get(2, 0))
-	elif winner == RunState.COMPUTER:
-		margin = int(round_points.get(2, 0)) - int(round_points.get(1, 0))
-	run.record_result(winner, margin)
-	# Hearts and coins have changed: show it now, not at the next round.
-	_update_run_ui()
-	_run_token += 1
-	var token := _run_token
-	if run_result_delay <= 0.0 or not is_inside_tree():
-		_show_run_result(token)
-	else:
-		get_tree().create_timer(run_result_delay).timeout.connect(_show_run_result.bind(token))
-
-func _show_run_result(token: int) -> void:
-	if token != _run_token or run == null:
-		return
-	# A round or elite won mid-run goes straight to choosing a reward.
-	if run.last_outcome in [RunState.ROUND_WON, RunState.ELITE_WON] and not run.offers.is_empty():
-		_show_rewards()
-		return
-	var played: Dictionary = run.last_round()
-	var hearts := "♥ %d/%d" % [run.hearts, run.max_hearts]
-	var title := ""
-	var text := ""
-	var ok := ""
-	match run.last_outcome:
-		RunState.ROUND_WON:
-			var next: Dictionary = run.current_round()
-			title = "Round won!"
-			text = "You beat %s.\n\nNext, round %d of %d: %s\n%s" % [
-				played["name"], run.round_number(), run.round_count(), next["name"],
-				run.describe(next)]
-			ok = "Next round"
-		RunState.ROUND_LOST, RunState.ELITE_LOST:
-			var elite: bool = run.last_outcome == RunState.ELITE_LOST
-			title = "Elite lost" if elite else "Round lost"
-			var lost_to: String = run.current_round()["name"] if elite else played["name"]
-			if run.heart_saved:
-				text = ("%s took this one, but your Lucky Charm saved your hearts (%s). The charm "
-					+ "is used up.") % [lost_to, hearts]
-			else:
-				text = "%s took this one: %s (%s left)." % [
-					lost_to, _hearts_text(_last_damage()), hearts]
-			text += "\n\nOn down the road." if elite else "\n\nPlay the round again."
-			ok = "Continue" if elite else "Try again"
-		RunState.ELITE_DRAWN:
-			title = "Elite: draw"
-			text = "Nobody came out ahead. No hearts lost, but no reward either.\n\nOn down the road."
-			ok = "Continue"
-		RunState.ROUND_DRAWN:
-			title = "Draw"
-			text = "Nobody came out ahead, so no heart is lost. Play the round again."
-			ok = "Replay"
-		RunState.RUN_WON:
-			title = "Run complete!"
-			text = ("You beat all %d rounds with %s left.\n\nSeed %d: share it and someone "
-				+ "else can play the exact same run.") % [run.round_count(), hearts, run.run_seed]
-			ok = "Back to free play"
-		RunState.RUN_LOST:
-			title = "Run over"
-			text = ("Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run "
-				+ "to try the same run again.") % [
-					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed]
-			ok = "Back to free play"
-	# A finished run goes into your profile: score, unlocks, a new tier.
-	text += _record_finished_run()
-	run_result_dialog.title = title
-	run_result_dialog.dialog_text = text
-	run_result_dialog.ok_button_text = ok
-	_run_result_open = true
-	run_result_dialog.popup_centered()
-
-# The result screen was dismissed: on to the next round, a replay, or, if
-# the run is over, back to free play.
-func _on_run_result_closed() -> void:
-	if not _run_result_open or run == null:
-		return
-	_run_result_open = false
-	if run_result_dialog.visible:
-		run_result_dialog.hide()
-	if run.is_over():
-		end_run()
-	elif run.last_outcome in [RunState.ELITE_LOST, RunState.ELITE_DRAWN]:
-		# An elite is played once: on to the next fight.
-		run.finish_node()
-		_start_run_round()
-	else:
-		_start_run_round()
-
-# "lose 3 hearts", for the result screen.
-func _hearts_text(n: int) -> String:
-	return "you lose %d heart%s" % [n, "" if n == 1 else "s"]
-
-# Hearts the last loss cost, worked out from the margin it was lost by.
-func _last_damage() -> int:
-	return RunState.loss_damage(int(round_points.get(2, 0)) - int(round_points.get(1, 0)))
-
-# The next fight on the road (not an elite).
-func _next_fight_spec() -> Dictionary:
-	return RunState.ROUNDS[mini(run.round_index, RunState.ROUNDS.size() - 1)]
-
-# ---- Rewards ----
-
-# The "choose a reward" screen after a round won: one card per offer, each
-# with a Take button. The dialog's own button skips.
-func _show_rewards(again: bool = false) -> void:
-	var next := _next_fight_spec()
-	var beaten: String = run.current_round()["name"] if run.in_elite else run.last_round()["name"]
-	if again:
-		reward_dialog.title = "Choose one more"
-	elif run.in_elite:
-		reward_dialog.title = "Elite beaten! Choose two rewards"
-	else:
-		reward_dialog.title = "Round won! Choose a reward"
-	var pay := "+%d coins (you have %d). " % [run.last_coins, run.coins] if run.last_coins > 0 and not again else ""
-	reward_intro_label.text = "You beat %s. %sPick %s to keep for the rest of the run.\n\nNext, round %d of %d: %s\n%s" % [
-		beaten, pay, "two" if run.picks_left > 1 else "one",
-		run.round_number(), run.round_count(), next["name"], run.describe(next)]
-	for child in reward_cards.get_children():
-		reward_cards.remove_child(child)
-		child.queue_free()
-	for i in range(run.offers.size()):
-		reward_cards.add_child(_make_reward_card(i, run.offers[i], next))
-	_reward_open = true
-	reward_dialog.popup_centered()
-
-# One reward card: a diagram for shape rewards, the headline, what it does,
-# and a Take button.
-func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Control:
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(180, 0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.17, 0.17, 0.22)
-	style.border_color = Color(0.36, 0.36, 0.46)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(10)
-	panel.add_theme_stylebox_override("panel", style)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
-
-	var kind := String(reward.get("kind", ""))
-	if PATTERN_DIAGRAMS.has(kind):
-		var icon := Control.new()
-		icon.set_script(PatternIconScript)
-		icon.custom_minimum_size = Vector2(48, 48)
-		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		box.add_child(icon)
-		icon.setup(3, 3, PATTERN_DIAGRAMS[kind])
-
-	var title := Label.new()
-	title.text = RunState.reward_title(reward)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.custom_minimum_size = Vector2(160, 0)
-	title.add_theme_font_size_override("font_size", 15)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
-	box.add_child(title)
-
-	var desc := Label.new()
-	desc.text = run.reward_text(reward, next)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(160, 0)
-	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc.add_theme_font_size_override("font_size", 13)
-	box.add_child(desc)
-
-	var take := Button.new()
-	take.text = "Take"
-	take.add_theme_font_size_override("font_size", 15)
-	take.pressed.connect(_take_reward.bind(index))
-	box.add_child(take)
-	return panel
-
-func _take_reward(index: int) -> void:
-	if not _reward_open or run == null:
-		return
-	run.take_offer(index)
-	_update_run_ui()
-	# After an elite there's a second pick to make.
-	if not run.offers.is_empty():
-		_show_rewards(true)
-		return
-	_reward_open = false
-	reward_dialog.hide()
-	_after_rewards()
-
-func _skip_reward() -> void:
-	if not _reward_open or run == null:
-		return
-	_reward_open = false
-	run.skip_offers()
-	# The dialog's own button already closes it; this covers being called
-	# any other way, so it can't linger over the next screen.
-	if reward_dialog.visible:
-		reward_dialog.hide()
-	_after_rewards()
-
-# Rewards settled: after an elite, on to the next fight; after a round, to
-# the fork in the road.
-func _after_rewards() -> void:
-	if run.in_elite:
-		run.finish_node()
-		_start_run_round()
-	elif run.at_fork():
-		_show_map(true)
-	else:
-		_start_run_round()
-
-# ---- The map ----
-
-# Show the road: every fight and fork, where you've been, and (when
-# `choosing`) the stops you can pick now. Opened by the Map button just to
-# look, in which case it can be closed.
-func _show_map(choosing: bool) -> void:
-	if run == null:
-		return
-	_choosing = choosing
-	map_hint.text = ("The road forks. Pick where to go before the next fight."
-		if choosing else "Where you've been, and what's ahead.")
-	map_close_button.visible = not choosing
-	_build_map_rows()
-	map_overlay.visible = true
-
-func _on_map_closed() -> void:
-	if _choosing:
-		return
-	map_overlay.visible = false
-
-func _build_map_rows() -> void:
-	for child in map_layers.get_children():
-		map_layers.remove_child(child)
-		child.queue_free()
-	for i in range(run.map.size()):
-		var layer: Dictionary = run.map[i]
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 10)
-		if String(layer["kind"]) == "fight":
-			var k := int(layer["round"])
-			var label := "%d. %s" % [k + 1, RunState.ROUNDS[k]["name"]]
-			var done := k < run.round_index
-			var here := i == run.layer and not run.in_elite
-			row.add_child(_map_chip(("✓ " if done else "") + label, here, done, false, Callable()))
-		else:
-			var picked := int(layer["picked"])
-			var nodes: Array = layer["nodes"]
-			for j in range(nodes.size()):
-				var open := _choosing and i == run.layer and picked < 0
-				var text := RunState.node_label(nodes[j])
-				if j == picked:
-					text = "✓ " + text
-				var dim := picked >= 0 and j != picked or i < run.layer and picked < 0
-				row.add_child(_map_chip(text, open, dim, open, _on_map_node_pressed.bind(j)))
-		map_layers.add_child(row)
-
-# One stop on the map. `lit` highlights it (where you are, or a stop you can
-# pick), `dim` greys it (passed by), and `clickable` makes it a button.
-func _map_chip(text: String, lit: bool, dim: bool, clickable: bool, on_press: Callable) -> Control:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(150, 34)
-	b.add_theme_font_size_override("font_size", 14)
-	b.disabled = not clickable
-	if clickable:
-		b.pressed.connect(on_press)
-	var style := StyleBoxFlat.new()
-	style.set_corner_radius_all(8)
-	style.set_border_width_all(2 if lit else 1)
-	style.bg_color = Color(0.2, 0.24, 0.32) if lit else Color(0.15, 0.15, 0.19)
-	style.border_color = Color(1.0, 0.85, 0.35) if lit else Color(0.32, 0.32, 0.4)
-	for state in ["normal", "disabled", "hover", "pressed"]:
-		var st: StyleBoxFlat = style.duplicate()
-		if state == "hover":
-			st.bg_color = st.bg_color.lightened(0.1)
-		b.add_theme_stylebox_override(state, st)
-	var font := Color(0.5, 0.5, 0.56) if dim else Color(0.92, 0.92, 0.96)
-	b.add_theme_color_override("font_color", font)
-	b.add_theme_color_override("font_disabled_color", font)
-	return b
-
-# You picked stop `index` at the fork.
-func _on_map_node_pressed(index: int) -> void:
-	if not _choosing or run == null:
-		return
-	_choosing = false
-	map_overlay.visible = false
-	var node := run.choose_node(index)
-	match String(node.get("type", "")):
-		"elite":
-			_start_run_round()
-		"shop":
-			_open_shop()
-		"event":
-			_open_event(String(node["event"]))
-		"rest":
-			_open_rest()
-		_:
-			_start_run_round()
-
-# ---- Shops, events, rests ----
-
-# Put the stop screen up (or refresh it if it's already up) with a title,
-# some text, and no options yet; options are added with _add_node_option.
-func _open_node(kind: String, title: String, text: String, leave_text: String) -> void:
-	_node_kind = kind
-	node_dialog.title = title
-	node_text.text = text
-	node_dialog.ok_button_text = leave_text
-	for child in node_options.get_children():
-		node_options.remove_child(child)
-		child.queue_free()
-
-func _show_node() -> void:
-	_node_open = true
-	if node_dialog.visible:
-		node_dialog.reset_size()
-		node_dialog.move_to_center()
-	else:
-		node_dialog.popup_centered()
-
-# One row on the stop screen: a headline, a line of detail, and a button.
-func _add_node_option(headline: String, detail: String, button_text: String, enabled: bool, on_press: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var head := Label.new()
-	head.text = headline
-	head.add_theme_font_size_override("font_size", 15)
-	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
-	words.add_child(head)
-	if detail != "":
-		var body := Label.new()
-		body.text = detail
-		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(400, 0)
-		body.add_theme_font_size_override("font_size", 12)
-		body.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
-		words.add_child(body)
-	row.add_child(words)
-	var b := Button.new()
-	b.text = button_text
-	b.custom_minimum_size = Vector2(96, 34)
-	b.disabled = not enabled
-	b.pressed.connect(on_press)
-	row.add_child(b)
-	node_options.add_child(row)
-
-func _open_shop() -> void:
-	_open_node("shop", "Shop", "You have %d coins. Everything's one of a kind." % run.coins, "Leave")
-	var next := _next_fight_spec()
-	for i in range(run.shop.size()):
-		var slot: Dictionary = run.shop[i]
-		var sold := bool(slot["sold"])
-		var price := int(slot["price"])
-		_add_node_option(RunState.reward_title(slot["reward"]), run.reward_text(slot["reward"], next),
-			"Sold" if sold else "Buy: %d" % price, not sold and run.coins >= price, _on_buy.bind(i))
-	_show_node()
-
-func _on_buy(index: int) -> void:
-	if run == null or not run.buy(index):
-		return
-	_update_run_ui()
-	_open_shop()
-
-func _open_event(id: String) -> void:
-	_event_id = id
-	_node_done = false
-	var event: Dictionary = RunState.EVENTS[id]
-	_open_node("event", String(event["title"]), String(event["text"]), "Leave")
-	var choices: Array = event["choices"]
-	for c in range(choices.size()):
-		_add_node_option(String(choices[c]), "", "Choose", run.event_choice_open(id, c), _on_event_choice.bind(c))
-	_show_node()
-
-func _on_event_choice(choice: int) -> void:
-	if _node_done or run == null:
-		return
-	_node_done = true
-	var outcome := run.resolve_event(_event_id, choice)
-	_open_node("event", node_dialog.title, outcome, "Continue")
-	_update_run_ui()
-	_show_node()
-
-func _open_rest() -> void:
-	_node_done = false
-	_open_node("rest", "Rest", "A quiet spot to catch your breath (♥ %d/%d)." % [run.hearts, run.max_hearts], "Leave")
-	for option in run.rest_options():
-		_add_node_option(String(option["label"]), "", "Choose", true, _on_rest_choice.bind(option))
-	_show_node()
-
-func _on_rest_choice(option: Dictionary) -> void:
-	if _node_done or run == null:
-		return
-	_node_done = true
-	var outcome := run.take_rest(option)
-	_open_node("rest", "Rest", outcome, "Continue")
-	_update_run_ui()
-	_show_node()
-
-# The stop screen was left: on to the next fight.
-func _on_node_left() -> void:
-	if not _node_open or run == null:
-		return
-	_node_open = false
-	if node_dialog.visible:
-		node_dialog.hide()
-	run.finish_node()
-	_start_run_round()
-
-# ---- Relics and items ----
-
-# True when `player` holds relic `id`. Relics are the run player's (X's).
-func _player_relic(player: int, id: String) -> bool:
-	return run != null and player == RunState.PLAYER and run.has_relic(id)
-
-# The players whose pieces wrap around the edge when shifted.
-func _wrap_players() -> Array:
-	return [RunState.PLAYER] if _player_relic(RunState.PLAYER, "wraparound") else []
-
-# Whether item `id` would do anything right now.
-func _item_usable(id: String) -> bool:
-	match id:
-		"eraser", "convert":
-			return board.has(AI_SIDE)
-		"rotate":
-			return grid_cols == grid_rows
-	return true
-
-func _on_item_pressed(id: String) -> void:
-	if run == null or game_over or current_player != RunState.PLAYER or _is_ai_turn():
-		return
-	# Pressing the item you're aiming cancels it.
-	if _targeting_item == id:
-		_cancel_targeting()
-		_update_status()
-		_update_items_ui()
-		return
-	if run.item_count(id) <= 0 or not _item_usable(id):
-		return
-	_cancel_targeting()
-	if bool(RunState.ITEMS[id]["target"]):
-		# Wait for a click on one of O's marks; only those cells take clicks,
-		# and they're outlined so they stand out from yours.
-		_targeting_item = id
-		for i in range(cells.size()):
-			var target: bool = int(board[i]) == AI_SIDE and not cells[i].fogged
-			cells[i].disabled = not target
-			if target:
-				cells[i].set_target(true)
-		_update_status()
-		_update_items_ui()
-		return
-	run.use_item(id)
-	match id:
-		"double_move":
-			_extra_placements += 1
-			_update_status()
-			_update_items_ui()
-		"rotate":
-			board = GameLogic.rotate_board(board, grid_cols, tiles)
-			_refresh_cells()
-			_refresh_bonus_icons()
-			# The turn carries on, but a rotation can complete shapes.
-			_resolve_board(false)
-
-# The click that an aimed item (Eraser, Convert) was waiting for.
-func _use_targeted_item(index: int) -> void:
-	var id := _targeting_item
-	# Anything but one of O's marks isn't a target, and neither is a mark
-	# you can't see for fog; keep waiting.
-	if game_over or run == null or int(board[index]) != AI_SIDE or cells[index].fogged:
-		return
-	_targeting_item = ""
-	if run.use_item(id):
-		match id:
-			"eraser":
-				board[index] = 0
-			"convert":
-				board[index] = RunState.PLAYER
-	_refresh_cells()
-	_refresh_bonus_icons()
-	# The turn carries on, but a converted mark can complete shapes.
-	_resolve_board(false)
-
-# Stop waiting for an item's target and put the board's clicks back to normal.
-func _cancel_targeting() -> void:
-	if _targeting_item == "":
-		return
-	_targeting_item = ""
-	if cells.size() == board.size():
-		_refresh_cells()
-		_refresh_bonus_icons()
-
-# Rebuild the item bar: one button per item held, usable on your turn.
-func _update_items_ui() -> void:
-	if items_row == null:
-		return
-	for child in items_row.get_children():
-		items_row.remove_child(child)
-		child.queue_free()
-	var show_bar := run != null and not run.items.is_empty()
-	items_row.visible = show_bar
-	if not show_bar:
-		return
-	var my_turn := not game_over and current_player == RunState.PLAYER and not _is_ai_turn()
-	for id in run.items:
-		var info: Dictionary = RunState.ITEMS[id]
-		var b := Button.new()
-		b.text = "%s ×%d" % [info["name"], run.item_count(id)]
-		if _targeting_item == id:
-			b.text = "Cancel %s" % info["name"]
-		b.tooltip_text = String(info["text"])
-		b.custom_minimum_size = Vector2(0, 34)
-		b.add_theme_font_size_override("font_size", 14)
-		b.disabled = not my_turn or not _item_usable(id)
-		b.pressed.connect(_on_item_pressed.bind(id))
-		items_row.add_child(b)
-
-func _update_run_ui() -> void:
-	if run_row == null:
-		return
-	var active := run != null
-	run_row.visible = active
-	run_build.visible = active
-	if not active:
-		_update_rule_label()
-	# Multiplayer is off-limits during a run, so its controls step aside and
-	# leave the room to the run bar.
-	for path in ["VBox/MPLabel", "VBox/MPRow", "VBox/MPStatusLabel"]:
-		get_node(path).visible = not active
-	_update_items_ui()
-	if not active:
-		return
-	var spec: Dictionary = run.current_round()
-	if run.in_elite:
-		run_round_label.text = String(spec["name"])
-	else:
-		run_round_label.text = "Round %d/%d: %s" % [run.round_number(), run.round_count(), spec["name"]]
-	run_hearts_label.text = "♥ %d/%d   ·   %d coins" % [run.hearts, run.max_hearts, run.coins]
-	var who := ""
-	if run.daily_key != "":
-		who = "Daily %s" % run.daily_key
-	else:
-		who = String(RunState.CHARACTERS[run.character]["name"])
-		if run.tier > 0:
-			who += " · Tier %d" % run.tier
-	run_seed_label.text = "Seed %d · %s" % [run.run_seed, who]
-	run_you_label.text = "You score: %s" % run.player_shapes_text(spec)
-	run_cpu_label.text = "CPU scores: %s" % run.enemy_shapes_text(spec)
-	var relic_names: Array = []
-	for id in run.relics:
-		relic_names.append(RunState.RELICS[id]["name"])
-	var curse_names: Array = []
-	for id in run.curses:
-		curse_names.append(RunState.CURSES[id]["name"])
-	var build_parts: Array = []
-	if not relic_names.is_empty():
-		build_parts.append("Relics: %s" % ", ".join(relic_names))
-	if not curse_names.is_empty():
-		build_parts.append("Curses: %s" % ", ".join(curse_names))
-	run_relics_label.text = "   ·   ".join(build_parts)
-	run_relics_label.visible = not build_parts.is_empty()
-	_update_rule_label()
-	run_terrain_label.text = _terrain_legend()
-	run_terrain_label.visible = run_terrain_label.text != ""
-
-# "Ice — A piece slid onto ice keeps sliding.   ·   Gold — ..." for each kind
-# of tile on the board, or "" for a plain board. Gaps are left out: they're just
-# the board's shape.
-func _terrain_legend() -> String:
-	var seen: Array = []
-	for t in tiles:
-		var kind := String(t)
-		if kind != "" and kind != GameLogic.TILE_VOID and not seen.has(kind):
-			seen.append(kind)
-	if seen.is_empty():
-		return ""
-	var parts: Array = []
-	for kind in seen:
-		parts.append("%s — %s" % [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]])
-	return "   ·   ".join(parts)
-
-func _run_intro_text() -> String:
-	return ("Take on %d rounds against the computer, each tougher than the last. You're X "
-		+ "and you move first; you start scoring only lines. Win a round to pick a reward, "
-		+ "then choose your road: a shop, an event, a rest, or an elite fight.\n\n"
-		+ "You have %d hearts. A loss costs 1 to %d of them (more the worse you lose) and "
-		+ "replays the round; run out and the run is over.\n\n"
-		+ "Every run is rolled from its seed. Finish runs to unlock characters, shapes, "
-		+ "relics and harder tiers.") % [
-			RunState.ROUNDS.size(), RunState.STARTING_HEARTS, RunState.MAX_LOSS_DAMAGE]
-
-# The settings a run round plays under, in the shape _apply_settings takes.
-# The scoring itself comes from `_round_shape_configs` (each side's own
-# shapes); the dialog-side `pattern_config` built here just mirrors which of
-# the dialog's shapes either side scores, so the dialog reads sensibly.
-func _run_round_settings(spec: Dictionary) -> Dictionary:
-	var shapes: Dictionary = spec["shapes"]
-	var mine: Dictionary = run.player_shape_config(spec) if run != null else {}
-	var config: Dictionary = {}
-	# Every known shape is listed, off unless this round scores it.
-	for kind in pattern_config:
-		var entry: Dictionary = {
-			"enabled": shapes.has(kind) or mine.has(kind),
-			"points": int(shapes.get(kind, GameLogic.DEFAULT_POINTS.get(kind, 1))),
-		}
-		if kind == GameLogic.KIND_EDGES:
-			entry["count"] = int(spec.get("edge_count", 3))
-		config[kind] = entry
-	var bonus := BonusMode.OFF
-	match String(spec.get("bonus", "off")):
-		"corners":
-			bonus = BonusMode.CORNERS
-		"random":
-			bonus = BonusMode.RANDOM
-	# The Gambler finds ★ cells everywhere.
-	if run != null and run.has_perk("random_stars"):
-		bonus = BonusMode.RANDOM
-	return {
-		# MNK covers every board size, 3x3 included.
-		"grid_mode": GridMode.MNK,
-		"rows": int(spec["rows"]),
-		"cols": int(spec["cols"]),
-		"k": int(spec["k"]),
-		"max_shifts": int(spec["player_arrows"]),
-		"bonus_mode": bonus,
-		"arrows_end_turn": true,
-		# Sudden Death: the first shape completed takes the round.
-		"win_mode": WinMode.FIRST if run != null and run.boss_rule_for(spec) == "sudden_death" else WinMode.POINTS,
-		"points_target": int(spec["target"]),
-		"pattern_config": config,
-		"ai_level": int(spec["ai"]),
-	}
+# A whole game setup as one Dictionary. A run uses these to set up each of its
+# rounds and to put the free-play game back when it ends.
 
 # The game settings currently applied, in the shape _apply_settings takes.
 func _capture_settings() -> Dictionary:
@@ -2015,13 +865,12 @@ func _disable_all_cells() -> void:
 func _update_status() -> void:
 	var pname := "X" if current_player == 1 else "O"
 	var text := "%s's turn" % pname
+	# A run may be waiting on you for something: an item's target, more marks.
+	var prompt := run_mode.turn_prompt(pname)
 	if _is_ai_turn():
 		text = "%s is thinking…" % pname
-	elif _targeting_item != "":
-		var item_name: String = RunState.ITEMS[_targeting_item]["name"]
-		text = "%s: pick one of O's marks (press %s again to cancel)" % [item_name, item_name]
-	elif _extra_placements > 0 and current_player == RunState.PLAYER and run != null:
-		text = "%s's turn: place %d marks" % [pname, _extra_placements + 1]
+	elif prompt != "":
+		text = prompt
 	# Lead with what just scored, if anything, so a point payout doesn't
 	# vanish the instant play passes to the other side.
 	if last_score_note != "":
@@ -2029,52 +878,13 @@ func _update_status() -> void:
 	status_label.text = text
 	var col := Color(0.4, 0.8, 1.0) if current_player == 1 else Color(1.0, 0.6, 0.4)
 	status_label.add_theme_color_override("font_color", col)
-	# Every move passes through here, so it's where fog and the rule line
+	# Every move passes through here, so it's where a run's fog and rule line
 	# (the quake countdown) catch up with the board.
-	_apply_fog()
-	_update_rule_label()
-
-# Fog: hide each of the computer's marks that isn't next to one of yours.
-# Lifted (everything shown) outside fog rounds and once the round is over.
-func _apply_fog() -> void:
-	var foggy := _boss_rule == "fog" and not game_over
-	for i in range(cells.size()):
-		cells[i].set_fog(foggy and not _near_player_mark(i))
-
-# True when cell `index` or one of the eight around it holds your mark.
-func _near_player_mark(index: int) -> bool:
-	var r0 := index / grid_cols
-	var c0 := index % grid_cols
-	for r in range(maxi(0, r0 - 1), mini(grid_rows, r0 + 2)):
-		for c in range(maxi(0, c0 - 1), mini(grid_cols, c0 + 2)):
-			if int(board[r * grid_cols + c]) == RunState.PLAYER:
-				return true
-	return false
-
-# The run bar's rival / boss-rule line, with the quake countdown.
-func _update_rule_label() -> void:
-	if run_rule_label == null:
-		return
-	var lines: Array = []
-	if run != null and _rival != "":
-		lines.append("Rival: %s. %s" % [RunState.RIVALS[_rival]["name"], RunState.RIVALS[_rival]["text"]])
-		if _rival == "thief":
-			lines[-1] += " (%s)" % ("steal ready" if _steals_left > 0 else "steal used")
-	if run != null and _boss_rule != "":
-		var line := "Boss rule: %s. %s" % [RunState.BOSS_RULES[_boss_rule]["name"], RunState.BOSS_RULES[_boss_rule]["text"]]
-		if _boss_rule == "quake" and not game_over:
-			line += " Next: %s in %d turn%s." % [
-				DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _quake_countdown,
-				"" if _quake_countdown == 1 else "s"]
-		if _boss_rule == "closing" and not game_over:
-			line += " Next wall in %d turn%s." % [_closing_countdown, "" if _closing_countdown == 1 else "s"]
-		lines.append(line)
-	run_rule_label.text = "\n".join(lines)
-	run_rule_label.visible = not lines.is_empty()
+	run_mode.sync_to_board()
 
 func _on_reset_scores_pressed() -> void:
 	# A run sets up its own rounds; resetting mid-run would restart one.
-	if run != null:
+	if run_mode.is_active():
 		return
 	# In a network game, only the host may reset the shared scores.
 	if multiplayer_enabled and not applying_remote:
@@ -2126,7 +936,7 @@ func _on_restart_pressed() -> void:
 	win_length = new_k
 	# Terrain comes before the patterns are built (they skip closed cells and
 	# pay extra for gold). Only a run supplies any; free play stays plain.
-	tiles = _round_tiles.duplicate() if _round_tiles.size() == grid_cols * grid_rows else []
+	tiles = run_mode.terrain_for(grid_cols * grid_rows)
 	_pending_notes.clear()
 
 	# Read the win-condition settings before (re)generating patterns, since
@@ -2199,18 +1009,11 @@ func _on_restart_pressed() -> void:
 		ai_level = Opponent.HUMAN
 	elif opponent_option != null:
 		ai_level = int(opponent_option.get_selected_id())
-	# Drop any computer move still pending from the previous board, and any
-	# item or extra placement left over from it.
+	# Drop any computer move still pending from the previous board, and
+	# anything a run round left over from it (an item, an extra placement,
+	# a rival's or boss rule's count).
 	_ai_token += 1
-	_targeting_item = ""
-	_extra_placements = 0
-	_last_placement = -1
-	_steals_left = 0
-	_ai_extra = 0
-	_twins_second = false
-	_twins_turns = 0
-	_quake_countdown = 0
-	_closing_countdown = 0
+	run_mode.reset_round_state()
 
 	current_player = 1
 	game_over = false
@@ -2388,7 +1191,7 @@ func _on_new_game_pressed() -> void:
 	if multiplayer_enabled and not is_net_host:
 		return
 	# A run picks each round's settings itself.
-	if run != null:
+	if run_mode.is_active():
 		return
 	_sync_ui_to_applied_state()
 	config_dialog.popup_centered()
@@ -2612,8 +1415,8 @@ func _update_shift_ui() -> void:
 		shift_left_button.disabled = disabled
 	if shift_right_button != null:
 		shift_right_button.disabled = disabled
-	# The item bar follows the same turn changes as the arrows.
-	_update_items_ui()
+	# A run's item bar follows the same turn changes as the arrows.
+	run_mode.update_items_ui()
 
 # ---------------------------------------------------------------------------
 # Multiplayer button / signal handlers
@@ -2765,7 +1568,11 @@ func _update_mp_ui() -> void:
 		return
 	var plugin_ok := Multiplayer != null and Multiplayer.is_plugin_available()
 	var in_lobby := multiplayer_enabled or (Multiplayer != null and Multiplayer.is_connected_in_lobby())
-	var run_active := run != null
+	var run_active := run_mode.is_active()
+	# Multiplayer is off-limits during a run, so its controls step aside and
+	# leave the room to the run bar.
+	for path in ["VBox/MPLabel", "VBox/MPRow", "VBox/MPStatusLabel"]:
+		get_node(path).visible = not run_active
 	# A run is single-player, so hosting or joining waits until it's over.
 	mp_host_button.disabled = (not plugin_ok) or in_lobby or run_active
 	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active
@@ -2798,7 +1605,4 @@ func _update_mp_ui() -> void:
 		opponent_option.disabled = multiplayer_enabled
 	$VBox/ButtonRow/RestartButton.disabled = client_locked or run_active
 	$VBox/ButtonRow/ResetScoresButton.disabled = client_locked or run_active
-	if run_button != null:
-		run_button.text = "Abandon Run" if run_active else "Start Run"
-		# Runs are single-player: none can start while connected to a room.
-		run_button.disabled = in_lobby and not run_active
+	run_mode.update_run_button(in_lobby)

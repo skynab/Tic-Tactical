@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3 uid="uid://main"]
+[gd_scene load_steps=5 format=3 uid="uid://main"]
 
 [ext_resource type="Script" path="res://Main.gd" id="1"]
 [ext_resource type="Script" path="res://Cell.gd" id="2"]
 [ext_resource type="Script" path="res://PatternIcon.gd" id="3"]
+[ext_resource type="Script" path="res://RunController.gd" id="4"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -773,38 +774,46 @@ custom_minimum_size = Vector2(560, 0)
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(1.0, 0.75, 0.35, 1)
 
-[node name="RunStartDialog" type="ConfirmationDialog" parent="."]
+[node name="RunMode" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("4")
+
+[node name="RunStartDialog" type="ConfirmationDialog" parent="RunMode"]
 title = "Start a Run"
 size = Vector2i(560, 380)
 ok_button_text = "Start Run"
 cancel_button_text = "Cancel"
 
-[node name="RunStartBox" type="VBoxContainer" parent="RunStartDialog"]
+[node name="RunStartBox" type="VBoxContainer" parent="RunMode/RunStartDialog"]
 custom_minimum_size = Vector2(500, 0)
 theme_override_constants/separation = 14
 
-[node name="RunIntroLabel" type="Label" parent="RunStartDialog/RunStartBox"]
+[node name="RunIntroLabel" type="Label" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(500, 0)
 text = ""
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
 
-[node name="RunCharacterRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
+[node name="RunCharacterRow" type="HBoxContainer" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="RunCharacterCaption" type="Label" parent="RunStartDialog/RunStartBox/RunCharacterRow"]
+[node name="RunCharacterCaption" type="Label" parent="RunMode/RunStartDialog/RunStartBox/RunCharacterRow"]
 layout_mode = 2
 text = "Character:"
 theme_override_font_sizes/font_size = 14
 
-[node name="RunCharacterOption" type="OptionButton" parent="RunStartDialog/RunStartBox/RunCharacterRow"]
+[node name="RunCharacterOption" type="OptionButton" parent="RunMode/RunStartDialog/RunStartBox/RunCharacterRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(200, 0)
 
-[node name="RunCharacterText" type="Label" parent="RunStartDialog/RunStartBox"]
+[node name="RunCharacterText" type="Label" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(500, 0)
 text = ""
@@ -813,21 +822,21 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
 
-[node name="RunTierRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
+[node name="RunTierRow" type="HBoxContainer" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="RunTierCaption" type="Label" parent="RunStartDialog/RunStartBox/RunTierRow"]
+[node name="RunTierCaption" type="Label" parent="RunMode/RunStartDialog/RunStartBox/RunTierRow"]
 layout_mode = 2
 text = "Difficulty:"
 theme_override_font_sizes/font_size = 14
 
-[node name="RunTierOption" type="OptionButton" parent="RunStartDialog/RunStartBox/RunTierRow"]
+[node name="RunTierOption" type="OptionButton" parent="RunMode/RunStartDialog/RunStartBox/RunTierRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(200, 0)
 
-[node name="RunTierText" type="Label" parent="RunStartDialog/RunStartBox"]
+[node name="RunTierText" type="Label" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(500, 0)
 text = ""
@@ -836,28 +845,28 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
 
-[node name="RunSeedRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
+[node name="RunSeedRow" type="HBoxContainer" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="RunSeedCaption" type="Label" parent="RunStartDialog/RunStartBox/RunSeedRow"]
+[node name="RunSeedCaption" type="Label" parent="RunMode/RunStartDialog/RunStartBox/RunSeedRow"]
 layout_mode = 2
 text = "Seed (optional):"
 theme_override_font_sizes/font_size = 14
 
-[node name="RunSeedEdit" type="LineEdit" parent="RunStartDialog/RunStartBox/RunSeedRow"]
+[node name="RunSeedEdit" type="LineEdit" parent="RunMode/RunStartDialog/RunStartBox/RunSeedRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(200, 0)
 placeholder_text = "blank = random"
 
-[node name="RunDailyCheck" type="CheckBox" parent="RunStartDialog/RunStartBox"]
+[node name="RunDailyCheck" type="CheckBox" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 size_flags_horizontal = 4
 text = "Daily run: today's seed for everyone, standard rules, everything unlocked"
 theme_override_font_sizes/font_size = 13
 
-[node name="RunProfileLabel" type="Label" parent="RunStartDialog/RunStartBox"]
+[node name="RunProfileLabel" type="Label" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(500, 0)
 text = ""
@@ -866,7 +875,7 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(1, 0.85, 0.35, 1)
 
-[node name="RunUnlocksLabel" type="Label" parent="RunStartDialog/RunStartBox"]
+[node name="RunUnlocksLabel" type="Label" parent="RunMode/RunStartDialog/RunStartBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(500, 0)
 text = ""
@@ -874,13 +883,13 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.7, 0.7, 0.78, 1)
 
-[node name="RunResultDialog" type="AcceptDialog" parent="."]
+[node name="RunResultDialog" type="AcceptDialog" parent="RunMode"]
 title = "Round won!"
 size = Vector2i(520, 260)
 ok_button_text = "Continue"
 dialog_autowrap = true
 
-[node name="RunAbandonDialog" type="ConfirmationDialog" parent="."]
+[node name="RunAbandonDialog" type="ConfirmationDialog" parent="RunMode"]
 title = "Abandon Run?"
 size = Vector2i(440, 160)
 ok_button_text = "Abandon"
@@ -888,82 +897,82 @@ cancel_button_text = "Keep playing"
 dialog_text = "Abandon this run? Your progress in it will be lost."
 dialog_autowrap = true
 
-[node name="RewardDialog" type="AcceptDialog" parent="."]
+[node name="RewardDialog" type="AcceptDialog" parent="RunMode"]
 title = "Round won! Choose a reward"
 size = Vector2i(640, 420)
 ok_button_text = "Skip"
 
-[node name="RewardBox" type="VBoxContainer" parent="RewardDialog"]
+[node name="RewardBox" type="VBoxContainer" parent="RunMode/RewardDialog"]
 custom_minimum_size = Vector2(600, 0)
 theme_override_constants/separation = 14
 
-[node name="RewardIntroLabel" type="Label" parent="RewardDialog/RewardBox"]
+[node name="RewardIntroLabel" type="Label" parent="RunMode/RewardDialog/RewardBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(600, 0)
 text = ""
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
 
-[node name="RewardCards" type="HBoxContainer" parent="RewardDialog/RewardBox"]
+[node name="RewardCards" type="HBoxContainer" parent="RunMode/RewardDialog/RewardBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="NodeDialog" type="AcceptDialog" parent="."]
+[node name="NodeDialog" type="AcceptDialog" parent="RunMode"]
 title = "Shop"
 size = Vector2i(620, 360)
 ok_button_text = "Leave"
 
-[node name="NodeBox" type="VBoxContainer" parent="NodeDialog"]
+[node name="NodeBox" type="VBoxContainer" parent="RunMode/NodeDialog"]
 custom_minimum_size = Vector2(580, 0)
 theme_override_constants/separation = 12
 
-[node name="NodeTextLabel" type="Label" parent="NodeDialog/NodeBox"]
+[node name="NodeTextLabel" type="Label" parent="RunMode/NodeDialog/NodeBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(580, 0)
 text = ""
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
 
-[node name="NodeOptions" type="VBoxContainer" parent="NodeDialog/NodeBox"]
+[node name="NodeOptions" type="VBoxContainer" parent="RunMode/NodeDialog/NodeBox"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="MapOverlay" type="Control" parent="."]
+[node name="MapOverlay" type="Control" parent="RunMode"]
 visible = false
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 
-[node name="MapDim" type="ColorRect" parent="MapOverlay"]
+[node name="MapDim" type="ColorRect" parent="RunMode/MapOverlay"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.03, 0.03, 0.05, 0.86)
 
-[node name="MapCenter" type="CenterContainer" parent="MapOverlay"]
+[node name="MapCenter" type="CenterContainer" parent="RunMode/MapOverlay"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 
-[node name="MapPanel" type="PanelContainer" parent="MapOverlay/MapCenter"]
+[node name="MapPanel" type="PanelContainer" parent="RunMode/MapOverlay/MapCenter"]
 layout_mode = 2
 custom_minimum_size = Vector2(600, 0)
 
-[node name="MapBox" type="VBoxContainer" parent="MapOverlay/MapCenter/MapPanel"]
+[node name="MapBox" type="VBoxContainer" parent="RunMode/MapOverlay/MapCenter/MapPanel"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="MapTitle" type="Label" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+[node name="MapTitle" type="Label" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
 layout_mode = 2
 text = "The road ahead"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 24
 
-[node name="MapHint" type="Label" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+[node name="MapHint" type="Label" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(560, 0)
 text = ""
@@ -972,11 +981,11 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
 theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
 
-[node name="MapLayers" type="VBoxContainer" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+[node name="MapLayers" type="VBoxContainer" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="MapCloseButton" type="Button" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+[node name="MapCloseButton" type="Button" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
 layout_mode = 2
 size_flags_horizontal = 4
 custom_minimum_size = Vector2(120, 36)
