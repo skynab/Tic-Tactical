@@ -325,6 +325,18 @@ static func diamond_patterns(cols: int, rows: int, points: int) -> Array:
 		out.append(make_pattern(KIND_DIAMOND, cells, points))
 	return out
 
+# Drop the patterns that run through a closed tile, and nothing else (gold
+# isn't re-applied). For terrain that changes mid-round, such as the Closing
+# In boss rule's rising walls; pattern ids are untouched, so claims stay.
+static func drop_blocked(patterns: Array, tiles: Array) -> Array:
+	if tiles.is_empty():
+		return patterns
+	return patterns.filter(func(pattern):
+		for idx in pattern_cells(pattern):
+			if CLOSED_TILES.has(tile_at(tiles, int(idx))):
+				return false
+		return true)
+
 # Every placement of the shape `offsets` ([row, col] pairs) on the board, in
 # every rotation and mirror image, as index arrays. Orientations that come
 # out identical (a ring looks the same every way up) are only listed once.

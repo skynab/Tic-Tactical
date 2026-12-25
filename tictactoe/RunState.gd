@@ -117,11 +117,14 @@ const RIVALS := {
 	"hoarder": {"name": "The Hoarder", "text": "Starts the round with a mark already on the board."},
 	"thief": {"name": "The Thief", "text": "Once a round, steals one of your marks instead of placing."},
 	"twins": {"name": "The Twins", "text": "Every fifth turn, the second twin drops an extra mark at random."},
+	"copycat": {"name": "The Copycat", "text": "Learns the newest shape you've picked up and scores it too."},
+	"banker": {"name": "The Banker", "text": "Each time it scores, it takes 2 of your coins."},
 }
 const SHIFTER_ARROWS := 8
 const SHIFTER_SHIFT_COST := 1.5
 const HOARDER_MARKS := 1
 const TWINS_EVERY := 5
+const BANKER_TAKE := 2
 
 # Boss rules: a rule that changes the whole round. A round with
 # "boss_rule": "random" gets one, drawn per run.
@@ -129,8 +132,11 @@ const BOSS_RULES := {
 	"quake": {"name": "Quake", "text": "Every 3 turns the board lurches one cell. The next direction is shown ahead of time."},
 	"gravity": {"name": "Gravity", "text": "Marks fall straight down from where they're placed until they land on something."},
 	"fog": {"name": "Fog", "text": "You can't see the computer's marks unless they're next to one of yours."},
+	"closing": {"name": "Closing In", "text": "Every 4 turns a wall rises on an empty cell near the edge, and the board closes in."},
+	"sudden_death": {"name": "Sudden Death", "text": "No points race: the first shape completed wins the round, and the computer starts with a mark already down."},
 }
 const QUAKE_EVERY := 3
+const CLOSING_EVERY := 4
 const BRITTLE_LOSS := 3
 
 # ---------------------------------------------------------------------------
@@ -785,11 +791,17 @@ static func enemy_shape_config(spec: Dictionary) -> Dictionary:
 		config[kind] = {"enabled": true, "points": int(spec_shapes[kind])}
 	return config
 
-# The computer's shapes as they play this run. (Every rival plays the
-# round's shapes as they are; this is the one place a rival could change
-# them.)
+# The computer's shapes as they play this run: the round's, plus (against
+# the Copycat) the newest shape you've picked up, at the board's base value
+# (your upgrades are yours alone). Copying all your shapes made it far too
+# strong once your build grew; the newest one alone puts it with the Twins.
 func computer_shape_config(spec: Dictionary) -> Dictionary:
-	return enemy_shape_config(spec)
+	var config := enemy_shape_config(spec)
+	if rival_for(spec) == "copycat" and not shapes.is_empty():
+		var newest: String = shapes.keys()[-1]
+		if not config.has(newest):
+			config[newest] = {"enabled": true, "points": base_points(spec, newest)}
+	return config
 
 # Your arrow uses in round `spec`: +1 for the Quiver, -1 for Short Quiver.
 func player_arrows(spec: Dictionary) -> int:

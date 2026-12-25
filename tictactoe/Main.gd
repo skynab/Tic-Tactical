@@ -234,6 +234,9 @@ const MIRROR_SLACK := 25.0
 var _quake_countdown := 0
 var _quake_dir := ""
 var _quake_rng := RandomNumberGenerator.new()
+# Closing In: turns until the next wall rises.
+var _closing_countdown := 0
+var _closing_rng := RandomNumberGenerator.new()
 const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
 
 # ---- The map, and its shops, events and rests (runs) ----
@@ -781,6 +784,7 @@ func _on_cell_pressed(index: int) -> void:
 func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	var mover := current_player
 	var points_before: int = int(round_points.get(mover, 0))
+	var computer_before: int = int(round_points.get(AI_SIDE, 0))
 	# The scoring rules themselves live in GameLogic.resolve_round, shared with
 	# the computer opponent. Here we just adopt the result.
 	var result: Dictionary = GameLogic.resolve_round(
@@ -794,6 +798,12 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	_pending_notes.clear()
 	for entry in result["awarded"]:
 		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
+	# The Banker: every time it scores, it takes coins from your purse.
+	if _rival == "banker" and run != null and int(round_points.get(AI_SIDE, 0)) > computer_before and run.coins > 0:
+		var taken := mini(RunState.BANKER_TAKE, run.coins)
+		run.coins -= taken
+		notes.append("The Banker takes %d coin%s" % [taken, "" if taken == 1 else "s"])
+		_update_run_ui()
 	# Momentum: an arrow press of yours that scored gives the arrow back.
 	if by_shift and _player_relic(mover, "momentum") and int(round_points.get(mover, 0)) > points_before:
 		shifts_left[mover] = int(shifts_left.get(mover, 0)) + 1
@@ -822,6 +832,12 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			_quake_countdown -= 1
 			if _quake_countdown <= 0:
 				_quake()
+				return
+		# Closing In: count the turn, and raise a wall when it's time.
+		if _boss_rule == "closing":
+			_closing_countdown -= 1
+			if _closing_countdown <= 0:
+				_close_in()
 				return
 	_update_status()
 	_update_shift_ui()
@@ -1022,10 +1038,44 @@ func _quake() -> void:
 	_refresh_bonus_icons()
 	_resolve_board(false)
 
+# The Closing In boss rule: a wall rises on an empty cell as close to the
+# edge as any is, picked at random among those. Shapes through it are gone
+# for the rest of the round (what's already banked stays banked).
+func _close_in() -> void:
+	_closing_countdown = RunState.CLOSING_EVERY
+	var best_ring := 1 << 30
+	var choices: Array = []
+	for i in range(board.size()):
+		if int(board[i]) != 0 or not GameLogic.is_open(tiles, i):
+			continue
+		var r := i / grid_cols
+		var c := i % grid_cols
+		var ring := mini(mini(r, c), mini(grid_rows - 1 - r, grid_cols - 1 - c))
+		if ring < best_ring:
+			best_ring = ring
+			choices = []
+		if ring == best_ring:
+			choices.append(i)
+	if not choices.is_empty():
+		var cell := int(choices[_closing_rng.randi_range(0, choices.size() - 1)])
+		if tiles.size() != board.size():
+			tiles = []
+			tiles.resize(board.size())
+			tiles.fill("")
+		tiles[cell] = GameLogic.TILE_WALL
+		cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
+		bonus_armed.erase(cell)
+		win_patterns = GameLogic.drop_blocked(win_patterns, tiles)
+		_refresh_bonus_icons()
+		_pending_notes.append("A wall rises")
+	# The new wall can leave no room to play, so let the round settle.
+	_resolve_board(false)
+
 func _roll_quake_dir() -> String:
 	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
 
-# The Hoarder's head start: marks on random plain, empty cells.
+# A head start of marks on random plain, empty cells (the Hoarder, and
+# the Sudden Death boss rule).
 func _place_hoard() -> void:
 	var hoard_rng := RandomNumberGenerator.new()
 	hoard_rng.seed = hash("%d:hoard" % run.round_seed())
@@ -1209,6 +1259,13 @@ func _start_run_round() -> void:
 		_quake_rng.seed = hash("%d:quake" % round_seed)
 		_quake_countdown = RunState.QUAKE_EVERY
 		_quake_dir = _roll_quake_dir()
+	if _boss_rule == "closing":
+		_closing_rng.seed = hash("%d:closing" % round_seed)
+		_closing_countdown = RunState.CLOSING_EVERY
+	# Sudden Death: one shape decides it, and you'd usually finish first
+	# (you move first), so the computer gets a mark's head start.
+	if _boss_rule == "sudden_death":
+		_place_hoard()
 	_update_shift_ui()
 	_update_points_ui()
 	_update_status()
@@ -1885,7 +1942,8 @@ func _run_round_settings(spec: Dictionary) -> Dictionary:
 		"max_shifts": int(spec["player_arrows"]),
 		"bonus_mode": bonus,
 		"arrows_end_turn": true,
-		"win_mode": WinMode.POINTS,
+		# Sudden Death: the first shape completed takes the round.
+		"win_mode": WinMode.FIRST if run != null and run.boss_rule_for(spec) == "sudden_death" else WinMode.POINTS,
 		"points_target": int(spec["target"]),
 		"pattern_config": config,
 		"ai_level": int(spec["ai"]),
@@ -2008,6 +2066,8 @@ func _update_rule_label() -> void:
 			line += " Next: %s in %d turn%s." % [
 				DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _quake_countdown,
 				"" if _quake_countdown == 1 else "s"]
+		if _boss_rule == "closing" and not game_over:
+			line += " Next wall in %d turn%s." % [_closing_countdown, "" if _closing_countdown == 1 else "s"]
 		lines.append(line)
 	run_rule_label.text = "\n".join(lines)
 	run_rule_label.visible = not lines.is_empty()
@@ -2150,6 +2210,7 @@ func _on_restart_pressed() -> void:
 	_twins_second = false
 	_twins_turns = 0
 	_quake_countdown = 0
+	_closing_countdown = 0
 
 	current_player = 1
 	game_over = false

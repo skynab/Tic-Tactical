@@ -92,6 +92,10 @@ func run_all(root: Window) -> Array:
 	test_fog_boss_rule(root)
 	test_quake_boss_rule(root)
 	test_curses_in_play(root)
+	test_copycat_rival(root)
+	test_banker_rival(root)
+	test_closing_in_boss_rule(root)
+	test_sudden_death_boss_rule(root)
 	# The map and economy
 	test_the_fork_shows_the_map(root)
 	test_map_button_shows_the_road(root)
@@ -1123,6 +1127,78 @@ func test_quake_boss_rule(root: Window) -> void:
 	_expect_eq(main._quake_countdown, RunState.QUAKE_EVERY, "the countdown should reset after a quake")
 	_expect_true(main.status_label.text.contains("Quake"), "the status should report the quake: %s" % main.status_label.text)
 	_expect_true(dir in GameLogic.SHIFT_DIRECTIONS, "the quake direction should be a real direction")
+	_free_main(root, main)
+
+func test_copycat_rival(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.rivals[0] = "copycat"
+	main.run.apply_reward({"type": "shape", "kind": "l_shape"})
+	_replay_round(main)
+	var copied := false
+	for pattern in main.win_patterns:
+		if GameLogic.pattern_player(pattern) == 2 and String(pattern["kind"]) == "l_shape":
+			copied = true
+			break
+	_expect_true(copied, "the Copycat should score your newest shape, the L")
+	_expect_true(main.run_cpu_label.text.contains("L shape"), "and the run bar should say so")
+	_free_main(root, main)
+
+func test_banker_rival(root: Window) -> void:
+	var main := _with_twist(root, "banker")
+	main.ai_move_delay = 60.0
+	main.run.coins = 10
+	# O completes the bottom row as its move.
+	main.board[6] = 2; main.board[7] = 2; main.board[8] = 2
+	main.board[0] = 1
+	main._refresh_cells()
+	main.current_player = 2
+	main.points_target = 99
+	main._resolve_board(true)
+	_expect_eq(main.run.coins, 10 - RunState.BANKER_TAKE, "the Banker should take coins when it scores")
+	_expect_true(main.status_label.text.contains("Banker"), "and the status should say so: %s" % main.status_label.text)
+	main.board[3] = 1; main.board[4] = 1; main.board[5] = 1
+	main._refresh_cells()
+	main.current_player = 1
+	main._resolve_board(true)
+	_expect_eq(main.run.coins, 10 - RunState.BANKER_TAKE, "your scoring costs nothing")
+	_free_main(root, main)
+
+func test_closing_in_boss_rule(root: Window) -> void:
+	var main := _with_twist(root, "", "closing")
+	_expect_eq(main._closing_countdown, RunState.CLOSING_EVERY, "the countdown starts full")
+	_expect_true(main.run_rule_label.text.contains("Next wall in"), "the run bar shows it: %s" % main.run_rule_label.text)
+	main.ai_move_delay = 60.0
+	var lines_before: int = main.win_patterns.size()
+	# Count down the turns, standing in for both sides so nothing scores.
+	for t in range(RunState.CLOSING_EVERY):
+		main._resolve_board(true)
+	var walls: int = main.tiles.count(GameLogic.TILE_WALL)
+	_expect_eq(walls, 1, "a wall should rise once the countdown runs out")
+	var wall_at: int = main.tiles.find(GameLogic.TILE_WALL)
+	_expect_true(wall_at != 4, "on the 3x3 the first wall goes on the edge, not the center")
+	_expect_true(main.win_patterns.size() < lines_before, "shapes through the wall should be gone")
+	for pattern in main.win_patterns:
+		_expect_false(GameLogic.pattern_cells(pattern).has(wall_at), "no shape should run through the wall")
+	_expect_true(main.cells[wall_at].disabled, "and the wall can't be played")
+	_expect_eq(main._closing_countdown, RunState.CLOSING_EVERY, "the countdown starts over")
+	_free_main(root, main)
+
+func test_sudden_death_boss_rule(root: Window) -> void:
+	var main := _with_twist(root, "", "sudden_death")
+	_expect_eq(main.win_mode, main.WinMode.FIRST, "Sudden Death is a first-shape-wins round")
+	_expect_false(main.points_row.visible, "so there's no points race to show")
+	_expect_eq(main.board.count(2), RunState.HOARDER_MARKS, "the computer starts with a mark down")
+	main.ai_move_delay = 60.0
+	var free: Array = []
+	for row in [[0, 1, 2], [3, 4, 5], [6, 7, 8]]:
+		if main.board[row[0]] == 0 and main.board[row[1]] == 0 and main.board[row[2]] == 0:
+			free = row
+			break
+	main.board[free[0]] = 1; main.board[free[1]] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(free[2])
+	_expect_true(main.game_over, "the first completed shape should end the round at once")
+	_expect_eq(main.scores[1], 1, "and you've won it")
 	_free_main(root, main)
 
 func test_curses_in_play(root: Window) -> void:

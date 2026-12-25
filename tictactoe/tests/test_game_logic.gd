@@ -80,6 +80,7 @@ func run_all() -> Array:
 	test_drop_cell()
 	test_landing_cells()
 	test_is_diagonal_line()
+	test_drop_blocked()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -755,6 +756,20 @@ func test_is_diagonal_line() -> void:
 	_expect_eq(diagonals, 2, "a 3x3 has exactly two diagonal lines")
 	var corners := GameLogic.build_patterns(3, 3, 3, {"corners": {"enabled": true, "points": 2}})
 	_expect_false(GameLogic.is_diagonal_line(corners[0], 3), "only lines can be diagonal lines")
+
+# Closing In raises walls mid-round: patterns through them go, nothing else
+# changes (gold isn't added twice).
+func test_drop_blocked() -> void:
+	var tiles := ["gold", "", "", "", "", "", "", "", ""]
+	var lines := GameLogic.apply_tiles(
+		GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}}), tiles)
+	tiles[4] = "wall"
+	var kept := GameLogic.drop_blocked(lines, tiles)
+	_expect_eq(kept.size(), 4, "the four lines through the new wall should go")
+	for pattern in kept:
+		var expected := 4 if GameLogic.pattern_cells(pattern).has(0) else 3
+		_expect_eq(GameLogic.pattern_points(pattern), expected, "points should be left as they were")
+	_expect_eq(GameLogic.drop_blocked(lines, []).size(), lines.size(), "no terrain drops nothing")
 
 # ---------------------------------------------------------------------------
 # Tiny assertion helpers — each records a failure instead of aborting so one

@@ -60,6 +60,7 @@ func run_all() -> Array:
 	test_run_stats()
 	test_score()
 	test_daily_seed()
+	test_new_rivals_and_boss_rules()
 	return failures
 
 func test_new_run_starts_fresh() -> void:
@@ -798,6 +799,25 @@ func test_daily_seed() -> void:
 	_expect_true(a >= 100000 and a <= 999999, "six digits")
 	_expect_true(a != RunState.daily_seed("2026-12-26"), "another day, another seed")
 	_expect_true(RunState.today_key().length() == 10, "today's key is a YYYY-MM-DD date: %s" % RunState.today_key())
+
+func test_new_rivals_and_boss_rules() -> void:
+	for id in ["copycat", "banker"]:
+		_expect_true(RunState.RIVALS.has(id), "%s should be in the rival pool" % id)
+	for id in ["closing", "sudden_death"]:
+		_expect_true(RunState.BOSS_RULES.has(id), "%s should be in the boss rule pool" % id)
+	var run := RunState.new(1)
+	var spec: Dictionary = RunState.ROUNDS[1]
+	run.rivals[1] = "copycat"
+	_expect_false(run.computer_shape_config(spec).has("l_shape"), "the Copycat copies nothing you haven't got")
+	run.apply_reward({"type": "shape", "kind": "l_shape"})
+	run.apply_reward({"type": "shape", "kind": "ring"})
+	var config := run.computer_shape_config(spec)
+	_expect_true(config.has("ring"), "it learns the newest shape you picked up")
+	_expect_false(config.has("l_shape"), "but only the newest")
+	_expect_eq(int(config["ring"]["points"]), RunState.base_points(spec, "ring"), "at the board's base value")
+	run.shapes["ring"] = 3
+	_expect_eq(int(run.computer_shape_config(spec)["ring"]["points"]), RunState.base_points(spec, "ring"),
+		"your upgrades stay yours")
 
 func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
 	if actual != expected:
