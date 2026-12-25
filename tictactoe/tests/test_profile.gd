@@ -1,0 +1,160 @@
+extends RefCounted
+
+# Unit tests for Profile.gd: saved progress between runs. Each test uses its
+# own throwaway file in user:// and removes it afterwards.
+
+var failures: Array = []
+const FILE := "user://test_profile_unit.cfg"
+
+func run_all() -> Array:
+	failures = []
+	test_tests_use_a_throwaway_profile()
+	test_a_fresh_profile()
+	test_save_and_load()
+	test_missing_or_bad_file_is_fresh()
+	test_finishing_a_run_unlocks_lucky_charm()
+	test_each_milestone()
+	test_tiers_climb_one_at_a_time()
+	test_daily_bests()
+	_remove(FILE)
+	return failures
+
+# The runner points the session at a test file, so the scene tests (which
+# finish runs and save) never write to the player's real profile.
+func test_tests_use_a_throwaway_profile() -> void:
+	_expect_true(Profile.session_path() != Profile.DEFAULT_PATH,
+		"tests must not save to the real profile (session path is %s)" % Profile.session_path())
+
+func test_a_fresh_profile() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	_expect_eq(p.runs_started, 0, "no runs yet")
+	_expect_eq(p.characters(), ["novice"], "only the Novice to start with")
+	_expect_eq(p.tier_unlocked, 0, "only the standard tier to start with")
+	var locked := p.locked_ids()
+	locked.sort()
+	_expect_eq(locked, ["first_strike", "lucky_charm", "ring", "x_cross"], "two relics and two shapes start locked")
+	_expect_eq(p.pending_milestones().size(), Profile.MILESTONES.size(), "every milestone still to reach")
+
+func test_save_and_load() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	p.runs_started = 3
+	p.runs_won = 1
+	p.unlocks = ["architect", "ring"]
+	p.tier_unlocked = 2
+	p.daily = {"2026-12-25": 640}
+	_expect_eq(p.save(), OK, "saving should work")
+	var back := Profile.open(FILE)
+	_expect_eq(back.runs_started, 3, "runs started come back")
+	_expect_eq(back.runs_won, 1, "wins come back")
+	_expect_eq(back.unlocks, ["architect", "ring"], "unlocks come back")
+	_expect_eq(back.tier_unlocked, 2, "the tier comes back")
+	_expect_eq(back.daily_best("2026-12-25"), 640, "daily bests come back")
+	_expect_true(back.characters().has("architect"), "an unlocked character can be picked")
+	_expect_false(back.locked_ids().has("ring"), "an unlocked shape isn't locked")
+
+func test_missing_or_bad_file_is_fresh() -> void:
+	_remove(FILE)
+	_expect_eq(Profile.open(FILE).runs_started, 0, "a missing file is a fresh profile")
+	var f := FileAccess.open(FILE, FileAccess.WRITE)
+	f.store_string("this is not a config file [[[")
+	f.close()
+	_expect_eq(Profile.open(FILE).runs_started, 0, "an unreadable file is a fresh profile")
+	_remove(FILE)
+
+func _finished_run(won: bool) -> RunState:
+	var run := RunState.new(1)
+	if won:
+		for i in range(run.round_count()):
+			run.record_result(RunState.PLAYER)
+			run.skip_offers()
+	else:
+		while not run.is_over():
+			run.record_result(RunState.COMPUTER, 9)
+	return run
+
+func test_finishing_a_run_unlocks_lucky_charm() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	var record := p.record_run(_finished_run(false))
+	_expect_eq(p.runs_finished, 1, "a finished run is counted")
+	_expect_eq(p.runs_won, 0, "a lost one isn't a win")
+	var ids: Array = []
+	for m in record["unlocked"]:
+		ids.append(m["id"])
+	_expect_eq(ids, ["lucky_charm"], "finishing any run unlocks the Lucky Charm")
+	_expect_false(p.locked_ids().has("lucky_charm"), "and it's no longer locked")
+	_expect_eq(int(record["score"]), p.best_score, "the score is the best so far")
+
+func test_each_milestone() -> void:
+	var run := RunState.new(1)
+	run.shapes_taken = 3
+	run.elites_beaten = 1
+	run.max_coins = 25
+	run.round_index = run.round_count() - 1   # at the boss
+	run.hearts = 0                            # and lost there
+	_expect_true(Profile._met("shapes3", run), "3 shapes taken")
+	_expect_true(Profile._met("elite", run), "an elite beaten")
+	_expect_true(Profile._met("coins25", run), "25 coins held")
+	_expect_true(Profile._met("boss", run), "the boss reached")
+	_expect_false(Profile._met("won", run), "not won")
+	var p := Profile.open(FILE)
+	p.unlocks = []
+	p.record_run(run)
+	for id in ["lucky_charm", "ring", "x_cross", "first_strike", "architect"]:
+		_expect_true(p.unlocks.has(id), "%s should unlock" % id)
+	_expect_false(p.unlocks.has("gambler"), "the Gambler needs a win")
+	p.record_run(_finished_run(true))
+	_expect_true(p.unlocks.has("gambler"), "a win unlocks the Gambler")
+
+func test_tiers_climb_one_at_a_time() -> void:
+	var p := Profile.new()
+	p.record_run(_finished_run(true))
+	_expect_eq(p.tier_unlocked, 1, "a standard win opens tier 1")
+	p.record_run(_finished_run(true))
+	_expect_eq(p.tier_unlocked, 1, "winning below your top tier opens nothing")
+	var at_one := RunState.new(1, {"tier": 1})
+	for i in range(at_one.round_count()):
+		at_one.record_result(RunState.PLAYER)
+		at_one.skip_offers()
+	var record := p.record_run(at_one)
+	_expect_eq(p.tier_unlocked, 2, "a tier 1 win opens tier 2")
+	_expect_eq(int(record["tier_up"]), 2, "and says so")
+	p.tier_unlocked = RunState.TIERS.size() - 1
+	var top := RunState.new(1, {"tier": p.tier_unlocked})
+	for i in range(top.round_count()):
+		top.record_result(RunState.PLAYER)
+		top.skip_offers()
+	p.record_run(top)
+	_expect_eq(p.tier_unlocked, RunState.TIERS.size() - 1, "there's nothing past the top tier")
+
+func test_daily_bests() -> void:
+	var p := Profile.new()
+	var day := "2026-12-25"
+	var run := RunState.new(RunState.daily_seed(day), {"daily": day})
+	run.coins = 40
+	run.hearts = 0
+	_expect_true(bool(p.record_run(run)["daily_best"]), "the first daily score is the day's best")
+	var worse := RunState.new(RunState.daily_seed(day), {"daily": day})
+	worse.coins = 0
+	worse.hearts = 0
+	_expect_false(bool(p.record_run(worse)["daily_best"]), "a lower score isn't")
+	_expect_eq(p.daily_best(day), run.score(), "the best is kept")
+	_expect_eq(p.daily_best("2026-12-26"), -1, "another day has none")
+
+func _remove(file: String) -> void:
+	if FileAccess.file_exists(file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+
+func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
+	if actual != expected:
+		failures.append("%s (expected %s, got %s)" % [msg, str(expected), str(actual)])
+
+func _expect_true(value: bool, msg: String) -> void:
+	if not value:
+		failures.append("%s (expected true)" % msg)
+
+func _expect_false(value: bool, msg: String) -> void:
+	if value:
+		failures.append("%s (expected false)" % msg)

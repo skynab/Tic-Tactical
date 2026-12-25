@@ -34,6 +34,12 @@ func run_all() -> Array:
 	test_avoids_a_trap_that_loses()
 	test_avoids_traps_without_a_reason()
 	test_simulates_terrain_in_slides()
+	# Rivals and boss rules
+	test_gravity_only_offers_resting_cells()
+	test_gravity_ignores_floating_threats()
+	test_thief_steals_to_break_a_fork()
+	test_thief_saves_its_steal_otherwise()
+	test_cheaper_arrows_for_the_shifter()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -231,6 +237,67 @@ func test_simulates_terrain_in_slides() -> void:
 	state["tiles"] = ["pit", "", "", "", "", "", "", "", ""]
 	var after := AIPlayer.apply_move(state, {"type": "shift", "dir": "left"})
 	_expect_eq(after.count(2), 0, "the AI's look-ahead should see O slide into the pit")
+
+# ---------------------------------------------------------------------------
+# Rivals and boss rules
+# ---------------------------------------------------------------------------
+
+func test_gravity_only_offers_resting_cells() -> void:
+	var state := _state([0, 0, 0, 0, 0, 0, 1, 0, 0], AIPlayer.HARD)
+	state["gravity"] = true
+	var places: Array = []
+	for move in AIPlayer.legal_moves(state):
+		if String(move["type"]) == "place":
+			places.append(int(move["index"]))
+	places.sort()
+	_expect_eq(str(places), str([3, 7, 8]), "under gravity only resting cells can be played")
+
+# X has 0 and 1, but 2 is floating (nothing under it), so X can't take it
+# next turn: under gravity that's no threat yet.
+func test_gravity_ignores_floating_threats() -> void:
+	var board := [1, 1, 0, 2, 2, 0, 1, 2, 0]
+	var state := _state(board, AIPlayer.MEDIUM)
+	var claimed := {1: {}, 2: {}}
+	var points := {1: 0, 2: 0}
+	_expect_true(bool(AIPlayer.best_reply(state, board, claimed, points, 1, false)["wins"]),
+		"without gravity, X can win at 2")
+	state["gravity"] = true
+	_expect_false(bool(AIPlayer.best_reply(state, board, claimed, points, 1, false)["wins"]),
+		"with gravity, 2 is out of X's reach for now")
+
+# X threatens both the top row (at 2) and the left column (at 6), and one
+# placement can't stop both. A steal can: taking X's corner breaks both
+# threats, and taking 3 even completes O's own middle row. Either way the
+# Thief should reach for its steal, and come out of it safe.
+func test_thief_steals_to_break_a_fork() -> void:
+	var state := _state([1, 1, 0, 1, 2, 2, 0, 0, 0], AIPlayer.MEDIUM)
+	state["steals_left"] = 1
+	state["shifts_left"] = {1: 0, 2: 0}
+	for s in SEEDS:
+		var move := AIPlayer.choose_move(state, _rng(s))
+		_expect_eq(String(move.get("type", "")), "steal", "seed %d should steal its way out of the fork" % s)
+		var after := AIPlayer.apply_move(state, move)
+		var won := int(GameLogic.resolve_round(after, state["patterns"], state["claimed"],
+			state["round_points"], true, 3, 2)["winner"]) == 2
+		_expect_true(won or AIPlayer.threat_cells(after, state["patterns"], state["claimed"], 1).is_empty(),
+			"seed %d's steal (%s) should win or leave X no winning cell" % [s, str(move)])
+
+# With nothing at stake the steal is worth keeping for later.
+func test_thief_saves_its_steal_otherwise() -> void:
+	var state := _state([1, 0, 0, 0, 0, 0, 0, 0, 0], AIPlayer.HARD)
+	state["steals_left"] = 1
+	for s in SEEDS:
+		_expect_true(String(AIPlayer.choose_move(state, _rng(s))["type"]) != "steal",
+			"seed %d shouldn't spend the steal on the opening move" % s)
+
+func test_cheaper_arrows_for_the_shifter() -> void:
+	var state := _state([1, 0, 0, 0, 2, 0, 0, 0, 0], AIPlayer.MEDIUM)
+	var shift := {"type": "shift", "dir": "down"}
+	var normal := AIPlayer.score_move(state, shift, AIPlayer.PROFILES[AIPlayer.MEDIUM])
+	state["shift_cost"] = 1.5
+	var cheap := AIPlayer.score_move(state, shift, AIPlayer.PROFILES[AIPlayer.MEDIUM])
+	_expect_eq(snappedf(cheap - normal, 0.01), AIPlayer.SHIFT_COST - 1.5,
+		"a cheaper arrow should score that much higher")
 
 # ---------------------------------------------------------------------------
 # Strength

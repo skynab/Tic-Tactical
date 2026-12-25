@@ -14,9 +14,16 @@ class_name RunState
 #   - Every round is played to a points target against the computer. You are
 #     X and always move first; the computer is O.
 #   - Win a round to move on to the next. Win the last one and the run is won.
-#   - Lose a round and you lose a heart, then play that round again. Run out
-#     of hearts and the run is over.
+#   - Lose a round and you lose hearts, then play that round again: 1 for a
+#     near miss, up to 3 for a blowout (see `loss_damage`). Run out of hearts
+#     and the run is over.
 #   - A draw costs nothing; the round is simply replayed.
+#
+# The map
+#   - Between each pair of fights the road forks: you pick one stop from a
+#     choice layer (a shop, an event, a rest, or an elite fight). See `map`.
+#   - Wins pay coins: a base amount plus your winning margin (double for an
+#     elite). Coins buy things in shops and pay for some event choices.
 #
 # Your build
 #   - You start with one scoring shape, In a row. The computer scores the
@@ -43,7 +50,17 @@ class_name RunState
 
 const PLAYER := 1
 const COMPUTER := 2
-const STARTING_HEARTS := 3
+# Hearts are a pool: a loss costs 1-3 of them (see `loss_damage`).
+const STARTING_HEARTS := 10
+const MAX_LOSS_DAMAGE := 3
+# How much each kind of healing gives back.
+const MEND_HEAL := 3
+const REST_HEAL := 4
+
+# Coins: you start with some; every win pays COIN_BASE plus the margin you
+# won by, and an elite pays double.
+const COINS_START := 4
+const COIN_BASE := 4
 
 # Outcomes returned by `record_result`.
 const ROUND_WON := "round_won"
@@ -51,6 +68,10 @@ const ROUND_LOST := "round_lost"
 const ROUND_DRAWN := "round_drawn"
 const RUN_WON := "run_won"
 const RUN_LOST := "run_lost"
+# An elite is optional: it's played once, win or lose.
+const ELITE_WON := "elite_won"
+const ELITE_LOST := "elite_lost"
+const ELITE_DRAWN := "elite_drawn"
 
 # The shape every run starts with.
 const STARTING_SHAPES := {GameLogic.KIND_LINE: 0}
@@ -91,15 +112,16 @@ const OFFER_COUNT := 3
 # Rivals: a twist on how the computer plays. Rounds with "rival": "random"
 # each get a different one, drawn per run. Main.gd carries them out.
 const RIVALS := {
-	"mirror": {"name": "The Mirror", "text": "Answers each mark you place with one on the opposite cell, when it's free."},
+	"mirror": {"name": "The Mirror", "text": "Answers each mark you place with one on the opposite cell, unless it spots a threat or a win."},
 	"shifter": {"name": "The Shifter", "text": "Carries 8 arrows and is quick to use them."},
-	"hoarder": {"name": "The Hoarder", "text": "Starts the round with 2 marks already on the board."},
+	"hoarder": {"name": "The Hoarder", "text": "Starts the round with a mark already on the board."},
 	"thief": {"name": "The Thief", "text": "Once a round, steals one of your marks instead of placing."},
-	"twins": {"name": "The Twins", "text": "Place two marks a turn, but their shapes pay half."},
+	"twins": {"name": "The Twins", "text": "Every fifth turn, the second twin drops an extra mark at random."},
 }
 const SHIFTER_ARROWS := 8
 const SHIFTER_SHIFT_COST := 1.5
-const HOARDER_MARKS := 2
+const HOARDER_MARKS := 1
+const TWINS_EVERY := 5
 
 # Boss rules: a rule that changes the whole round. A round with
 # "boss_rule": "random" gets one, drawn per run.
@@ -109,13 +131,81 @@ const BOSS_RULES := {
 	"fog": {"name": "Fog", "text": "You can't see the computer's marks unless they're next to one of yours."},
 }
 const QUAKE_EVERY := 3
+const BRITTLE_LOSS := 3
+
+# ---------------------------------------------------------------------------
+# The map: shops, events, rests, elites
+# ---------------------------------------------------------------------------
+
+# What can turn up at each fork between fights, in order: after fight 1,
+# after fight 2, and so on. Each fork shows FORK_SIZE of its kinds (or all of
+# them if it has fewer), drawn from the run seed; "elite" is always kept
+# when it's listed.
+const FORKS := [
+	["shop", "event", "rest"],
+	["elite", "event", "shop", "rest"],
+	["elite", "event", "shop", "rest"],
+	["rest", "shop"],
+]
+const FORK_SIZE := 3
+
+const NODE_NAMES := {
+	"shop": "Shop",
+	"event": "Event",
+	"rest": "Rest",
+	"elite": "Elite",
+}
+
+# Elites are a harder rematch of the fight just won.
+const ELITE_TARGET_BONUS := 2
+const ELITE_ARROW_BONUS := 1
+
+# Shop prices, by what's for sale.
+const PRICES := {
+	"shape": 6,
+	"upgrade": 4,
+	"relic": 8,
+	"item": 3,
+	"heart": 4,
+	"cleanse": 6,
+}
+
+# Events: a short story and a choice. Each run draws its events from these
+# without repeats; `resolve_event` carries the choices out.
+const EVENTS := {
+	"dealer": {
+		"title": "The Dealer",
+		"text": "A hooded dealer slides a relic across the table. The price is a curse.",
+		"choices": ["Take the relic, and the curse with it", "Walk away"],
+	},
+	"dice": {
+		"title": "Dice Game",
+		"text": "A stranger shakes a cup of dice: stake 4 coins, double or nothing.",
+		"choices": ["Stake 4 coins", "Keep your coins"],
+	},
+	"cache": {
+		"title": "Forgotten Cache",
+		"text": "Under a loose floorboard: a purse of coins, and an odd little device.",
+		"choices": ["Take the coins (+6)", "Take the device (an item)"],
+	},
+	"shrine": {
+		"title": "Blood Shrine",
+		"text": "An altar hums. Bleed on it, and every shape you know grows sharper.",
+		"choices": ["Give 3 hearts: +1 point on every shape", "Leave it be"],
+	},
+	"idol": {
+		"title": "Golden Idol",
+		"text": "A golden idol, heavy with coins. It feels like it's watching you.",
+		"choices": ["Take it: +12 coins and a curse", "Leave it"],
+	},
+}
 
 # Curses: the price of a cursed bargain. Each sticks for the rest of the run.
 const CURSES := {
 	"crooked": {"name": "Crooked Lines", "text": "Your diagonal lines don't score."},
 	"rival_edge": {"name": "Rival's Edge", "text": "The computer starts every round with 1 point."},
 	"short_quiver": {"name": "Short Quiver", "text": "1 fewer arrow use every round."},
-	"brittle": {"name": "Brittle Heart", "text": "Your maximum hearts drop by 1 (it never takes your last one)."},
+	"brittle": {"name": "Brittle Heart", "text": "Your maximum hearts drop by 3 (it never takes your last one)."},
 }
 # Bargains turn up from this many rounds won on.
 const BARGAIN_FROM_ROUND := 2
@@ -131,6 +221,45 @@ const MAP_LEGEND := {
 	"!": GameLogic.TILE_TRAP,
 	"+": GameLogic.TILE_BOLT,
 }
+
+# ---------------------------------------------------------------------------
+# Characters and difficulty tiers (see Profile for what unlocks them)
+# ---------------------------------------------------------------------------
+
+# Starting loadouts. Optional keys: "shapes" (extra shapes you start
+# scoring), "coins" (starting coins), "max_hearts", "perks":
+#   random_stars — every round has random ★ cells (Main.gd)
+#   coin_bonus   — wins pay COIN_BONUS more
+const CHARACTERS := {
+	"novice": {
+		"name": "The Novice",
+		"text": "The standard start: lines only, 10 hearts, 4 coins.",
+	},
+	"architect": {
+		"name": "The Architect",
+		"text": "Starts scoring Diamond and 2x2 square as well as lines, but with 8 hearts.",
+		"shapes": ["diamond", "square"],
+		"max_hearts": 8,
+	},
+	"gambler": {
+		"name": "The Gambler",
+		"text": "Starts with 12 coins, finds ★ cells every round and +2 coins a win, but has 8 hearts.",
+		"coins": 12,
+		"max_hearts": 8,
+		"perks": ["random_stars", "coin_bonus"],
+	},
+}
+const COIN_BONUS := 2
+
+# Difficulty tiers. Tier N adds its rule on top of every tier below it.
+const TIERS := [
+	{"name": "Standard", "text": "The run as it comes."},
+	{"name": "Tier 1: Sharper", "text": "Every computer plays one level smarter."},
+	{"name": "Tier 2: Thin Purse", "text": "You start with no coins, and wins pay 1 less."},
+	{"name": "Tier 3: Fragile", "text": "2 fewer maximum hearts."},
+	{"name": "Tier 4: Tough Crowd", "text": "Every fight's target is 1 higher."},
+	{"name": "Tier 5: Marked", "text": "You start the run with a random curse."},
+]
 
 # The ladder, easiest first. Each round:
 #   name                  — shown in the run bar and result screens
@@ -264,13 +393,125 @@ var curses: Array = []
 # Which rival and boss rule each round has this run: round index -> id.
 var rivals: Dictionary = {}
 var boss_rules: Dictionary = {}
+
+var coins: int = COINS_START
+
+# Who you're playing, at what tier, with what locked away (see _init).
+var character: String = "novice"
+var tier: int = 0
+var locked: Array = []
+var daily_key: String = ""
+# Stats the profile's milestones read: new shapes taken (rewards, shops,
+# events; not the ones you start with), elites beaten, and the most coins
+# held at once.
+var shapes_taken: int = 0
+var elites_beaten: int = 0
+var max_coins: int = COINS_START
+# What the last win paid, for the reward screen.
+var last_coins: int = 0
+# How many rewards the current offers let you take (2 after an elite).
+var picks_left: int = 0
+
+# The map: one layer per step, alternating fight and fork. A fight layer is
+# {"kind": "fight", "round": index into ROUNDS}; a fork is {"kind": "fork",
+# "nodes": [node, ...], "picked": index or -1}, where a node is
+# {"type": "shop" | "event" | "rest" | "elite", ...}: an event node carries
+# its "event" id, an elite its "spec" (a round Dictionary like ROUNDS').
+var map: Array = []
+# Which layer of `map` you're on.
+var layer: int = 0
+# True while playing an elite.
+var in_elite: bool = false
+# The current shop's stock, built on entering it: [{"reward", "price",
+# "sold"}, ...].
+var shop: Array = []
 # The rewards on offer after the last round won, until one is taken or
 # skipped. Each is a Dictionary; see `make_offers`.
 var offers: Array = []
 
-func _init(seed_value: int = 0) -> void:
+# `options` (all optional):
+#   character — a CHARACTERS id (default "novice")
+#   tier      — a TIERS index (default 0)
+#   locked    — relic and shape ids that mustn't turn up (Profile.locked_ids);
+#               default none, so everything's in the pools
+#   daily     — the date key of a daily run, "" otherwise
+# The road, rivals and boss rules come from the seed alone, whatever the
+# options, so a daily seed deals everyone the same run.
+func _init(seed_value: int = 0, options: Dictionary = {}) -> void:
 	run_seed = seed_value
+	character = String(options.get("character", "novice"))
+	if not CHARACTERS.has(character):
+		character = "novice"
+	tier = clampi(int(options.get("tier", 0)), 0, TIERS.size() - 1)
+	var given_locks: Variant = options.get("locked", [])
+	locked = (given_locks as Array).duplicate() if given_locks is Array else []
+	daily_key = String(options.get("daily", ""))
 	_deal_twists()
+	_build_map()
+	_apply_loadout()
+
+# The character's starting build and the tier's rules.
+func _apply_loadout() -> void:
+	var loadout: Dictionary = CHARACTERS[character]
+	for kind in loadout.get("shapes", []):
+		shapes[String(kind)] = 0
+	coins = int(loadout.get("coins", COINS_START))
+	max_hearts = int(loadout.get("max_hearts", STARTING_HEARTS))
+	if tier >= 2:
+		coins = 0
+	if tier >= 3:
+		max_hearts -= 2
+	hearts = max_hearts
+	max_coins = coins
+	if tier >= 5:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash("%d:marked" % run_seed)
+		add_curse(_random_curse(rng))
+
+func has_perk(id: String) -> bool:
+	return (CHARACTERS[character].get("perks", []) as Array).has(id)
+
+# A round as this run plays it: the tier's smarter computer and higher
+# target applied. Returns a copy (marked "tuned", so it's only done once).
+func _tuned(spec: Dictionary) -> Dictionary:
+	if bool(spec.get("tuned", false)) or tier == 0:
+		return spec
+	var out: Dictionary = spec.duplicate(true)
+	out["tuned"] = true
+	if tier >= 1:
+		out["ai"] = mini(AIPlayer.HARD, int(out["ai"]) + 1)
+	if tier >= 4:
+		out["target"] = int(out["target"]) + 1
+	return out
+
+# The relics and shapes that can turn up in this run (not locked).
+func _relic_pool() -> Array:
+	var out: Array = []
+	for id in RELICS:
+		if not locked.has(id):
+			out.append(id)
+	return out
+
+func _shape_pool() -> Array:
+	var out: Array = []
+	for kind in SHAPE_REWARDS:
+		if not locked.has(kind):
+			out.append(kind)
+	return out
+
+# How far the run got: the number of the furthest round reached, counting
+# a won run as having reached every round.
+func furthest_round() -> int:
+	return mini(round_index + 1, ROUNDS.size())
+
+# The run's score, for your best and for comparing daily runs: 100 per
+# round won, 50 per elite beaten, 10 per heart left, the coins in hand, and
+# 500 more for winning the run.
+func score() -> int:
+	var total := 100 * round_index + 50 * elites_beaten + 10 * maxi(0, hearts) + coins
+	if is_won():
+		total += 500
+	return total
 
 # Deal each round its rival and boss rule from the run seed. Random rivals
 # are drawn without repeats; a round naming one keeps it.
@@ -296,6 +537,8 @@ func _deal_twists() -> void:
 # The rival (RIVALS id) and boss rule (BOSS_RULES id) of round `spec` this
 # run, or "" for none.
 func rival_for(spec: Dictionary) -> String:
+	if spec.has("rival_id"):
+		return String(spec["rival_id"])
 	return String(rivals.get(_index_of(spec), ""))
 
 func boss_rule_for(spec: Dictionary) -> String:
@@ -314,7 +557,9 @@ func round_count() -> int:
 # The round being played, or the last round once the run is won (so the UI
 # always has something to describe).
 func current_round() -> Dictionary:
-	return ROUNDS[mini(round_index, ROUNDS.size() - 1)]
+	if in_elite:
+		return _tuned(current_node().get("spec", ROUNDS[0]))
+	return _tuned(ROUNDS[mini(round_index, ROUNDS.size() - 1)])
 
 # The round the last outcome was for (see `last_round_index`), or the
 # current round before any has been played.
@@ -339,33 +584,81 @@ func is_over() -> bool:
 # Seed for the current attempt at the current round. Board setup and the
 # computer's play are both rolled from (values derived from) this.
 func round_seed() -> int:
+	if in_elite:
+		return hash("%d:%d:elite:%d" % [run_seed, round_index, layer])
 	return hash("%d:%d:%d" % [run_seed, round_index, attempt])
 
 # Apply a finished round. `winner` is PLAYER, COMPUTER, or -1 for a draw.
 # Returns one of the outcome constants above, also kept in `last_outcome`.
-func record_result(winner: int) -> String:
+#
+# `margin` is how many points the winner won by (0 for a draw); it sets the
+# coins a win pays and the hearts a loss costs.
+func record_result(winner: int, margin: int = 0) -> String:
 	if is_over():
 		return last_outcome
-	last_round_index = round_index
 	heart_saved = false
+	last_coins = 0
+	if in_elite:
+		return _record_elite(winner, margin)
+	last_round_index = round_index
 	if winner == PLAYER:
 		round_index += 1
 		attempt = 0
 		last_outcome = RUN_WON if is_won() else ROUND_WON
 		if last_outcome == ROUND_WON:
+			_pay(margin, false)
 			make_offers()
+			# On to the fork after this fight.
+			layer = 2 * round_index - 1
 	elif winner == COMPUTER:
 		attempt += 1
-		if has_relic("lucky_charm"):
-			relics.erase("lucky_charm")
-			heart_saved = true
-		else:
-			hearts -= 1
+		_take_loss(margin)
 		last_outcome = RUN_LOST if is_lost() else ROUND_LOST
 	else:
 		attempt += 1
 		last_outcome = ROUND_DRAWN
 	return last_outcome
+
+# An elite is played once: a win pays double and lets you take two rewards,
+# a loss costs hearts as usual, and either way the road goes on.
+func _record_elite(winner: int, margin: int) -> String:
+	if winner == PLAYER:
+		_pay(margin, true)
+		make_offers(2)
+		last_outcome = ELITE_WON
+	elif winner == COMPUTER:
+		_take_loss(margin)
+		last_outcome = RUN_LOST if is_lost() else ELITE_LOST
+	else:
+		last_outcome = ELITE_DRAWN
+	return last_outcome
+
+func _pay(margin: int, elite: bool) -> void:
+	var base := COIN_BASE - (1 if tier >= 2 else 0)
+	last_coins = (base + maxi(0, margin)) * (2 if elite else 1)
+	if has_perk("coin_bonus"):
+		last_coins += COIN_BONUS
+	coins += last_coins
+	if elite:
+		elites_beaten += 1
+	_note_coins()
+
+# Keep `max_coins` up with the purse.
+func _note_coins() -> void:
+	max_coins = maxi(max_coins, coins)
+
+func _take_loss(margin: int) -> void:
+	if has_relic("lucky_charm"):
+		relics.erase("lucky_charm")
+		heart_saved = true
+	else:
+		hearts -= loss_damage(margin)
+
+# Hearts a loss by `margin` points costs: 1 for a near miss, more the worse
+# it went, at most MAX_LOSS_DAMAGE. (Tuned with whole-run simulations: most
+# losses on points are lopsided, so the cap is what usually applies.)
+static func loss_damage(margin: int) -> int:
+	return clampi(1 + maxi(0, margin) / 3, 1, MAX_LOSS_DAMAGE)
 
 # "4x4 board, 3 in a row, first to 6 points.
 # Computer (Medium) scores: In a row 3, 2x2 square 2. Arrows: you 3, computer 2.
@@ -373,6 +666,7 @@ func record_result(winner: int) -> String:
 # Your arrow count includes the Quiver when you have it. The terrain line is
 # left out for a plain board.
 func describe(spec: Dictionary) -> String:
+	spec = _tuned(spec)
 	var text := "%dx%d board, %d in a row, first to %d points.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d." % [
 		int(spec["cols"]), int(spec["rows"]), int(spec["k"]), int(spec["target"]),
 		AIPlayer.NAMES.get(int(spec["ai"]), "?"),
@@ -491,14 +785,11 @@ static func enemy_shape_config(spec: Dictionary) -> Dictionary:
 		config[kind] = {"enabled": true, "points": int(spec_shapes[kind])}
 	return config
 
-# The computer's shapes as they play this run: the round's, at half pay
-# (rounded up) against the Twins.
+# The computer's shapes as they play this run. (Every rival plays the
+# round's shapes as they are; this is the one place a rival could change
+# them.)
 func computer_shape_config(spec: Dictionary) -> Dictionary:
-	var config := enemy_shape_config(spec)
-	if rival_for(spec) == "twins":
-		for kind in config:
-			config[kind]["points"] = maxi(1, (int(config[kind]["points"]) + 1) / 2)
-	return config
+	return enemy_shape_config(spec)
 
 # Your arrow uses in round `spec`: +1 for the Quiver, -1 for Short Quiver.
 func player_arrows(spec: Dictionary) -> int:
@@ -552,13 +843,14 @@ func enemy_shapes_text(spec: Dictionary) -> String:
 #   3. an item, or a heart back if you're missing one (half the time), or
 #      from BARGAIN_FROM_ROUND rounds won on, sometimes a cursed bargain
 # Rolled from the run seed and the round, so a seed always offers the same.
-func make_offers() -> Array:
+func make_offers(picks: int = 1) -> Array:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("%d:reward:%d" % [run_seed, round_index])
+	rng.seed = hash("%d:reward:%d:%d" % [run_seed, round_index, layer if in_elite else -1])
 	offers = []
+	picks_left = picks
 
 	var new_shapes: Array = []
-	for kind in SHAPE_REWARDS:
+	for kind in _shape_pool():
 		if not shapes.has(kind):
 			new_shapes.append(kind)
 	if not new_shapes.is_empty() and (shapes.size() < 2 or rng.randf() < 0.75):
@@ -567,7 +859,7 @@ func make_offers() -> Array:
 		_offer_upgrade(rng)
 
 	var new_relics: Array = []
-	for id in RELICS:
+	for id in _relic_pool():
 		if not relics.has(id):
 			new_relics.append(id)
 	if not new_relics.is_empty():
@@ -575,10 +867,7 @@ func make_offers() -> Array:
 	else:
 		_offer_upgrade(rng)
 
-	var open_curses: Array = []
-	for id in CURSES:
-		if not curses.has(id) and not (id == "brittle" and max_hearts <= 1):
-			open_curses.append(id)
+	var open_curses := _open_curses()
 	if hearts < max_hearts and rng.randf() < 0.5:
 		offers.append({"type": "heart"})
 	elif round_index >= BARGAIN_FROM_ROUND and not open_curses.is_empty() and rng.randf() < 0.5:
@@ -595,7 +884,7 @@ func make_offers() -> Array:
 # upgrade that isn't.
 func _bargain_shape(rng: RandomNumberGenerator) -> Dictionary:
 	var choices: Array = []
-	for kind in SHAPE_REWARDS:
+	for kind in _shape_pool():
 		var reward := {"type": "shape", "kind": kind}
 		if not shapes.has(kind) and not offers.has(reward):
 			choices.append(reward)
@@ -611,7 +900,7 @@ func _bargain_shape(rng: RandomNumberGenerator) -> Dictionary:
 # A bargain's other half: a relic that isn't already on offer, or an item.
 func _bargain_relic(rng: RandomNumberGenerator) -> Dictionary:
 	var choices: Array = []
-	for id in RELICS:
+	for id in _relic_pool():
 		var reward := {"type": "relic", "id": id}
 		if not relics.has(id) and not offers.has(reward):
 			choices.append(reward)
@@ -642,16 +931,22 @@ func _pick_item(rng: RandomNumberGenerator) -> String:
 
 # Take offer number `index` and clear the offers. Returns false if there's
 # no such offer.
+#
+# After an elite you take two: the first leaves the other offers up.
 func take_offer(index: int) -> bool:
 	if index < 0 or index >= offers.size():
 		return false
 	apply_reward(offers[index])
-	offers = []
+	offers.remove_at(index)
+	picks_left -= 1
+	if picks_left <= 0:
+		offers = []
 	return true
 
 # Turn down every offer.
 func skip_offers() -> void:
 	offers = []
+	picks_left = 0
 
 func apply_reward(reward: Dictionary) -> void:
 	match String(reward.get("type", "")):
@@ -659,6 +954,7 @@ func apply_reward(reward: Dictionary) -> void:
 			var kind := String(reward["kind"])
 			if not shapes.has(kind):
 				shapes[kind] = 0
+				shapes_taken += 1
 		"upgrade":
 			var kind := String(reward["kind"])
 			if shapes.has(kind):
@@ -671,7 +967,9 @@ func apply_reward(reward: Dictionary) -> void:
 			var id := String(reward["id"])
 			items[id] = item_count(id) + 1
 		"heart":
-			hearts = mini(hearts + 1, max_hearts)
+			hearts = mini(hearts + MEND_HEAL, max_hearts)
+		"cleanse":
+			remove_curse(String(reward.get("curse", "")))
 		"bargain":
 			for part in reward.get("rewards", []):
 				apply_reward(part)
@@ -684,8 +982,16 @@ func add_curse(id: String) -> void:
 		return
 	curses.append(id)
 	if id == "brittle":
-		max_hearts = maxi(1, max_hearts - 1)
+		max_hearts = maxi(1, max_hearts - BRITTLE_LOSS)
 		hearts = mini(hearts, max_hearts)
+
+# Lift curse `id`. Lifting Brittle Heart gives the maximum back.
+func remove_curse(id: String) -> void:
+	if not curses.has(id):
+		return
+	curses.erase(id)
+	if id == "brittle":
+		max_hearts += BRITTLE_LOSS
 
 # A reward's headline, e.g. "New shape: L shape" or "Relic: Momentum".
 static func reward_title(reward: Dictionary) -> String:
@@ -700,6 +1006,8 @@ static func reward_title(reward: Dictionary) -> String:
 			return "Item: %s" % ITEMS[reward["id"]]["name"]
 		"heart":
 			return "Mend"
+		"cleanse":
+			return "Lift a curse: %s" % CURSES.get(String(reward.get("curse", "")), {"name": "?"})["name"]
 		"bargain":
 			return "Cursed bargain"
 	return "?"
@@ -724,13 +1032,263 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 			var text := String(ITEMS[reward["id"]]["text"])
 			return text if held == 0 else "%s You have %d already." % [text, held]
 		"heart":
-			return "Get back one heart (♥ %d/%d now)." % [hearts, max_hearts]
+			return "Get back %d hearts (♥ %d/%d now)." % [MEND_HEAL, hearts, max_hearts]
+		"cleanse":
+			var curse: Dictionary = CURSES.get(String(reward.get("curse", "")), {"text": ""})
+			return "No more: %s" % curse["text"]
 		"bargain":
 			var parts: Array = []
 			for part in reward.get("rewards", []):
 				parts.append(reward_title(part))
 			var curse: Dictionary = CURSES.get(String(reward.get("curse", "")), {"name": "?", "text": ""})
 			return "Take both %s.\nCurse: %s. %s" % [" and ".join(parts), curse["name"], curse["text"]]
+	return ""
+
+# ---------------------------------------------------------------------------
+# The map
+# ---------------------------------------------------------------------------
+
+# Lay out the road from the run seed: a fight layer for each round, with a
+# fork between each pair (see FORKS). Events are dealt without repeats, and
+# each elite is a harder rematch of the fight before it with a rival of its
+# own.
+func _build_map() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:map" % run_seed)
+	var events: Array = EVENTS.keys()
+	map = []
+	for k in range(ROUNDS.size()):
+		map.append({"kind": "fight", "round": k})
+		if k >= FORKS.size() or k == ROUNDS.size() - 1:
+			continue
+		var kinds: Array = (FORKS[k] as Array).duplicate()
+		var keep: Array = []
+		if kinds.has("elite"):
+			keep.append("elite")
+			kinds.erase("elite")
+		while keep.size() < mini(FORK_SIZE, FORKS[k].size()) and not kinds.is_empty():
+			keep.append(kinds.pop_at(rng.randi_range(0, kinds.size() - 1)))
+		var nodes: Array = []
+		for kind in keep:
+			var node: Dictionary = {"type": kind}
+			if kind == "event":
+				if events.is_empty():
+					events = EVENTS.keys()
+				node["event"] = events.pop_at(rng.randi_range(0, events.size() - 1))
+			elif kind == "elite":
+				node["spec"] = _elite_spec(k, rng)
+			nodes.append(node)
+		map.append({"kind": "fork", "nodes": nodes, "picked": -1})
+
+# A harder rematch of ROUNDS[`k`]: the Hard computer, a higher target, an
+# extra arrow, and a rival.
+func _elite_spec(k: int, rng: RandomNumberGenerator) -> Dictionary:
+	var spec: Dictionary = (ROUNDS[k] as Dictionary).duplicate(true)
+	spec["name"] = "Elite: %s" % ROUNDS[k]["name"]
+	spec["ai"] = AIPlayer.HARD
+	spec["target"] = int(spec["target"]) + ELITE_TARGET_BONUS
+	spec["enemy_arrows"] = int(spec["enemy_arrows"]) + ELITE_ARROW_BONUS
+	spec["elite"] = true
+	var pool: Array = RIVALS.keys()
+	spec["rival_id"] = pool[rng.randi_range(0, pool.size() - 1)]
+	spec.erase("rival")
+	return spec
+
+# True when the road forks here and you have yet to pick.
+func at_fork() -> bool:
+	return layer < map.size() and String(map[layer]["kind"]) == "fork" and int(map[layer]["picked"]) < 0
+
+# The stops on offer at this fork, or [] when you're not at one.
+func fork_nodes() -> Array:
+	if layer >= map.size() or String(map[layer]["kind"]) != "fork":
+		return []
+	return map[layer]["nodes"]
+
+# The stop you picked at this fork, or {} before you pick.
+func current_node() -> Dictionary:
+	if layer >= map.size() or String(map[layer]["kind"]) != "fork":
+		return {}
+	var picked := int(map[layer]["picked"])
+	return map[layer]["nodes"][picked] if picked >= 0 else {}
+
+# Pick stop `index` at this fork. An elite starts right away (it's played
+# like a round: see `current_round`); a shop gets its stock. Returns the
+# node, or {} if there's no such stop.
+func choose_node(index: int) -> Dictionary:
+	if not at_fork() or index < 0 or index >= fork_nodes().size():
+		return {}
+	map[layer]["picked"] = index
+	var node: Dictionary = current_node()
+	match String(node["type"]):
+		"elite":
+			in_elite = true
+			attempt = 0
+		"shop":
+			_stock_shop()
+	return node
+
+# Done with this fork's stop: on to the next fight.
+func finish_node() -> void:
+	in_elite = false
+	shop = []
+	if layer < map.size() and String(map[layer]["kind"]) == "fork":
+		layer += 1
+
+# A stop's name for the map: "Shop", "Event", "Rest", "Elite: Ice Rink".
+static func node_label(node: Dictionary) -> String:
+	if String(node.get("type", "")) == "elite":
+		return String(node["spec"]["name"])
+	return String(NODE_NAMES.get(String(node.get("type", "")), "?"))
+
+# ---------------------------------------------------------------------------
+# Shops
+# ---------------------------------------------------------------------------
+
+# Fill the shop on the current fork from the run seed: a shape (or an
+# upgrade once you have them all), an upgrade, two relics, two items, a heal
+# if you're hurt, and a curse lift if you're cursed.
+func _stock_shop() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:shop:%d" % [run_seed, layer])
+	shop = []
+	var new_shapes: Array = []
+	for kind in _shape_pool():
+		if not shapes.has(kind):
+			new_shapes.append(kind)
+	if not new_shapes.is_empty():
+		_stock({"type": "shape", "kind": new_shapes[rng.randi_range(0, new_shapes.size() - 1)]})
+	var owned: Array = shapes.keys()
+	_stock({"type": "upgrade", "kind": owned[rng.randi_range(0, owned.size() - 1)]})
+	var new_relics: Array = []
+	for id in _relic_pool():
+		if not relics.has(id):
+			new_relics.append(id)
+	for n in range(2):
+		if new_relics.is_empty():
+			break
+		_stock({"type": "relic", "id": new_relics.pop_at(rng.randi_range(0, new_relics.size() - 1))})
+	var item_ids: Array = ITEMS.keys()
+	for n in range(2):
+		_stock({"type": "item", "id": item_ids.pop_at(rng.randi_range(0, item_ids.size() - 1))})
+	if hearts < max_hearts:
+		_stock({"type": "heart"})
+	if not curses.is_empty():
+		_stock({"type": "cleanse", "curse": curses[rng.randi_range(0, curses.size() - 1)]})
+
+func _stock(reward: Dictionary) -> void:
+	shop.append({"reward": reward, "price": int(PRICES.get(String(reward["type"]), 5)), "sold": false})
+
+# Buy shop slot `index`. Fails (and spends nothing) if it's sold or you
+# can't afford it.
+func buy(index: int) -> bool:
+	if index < 0 or index >= shop.size():
+		return false
+	var slot: Dictionary = shop[index]
+	if bool(slot["sold"]) or coins < int(slot["price"]):
+		return false
+	coins -= int(slot["price"])
+	slot["sold"] = true
+	apply_reward(slot["reward"])
+	return true
+
+# ---------------------------------------------------------------------------
+# Events
+# ---------------------------------------------------------------------------
+
+# Whether choice `choice` of event `id` can be taken right now (some cost
+# coins or hearts you might not have).
+func event_choice_open(id: String, choice: int) -> bool:
+	match [id, choice]:
+		["dice", 0]:
+			return coins >= 4
+		["shrine", 0]:
+			return hearts > 3
+		["dealer", 0], ["idol", 0]:
+			return _open_curses().size() > 0
+	return true
+
+# Carry out choice `choice` of event `id`, and say what happened. The dice
+# roll and the relic, item and curse handed out are drawn from the run seed.
+func resolve_event(id: String, choice: int) -> String:
+	if not event_choice_open(id, choice):
+		return "You can't do that right now."
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:event:%s:%d" % [run_seed, id, layer])
+	match [id, choice]:
+		["dealer", 0]:
+			var gained := "nothing"
+			var new_relics: Array = []
+			for r in _relic_pool():
+				if not relics.has(r):
+					new_relics.append(r)
+			if not new_relics.is_empty():
+				var relic: String = new_relics[rng.randi_range(0, new_relics.size() - 1)]
+				apply_reward({"type": "relic", "id": relic})
+				gained = RELICS[relic]["name"]
+			var curse := _random_curse(rng)
+			add_curse(curse)
+			return "You take %s. The dealer smiles: %s is yours too." % [gained, CURSES[curse]["name"]]
+		["dice", 0]:
+			if rng.randf() < 0.5:
+				coins += 4
+				_note_coins()
+				return "The dice come up your way: +4 coins."
+			coins -= 4
+			return "Snake eyes. The stranger pockets your 4 coins."
+		["cache", 0]:
+			coins += 6
+			_note_coins()
+			return "You pocket 6 coins."
+		["cache", 1]:
+			var item := _pick_item(rng)
+			apply_reward({"type": "item", "id": item})
+			return "The device turns out to be a %s." % ITEMS[item]["name"]
+		["shrine", 0]:
+			hearts -= 3
+			for kind in shapes:
+				shapes[kind] = int(shapes[kind]) + 1
+			return "The altar drinks. Every shape you know pays 1 more."
+		["idol", 0]:
+			coins += 12
+			_note_coins()
+			var curse := _random_curse(rng)
+			add_curse(curse)
+			return "Heavy, and cold: +12 coins, and %s." % CURSES[curse]["name"]
+	return "You move on."
+
+func _open_curses() -> Array:
+	var open: Array = []
+	for id in CURSES:
+		if not curses.has(id) and not (id == "brittle" and max_hearts <= 1):
+			open.append(id)
+	return open
+
+func _random_curse(rng: RandomNumberGenerator) -> String:
+	var open := _open_curses()
+	return open[rng.randi_range(0, open.size() - 1)] if not open.is_empty() else ""
+
+# ---------------------------------------------------------------------------
+# Rests
+# ---------------------------------------------------------------------------
+
+# What a rest offers: heal, or train one of your shapes (+1 point).
+func rest_options() -> Array:
+	var options: Array = [{"action": "heal", "label": "Rest: get back %d hearts" % REST_HEAL}]
+	for kind in shapes:
+		options.append({"action": "train", "kind": kind,
+			"label": "Train: %s +1 point" % GameLogic.KIND_NAMES.get(kind, kind)})
+	return options
+
+func take_rest(option: Dictionary) -> String:
+	match String(option.get("action", "")):
+		"heal":
+			hearts = mini(hearts + REST_HEAL, max_hearts)
+			return "You rest and recover (♥ %d/%d)." % [hearts, max_hearts]
+		"train":
+			var kind := String(option["kind"])
+			if shapes.has(kind):
+				shapes[kind] = int(shapes[kind]) + 1
+			return "Your %s pays 1 more from now on." % GameLogic.KIND_NAMES.get(kind, kind)
 	return ""
 
 # Turn what the player typed in the seed box into a seed. Blank (or 0) means
@@ -743,6 +1301,15 @@ static func parse_seed(text: String) -> int:
 	if t.is_valid_int():
 		return absi(t.to_int())
 	return absi(hash(t))
+
+# The seed for the daily run on `date_key` ("YYYY-MM-DD"): six digits, the
+# same for everyone that day.
+static func daily_seed(date_key: String) -> int:
+	return 100000 + absi(hash("tictactical:daily:" + date_key)) % 900000
+
+# Today's date key, by this computer's clock.
+static func today_key() -> String:
+	return Time.get_date_string_from_system()
 
 # A fresh six-digit seed: short enough to read out to a friend.
 static func random_seed(generator: RandomNumberGenerator) -> int:

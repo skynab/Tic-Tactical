@@ -1,0 +1,166 @@
+extends RefCounted
+class_name Profile
+
+# Progress that outlives a run: how you've done, what you've unlocked, the
+# difficulty tiers open to you, and your best daily-run scores. Saved to a
+# ConfigFile in user:// (the game's own data folder), loaded at startup, and
+# updated when a run starts and when it ends.
+#
+# Pure bookkeeping apart from load/save: Main.gd owns one, hands its locks to
+# each new RunState, and passes the finished run back to `record_run`.
+#
+# Where it's saved: DEFAULT_PATH, unless something has set the Engine meta
+# value META_PATH (the test runner does, so tests never touch your real
+# progress).
+
+const DEFAULT_PATH := "user://profile.cfg"
+const META_PATH := "tictactical_profile_path"
+const SECTION := "profile"
+
+# Milestones: things a run can do that unlock something for every run after.
+# What they unlock starts out locked: relics and shapes stay out of reward
+# offers, shops and events, and characters can't be picked. See `_met`.
+const MILESTONES := [
+	{"id": "lucky_charm", "kind": "relic", "label": "Relic: Lucky Charm", "goal": "Finish a run.", "check": "finished"},
+	{"id": "ring", "kind": "shape", "label": "Shape: Ring", "goal": "Take 3 new shapes in one run.", "check": "shapes3"},
+	{"id": "x_cross", "kind": "shape", "label": "Shape: X cross", "goal": "Beat an elite.", "check": "elite"},
+	{"id": "first_strike", "kind": "relic", "label": "Relic: First Strike", "goal": "Hold 25 coins at once.", "check": "coins25"},
+	{"id": "architect", "kind": "character", "label": "Character: The Architect", "goal": "Reach the boss.", "check": "boss"},
+	{"id": "gambler", "kind": "character", "label": "Character: The Gambler", "goal": "Win a run.", "check": "won"},
+]
+
+var path: String = DEFAULT_PATH
+var runs_started: int = 0
+var runs_finished: int = 0
+var runs_won: int = 0
+var best_round: int = 0
+var best_score: int = 0
+# Milestone ids reached.
+var unlocks: Array = []
+# The highest difficulty tier you can pick (see RunState.TIERS). Winning a
+# run at your top tier opens the next.
+var tier_unlocked: int = 0
+# Daily runs: "YYYY-MM-DD" -> best score that day.
+var daily: Dictionary = {}
+
+# The profile file this session should use.
+static func session_path() -> String:
+	if Engine.has_meta(META_PATH):
+		return String(Engine.get_meta(META_PATH))
+	return DEFAULT_PATH
+
+# The saved profile at `file` (the session's when blank), or a fresh one if
+# there's nothing saved yet or the file can't be read.
+static func open(file: String = "") -> Profile:
+	var profile := Profile.new()
+	profile.path = file if file != "" else session_path()
+	var cfg := ConfigFile.new()
+	if cfg.load(profile.path) != OK:
+		return profile
+	profile.runs_started = int(cfg.get_value(SECTION, "runs_started", 0))
+	profile.runs_finished = int(cfg.get_value(SECTION, "runs_finished", 0))
+	profile.runs_won = int(cfg.get_value(SECTION, "runs_won", 0))
+	profile.best_round = int(cfg.get_value(SECTION, "best_round", 0))
+	profile.best_score = int(cfg.get_value(SECTION, "best_score", 0))
+	var saved_unlocks: Variant = cfg.get_value(SECTION, "unlocks", [])
+	profile.unlocks = (saved_unlocks as Array).duplicate() if saved_unlocks is Array else []
+	profile.tier_unlocked = clampi(int(cfg.get_value(SECTION, "tier_unlocked", 0)), 0, RunState.TIERS.size() - 1)
+	var saved_daily: Variant = cfg.get_value(SECTION, "daily", {})
+	profile.daily = (saved_daily as Dictionary).duplicate() if saved_daily is Dictionary else {}
+	return profile
+
+func save() -> Error:
+	var cfg := ConfigFile.new()
+	cfg.set_value(SECTION, "runs_started", runs_started)
+	cfg.set_value(SECTION, "runs_finished", runs_finished)
+	cfg.set_value(SECTION, "runs_won", runs_won)
+	cfg.set_value(SECTION, "best_round", best_round)
+	cfg.set_value(SECTION, "best_score", best_score)
+	cfg.set_value(SECTION, "unlocks", unlocks)
+	cfg.set_value(SECTION, "tier_unlocked", tier_unlocked)
+	cfg.set_value(SECTION, "daily", daily)
+	return cfg.save(path)
+
+# ---------------------------------------------------------------------------
+# What's open
+# ---------------------------------------------------------------------------
+
+# Relic and shape ids still locked, for RunState's "locked" option.
+func locked_ids() -> Array:
+	var out: Array = []
+	for m in MILESTONES:
+		if String(m["kind"]) in ["relic", "shape"] and not unlocks.has(m["id"]):
+			out.append(String(m["id"]))
+	return out
+
+# Character ids you can pick: the Novice always, the rest once unlocked.
+func characters() -> Array:
+	var out: Array = []
+	for id in RunState.CHARACTERS:
+		if id == "novice" or unlocks.has(id):
+			out.append(id)
+	return out
+
+# Milestones not reached yet, for the Start Run screen.
+func pending_milestones() -> Array:
+	var out: Array = []
+	for m in MILESTONES:
+		if not unlocks.has(m["id"]):
+			out.append(m)
+	return out
+
+func daily_best(date_key: String) -> int:
+	return int(daily.get(date_key, -1))
+
+# ---------------------------------------------------------------------------
+# Recording
+# ---------------------------------------------------------------------------
+
+func record_start() -> void:
+	runs_started += 1
+
+# Count a finished run (won or lost; an abandoned run isn't finished) and
+# check its milestones. Returns what changed, for the result screen:
+#   "score"      — the run's score (RunState.score)
+#   "unlocked"   — the MILESTONES entries newly reached
+#   "tier_up"    — the tier newly opened, or -1
+#   "daily_best" — true when this beat the day's best (daily runs only)
+func record_run(run: RunState) -> Dictionary:
+	runs_finished += 1
+	var won := run.is_won()
+	if won:
+		runs_won += 1
+	best_round = maxi(best_round, run.furthest_round())
+	var score := run.score()
+	best_score = maxi(best_score, score)
+	var unlocked: Array = []
+	for m in MILESTONES:
+		if not unlocks.has(m["id"]) and _met(String(m["check"]), run):
+			unlocks.append(String(m["id"]))
+			unlocked.append(m)
+	var tier_up := -1
+	if won and run.tier >= tier_unlocked and tier_unlocked < RunState.TIERS.size() - 1:
+		tier_unlocked = run.tier + 1
+		tier_up = tier_unlocked
+	var day_best := false
+	if run.daily_key != "" and score > daily_best(run.daily_key):
+		daily[run.daily_key] = score
+		day_best = true
+	return {"score": score, "unlocked": unlocked, "tier_up": tier_up, "daily_best": day_best}
+
+# Whether `run` reached milestone check `check`.
+static func _met(check: String, run: RunState) -> bool:
+	match check:
+		"finished":
+			return true
+		"shapes3":
+			return run.shapes_taken >= 3
+		"elite":
+			return run.elites_beaten >= 1
+		"coins25":
+			return run.max_coins >= 25
+		"boss":
+			return run.furthest_round() >= run.round_count()
+		"won":
+			return run.is_won()
+	return false

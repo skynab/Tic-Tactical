@@ -13,6 +13,11 @@ var failures: Array = []
 # added to it for _ready to fire.
 func run_all(root: Window) -> Array:
 	failures = []
+	# These tests start and finish runs, and the game saves runs to the
+	# player's profile. Without the runner's throwaway profile they'd write
+	# to the real one, so don't run them at all.
+	if Profile.session_path() == Profile.DEFAULT_PATH:
+		return ["the scene tests need run_tests.gd's throwaway profile (they'd write to the real one); not run"]
 	test_scene_wiring(root)
 	test_classic_line_win(root)
 	test_classic_corners_win(root)
@@ -77,6 +82,33 @@ func run_all(root: Window) -> Array:
 	test_computer_stays_off_closed_cells(root)
 	test_terrain_clears_after_the_run(root)
 	test_layout_fits_with_every_tile(root)
+	# Rivals, boss rules, curses
+	test_mirror_rival(root)
+	test_hoarder_rival(root)
+	test_thief_rival(root)
+	test_twins_rival(root)
+	test_shifter_rival(root)
+	test_gravity_boss_rule(root)
+	test_fog_boss_rule(root)
+	test_quake_boss_rule(root)
+	test_curses_in_play(root)
+	# The map and economy
+	test_the_fork_shows_the_map(root)
+	test_map_button_shows_the_road(root)
+	test_shop_stop(root)
+	test_event_stop(root)
+	test_rest_stop(root)
+	test_elite_stop(root)
+	test_elite_loss_moves_on(root)
+	test_blowouts_cost_more(root)
+	test_map_fits_the_screen(root)
+	# Progress between runs
+	test_start_screen_with_a_fresh_profile(root)
+	test_daily_run_option(root)
+	test_starting_a_run_is_saved(root)
+	test_a_finished_run_unlocks_and_saves(root)
+	test_characters_from_the_start_screen(root)
+	test_start_screen_fits(root)
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -623,6 +655,7 @@ func test_winning_a_run_round_moves_on(root: Window) -> void:
 	_expect_true(main.reward_intro_label.text.contains(String(next["name"])),
 		"the reward screen should preview the next round")
 	main._skip_reward()
+	_go_to_next_fight(main)
 	_expect_eq(main.run.round_number(), 2, "skipping the reward should start round 2")
 	_expect_eq(main.run.shapes.size(), 1, "skipping should add no shapes")
 	_expect_eq(main.grid_cols, int(next["cols"]), "round 2's board should be set up")
@@ -681,6 +714,7 @@ func test_same_run_seed_same_board(root: Window) -> void:
 		var main := _make_run_main(root, 2468)
 		main._end_round(RunState.PLAYER)
 		main._skip_reward()
+		_go_to_next_fight(main)
 		var armed: Array = main.bonus_armed.keys()
 		armed.sort()
 		layouts.append(armed)
@@ -758,6 +792,7 @@ func test_taking_a_shape_reward_adds_it(root: Window) -> void:
 	_expect_eq(main.reward_cards.get_child_count(), RunState.OFFER_COUNT, "one card per offer")
 	var kind := String(main.run.offers[0]["kind"])
 	main._take_reward(0)
+	_go_to_next_fight(main)
 	_expect_false(main.reward_dialog.visible, "taking a reward should close the screen")
 	_expect_eq(main.run.round_number(), 2, "taking a reward should start the next round")
 	var scored := false
@@ -958,14 +993,177 @@ func _replay_round(main: Node) -> void:
 	main._on_run_result_closed()
 	main.run.hearts = main.run.max_hearts
 
-# A run on round 2 (4x4, 3 in a row, first to 6), with its terrain cleared
-# so tests about relics aren't thrown by a gold tile landing in the way.
+# ---------------------------------------------------------------------------
+# Rivals, boss rules, curses
+# ---------------------------------------------------------------------------
+# Each test forces a twist onto round 1 (a plain 3x3) and replays it, so the
+# twist is the only thing going on.
+
+func _with_twist(root: Window, rival: String, rule: String = "") -> Node:
+	var main := _make_run_main(root, 1)
+	if rival != "":
+		main.run.rivals[0] = rival
+	if rule != "":
+		main.run.boss_rules[0] = rule
+	_replay_round(main)
+	return main
+
+func test_mirror_rival(root: Window) -> void:
+	var main := _with_twist(root, "mirror")
+	main._on_cell_pressed(1)
+	_expect_eq(main.board[7], 2, "the Mirror should answer 1 with the opposite cell, 7")
+	# The center mirrors to itself, which is taken, so it thinks for itself.
+	main._on_cell_pressed(4)
+	_expect_eq(main.board.count(2), 2, "the Mirror should still answer when its cell is taken")
+	_expect_true(main.run_rule_label.text.contains("The Mirror"), "the run bar should name the rival")
+	_free_main(root, main)
+	# But it won't copy you into losing: X at 0 and 1 threatens 2, and the
+	# mirror of 1 (cell 7) wouldn't stop it, so it blocks instead.
+	var wary := _with_twist(root, "mirror")
+	wary.ai_move_delay = 60.0
+	wary.board[0] = 1
+	wary.board[8] = 2
+	wary._refresh_cells()
+	wary.shifts_left = {1: 0, 2: 0}
+	wary._on_cell_pressed(1)
+	wary.ai_move_delay = 0.0
+	wary._maybe_schedule_ai()
+	_expect_eq(wary.board[2], 2, "the Mirror should block a real threat rather than copy")
+	_free_main(root, wary)
+
+func test_hoarder_rival(root: Window) -> void:
+	var main := _with_twist(root, "hoarder")
+	_expect_eq(main.board.count(2), RunState.HOARDER_MARKS, "the Hoarder starts with marks down")
+	_expect_eq(main.board.count(1), 0, "and you start with none")
+	_expect_eq(main.current_player, 1, "you still move first")
+	_free_main(root, main)
+
+func test_thief_rival(root: Window) -> void:
+	var main := _with_twist(root, "thief")
+	_expect_eq(main._steals_left, 1, "the Thief gets one steal a round")
+	_expect_true(main.run_rule_label.text.contains("steal ready"), "the run bar should show the steal is ready")
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(0)
+	main._ai_steal(0)
+	_expect_eq(main.board[0], 2, "a steal should turn your mark into the Thief's")
+	_expect_eq(main._steals_left, 0, "and use up the steal")
+	_expect_eq(main.current_player, 1, "a steal is the Thief's whole turn")
+	_expect_true(main.status_label.text.contains("stole"), "the status should say so: %s" % main.status_label.text)
+	_free_main(root, main)
+
+func test_twins_rival(root: Window) -> void:
+	var main := _with_twist(root, "twins")
+	main._on_cell_pressed(4)
+	_expect_eq(main.board.count(2), 1, "an ordinary Twins turn is one mark")
+	# Skip ahead so the computer's next turn is the one with the extra mark.
+	main._twins_turns = RunState.TWINS_EVERY - 1
+	main._on_cell_pressed(main.board.find(0))
+	_expect_eq(main.board.count(2), 3, "every TWINS_EVERY-th turn the Twins place two")
+	_expect_eq(main.current_player, 1, "then it's your turn again")
+	_free_main(root, main)
+
+func test_shifter_rival(root: Window) -> void:
+	var main := _with_twist(root, "shifter")
+	_expect_eq(main.shifts_left[2], RunState.SHIFTER_ARROWS, "the Shifter should carry extra arrows")
+	_free_main(root, main)
+
+func test_gravity_boss_rule(root: Window) -> void:
+	var main := _with_twist(root, "", "gravity")
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(1)
+	_expect_eq(main.board[1], 0, "a mark placed at the top shouldn't stay there")
+	_expect_eq(main.board[7], 1, "it should fall to the bottom of its column")
+	main.ai_move_delay = 0.0
+	main.current_player = 2
+	main._maybe_schedule_ai()
+	for i in range(main.board.size()):
+		if int(main.board[i]) == 2:
+			_expect_true(i + 3 >= 9 or int(main.board[i + 3]) != 0,
+				"the computer's mark at %d should be resting on something" % i)
+	_free_main(root, main)
+
+func test_fog_boss_rule(root: Window) -> void:
+	var main := _with_twist(root, "", "fog")
+	main.ai_move_delay = 60.0
+	main.board[8] = 2
+	main.board[0] = 1
+	main._refresh_cells()
+	main._update_status()
+	_expect_true(main.cells[8].fogged, "an O mark far from your marks should be fogged")
+	_expect_eq(main.cells[8].text, "", "and hidden")
+	_expect_false(main.cells[8].disabled, "a fogged cell shouldn't give itself away by being unclickable")
+	main._on_cell_pressed(8)
+	_expect_true(main.status_label.text.contains("fog"), "clicking it should hint at something hidden")
+	main.board[4] = 1
+	main._refresh_cells()
+	main._update_status()
+	_expect_false(main.cells[8].fogged, "a mark next to one of yours should show")
+	_expect_eq(main.cells[8].text, "O", "and be drawn")
+	main.board[4] = 0
+	main._refresh_cells()
+	main._update_status()
+	main._end_round(RunState.PLAYER)
+	_expect_false(main.cells[8].fogged, "the fog should lift when the round ends")
+	_free_main(root, main)
+
+func test_quake_boss_rule(root: Window) -> void:
+	var main := _with_twist(root, "", "quake")
+	_expect_eq(main._quake_countdown, RunState.QUAKE_EVERY, "the quake countdown should start full")
+	_expect_true(main.run_rule_label.text.contains("Next:"), "the run bar should announce the next quake")
+	var dir: String = main._quake_dir
+	# Stand back so the computer's moves are ours to count: three turns.
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(4)        # turn 1 (X)
+	main.board[0] = 2
+	main._refresh_cells()
+	var before: Array = main.board.duplicate()
+	main._resolve_board(true)       # turn 2 (stands in for O)
+	_expect_eq(str(main.board), str(before), "no quake before the countdown runs out")
+	main._on_cell_pressed(main.board.find(0))   # turn 3: the quake goes off
+	_expect_eq(main._quake_countdown, RunState.QUAKE_EVERY, "the countdown should reset after a quake")
+	_expect_true(main.status_label.text.contains("Quake"), "the status should report the quake: %s" % main.status_label.text)
+	_expect_true(dir in GameLogic.SHIFT_DIRECTIONS, "the quake direction should be a real direction")
+	_free_main(root, main)
+
+func test_curses_in_play(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run.add_curse("crooked")
+	main.run.add_curse("rival_edge")
+	_replay_round(main)
+	for pattern in main.win_patterns:
+		if GameLogic.pattern_player(pattern) == 1 and GameLogic.is_diagonal_line(pattern, 3):
+			failures.append("Crooked Lines should drop your diagonal %s" % str(pattern["id"]))
+			break
+	var their_diagonals := 0
+	for pattern in main.win_patterns:
+		if GameLogic.pattern_player(pattern) == 2 and GameLogic.is_diagonal_line(pattern, 3):
+			their_diagonals += 1
+	_expect_eq(their_diagonals, 2, "the computer's diagonals still count")
+	_expect_eq(main.round_points[2], 1, "Rival's Edge should give the computer a point to start")
+	_expect_true(main.run_relics_label.text.contains("Crooked Lines"), "the run bar should list curses")
+	_free_main(root, main)
+
+# A run on round 2 (4x4, 3 in a row, first to 6) on a neutral board: no
+# terrain, no rival, nothing pre-placed. Tests about relics and terrain
+# shouldn't be thrown by a gold tile, the Hoarder's marks, or the Mirror
+# answering their moves.
 func _make_round2_main(root: Window) -> Node:
 	var main := _make_run_main(root, 1)
 	main._end_round(RunState.PLAYER)
 	main._skip_reward()
-	_clear_terrain(main)
+	_go_to_next_fight(main)
+	_neutralize(main)
 	return main
+
+func _neutralize(main: Node) -> void:
+	main._rival = ""
+	main._boss_rule = ""
+	main._steals_left = 0
+	main._ai_extra = 0
+	for i in range(main.board.size()):
+		main.board[i] = 0
+	_clear_terrain(main)
+	main._refresh_cells()
 
 func _clear_terrain(main: Node) -> void:
 	main.tiles = []
@@ -992,6 +1190,7 @@ func _make_run_main_at(root: Window, seed_value: int, name_part: String) -> Node
 			break
 		main._end_round(RunState.PLAYER)
 		main._skip_reward()
+		_go_to_next_fight(main)
 	return main
 
 # ---------------------------------------------------------------------------
@@ -1122,6 +1321,260 @@ func _make_item_main(root: Window, item: String) -> Node:
 
 func _o_cell(main: Node) -> int:
 	return main.board.find(2)
+
+# ---------------------------------------------------------------------------
+# The map and economy
+# ---------------------------------------------------------------------------
+
+# A run that has won round 1 and is standing at the first fork.
+func _at_first_fork(root: Window, seed_value: int = 1) -> Node:
+	var main := _make_run_main(root, seed_value)
+	main._end_round(RunState.PLAYER)
+	main._skip_reward()
+	return main
+
+# Pick the fork's stop of `kind`, returning its index or -1.
+func _pick(main: Node, kind: String) -> int:
+	var nodes: Array = main.run.fork_nodes()
+	for j in range(nodes.size()):
+		if String(nodes[j]["type"]) == kind:
+			main._on_map_node_pressed(j)
+			return j
+	failures.append("this fork has no %s" % kind)
+	return -1
+
+func test_the_fork_shows_the_map(root: Window) -> void:
+	var main := _at_first_fork(root)
+	_expect_true(main.map_overlay.visible, "after the reward the map should show")
+	_expect_true(main._choosing, "waiting for a pick")
+	_expect_false(main.map_close_button.visible, "with no way to close it before picking")
+	var clickable := 0
+	for row in main.map_layers.get_children():
+		for chip in row.get_children():
+			if not (chip as Button).disabled:
+				clickable += 1
+	_expect_eq(clickable, main.run.fork_nodes().size(), "only this fork's stops can be picked")
+	_expect_true(main.run_hearts_label.text.contains("coins"), "the run bar should show your coins")
+	_free_main(root, main)
+
+func test_map_button_shows_the_road(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run_map_button.pressed.emit()
+	_expect_true(main.map_overlay.visible, "the Map button should show the road")
+	_expect_true(main.map_close_button.visible, "just to look: it can be closed")
+	main._on_map_node_pressed(0)
+	_expect_false(main.run.at_fork(), "looking can't pick a stop")
+	main._on_map_closed()
+	_expect_false(main.map_overlay.visible, "Close should hide it")
+	_free_main(root, main)
+
+func test_shop_stop(root: Window) -> void:
+	var main := _at_first_fork(root)
+	main.run.coins = 50
+	_pick(main, "shop")
+	_expect_true(main.node_dialog.visible, "picking the shop should open it")
+	_expect_eq(main.node_options.get_child_count(), main.run.shop.size(), "one row per thing for sale")
+	var price: int = main.run.shop[0]["price"]
+	main._on_buy(0)
+	_expect_eq(main.run.coins, 50 - price, "buying should spend coins")
+	_expect_true(main.run_hearts_label.text.contains("%d coins" % (50 - price)), "and the run bar should follow")
+	var buy_button: Button = main.node_options.get_child(0).get_child(1)
+	_expect_true(buy_button.disabled, "a sold slot can't be bought again")
+	main._on_node_left()
+	_expect_false(main.node_dialog.visible, "leaving closes the shop")
+	_expect_eq(main.grid_cols, int(RunState.ROUNDS[1]["cols"]), "and the next fight starts")
+	_free_main(root, main)
+
+func test_event_stop(root: Window) -> void:
+	var main := _at_first_fork(root)
+	_pick(main, "event")
+	var event_id: String = main._event_id
+	_expect_true(main.node_dialog.visible, "picking the event should open it")
+	_expect_eq(main.node_dialog.title, String(RunState.EVENTS[event_id]["title"]), "titled with the event")
+	var last: int = main.node_options.get_child_count() - 1
+	main._on_event_choice(last)
+	_expect_eq(main.node_options.get_child_count(), 0, "once chosen, the choices are gone")
+	_expect_eq(main.node_dialog.ok_button_text, "Continue", "and it's time to move on")
+	main._on_node_left()
+	_expect_false(main.game_over, "then the next fight starts")
+	_free_main(root, main)
+
+func test_rest_stop(root: Window) -> void:
+	var main := _at_first_fork(root)
+	main.run.hearts = 2
+	_pick(main, "rest")
+	main._on_rest_choice(main.run.rest_options()[0])
+	_expect_eq(main.run.hearts, 2 + RunState.REST_HEAL, "resting should heal")
+	main._on_node_left()
+	_expect_eq(main.run.round_number(), 2, "then on to round 2")
+	_free_main(root, main)
+
+# Fork 2, after round 2, always offers an elite.
+func _at_elite_fork(root: Window) -> Node:
+	var main := _at_first_fork(root, 2)
+	_go_to_next_fight(main)
+	main._end_round(RunState.PLAYER)
+	main._skip_reward()
+	return main
+
+func test_elite_stop(root: Window) -> void:
+	var main := _at_elite_fork(root)
+	_pick(main, "elite")
+	var spec: Dictionary = main.run.current_round()
+	_expect_true(String(spec["name"]).begins_with("Elite: "), "picking the elite should start it")
+	_expect_eq(main.ai_level, AIPlayer.HARD, "against the Hard computer")
+	_expect_eq(main.points_target, int(spec["target"]), "to the elite's higher target")
+	_expect_eq(main._rival, String(spec["rival_id"]), "with its rival")
+	_expect_true(main.run_round_label.text.begins_with("Elite"), "the run bar should say it's an elite")
+	main._end_round(RunState.PLAYER)
+	_expect_true(main.reward_dialog.visible, "beating it should offer rewards")
+	_expect_true(main.reward_dialog.title.contains("two"), "two of them")
+	main._take_reward(0)
+	_expect_true(main.reward_dialog.visible, "after the first, the screen stays for the second")
+	main._take_reward(0)
+	_expect_false(main.reward_dialog.visible, "after the second it closes")
+	_expect_eq(String(main.run.current_round()["name"]), String(RunState.ROUNDS[2]["name"]), "and round 3 starts")
+	_expect_false(main.game_over, "ready to play")
+	_free_main(root, main)
+
+func test_elite_loss_moves_on(root: Window) -> void:
+	var main := _at_elite_fork(root)
+	_pick(main, "elite")
+	main._end_round(RunState.COMPUTER)
+	_expect_eq(main.run_result_dialog.title, "Elite lost", "losing should say so")
+	main._on_run_result_closed()
+	_expect_eq(String(main.run.current_round()["name"]), String(RunState.ROUNDS[2]["name"]),
+		"an elite isn't replayed: round 3 starts")
+	_free_main(root, main)
+
+func test_blowouts_cost_more(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.round_points = {1: 0, 2: 9}
+	main._end_round(RunState.COMPUTER)
+	_expect_eq(main.run.hearts, RunState.STARTING_HEARTS - RunState.MAX_LOSS_DAMAGE, "a 9-0 loss should cost the most")
+	_expect_true(main.run_result_dialog.dialog_text.contains("%d hearts" % RunState.MAX_LOSS_DAMAGE),
+		"the result should say how many: %s" % main.run_result_dialog.dialog_text)
+	_free_main(root, main)
+
+func test_map_fits_the_screen(root: Window) -> void:
+	var main := _at_first_fork(root)
+	var panel: Control = main.get_node("MapOverlay/MapCenter/MapPanel")
+	var needed: Vector2 = panel.get_combined_minimum_size()
+	var design := _design_viewport()
+	_expect_true(needed.y <= design.y and needed.x <= design.x,
+		"the map needs %s but the design viewport is %s" % [str(needed), str(design)])
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Progress between runs
+# ---------------------------------------------------------------------------
+
+# A Main whose profile starts empty (the session's test profile is wiped).
+# Never the real profile: if the runner hasn't redirected the session, this
+# records a failure and leaves the file alone.
+func _fresh_profile_main(root: Window) -> Node:
+	var file := Profile.session_path()
+	if file == Profile.DEFAULT_PATH:
+		failures.append("refusing to wipe the real profile: the runner didn't redirect it")
+	elif FileAccess.file_exists(file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	var main := _make_main(root)
+	main.run_result_delay = 0.0
+	return main
+
+func test_start_screen_with_a_fresh_profile(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main._on_run_button_pressed()
+	_expect_true(main.run_start_dialog.visible, "Start Run should open its screen")
+	_expect_eq(main.run_character_option.item_count, 1, "only the Novice to pick at first")
+	_expect_eq(main.run_tier_option.item_count, 1, "and only the standard tier")
+	_expect_true(main.run_unlocks_label.text.contains("Lucky Charm"), "it should say what's still to unlock")
+	_expect_true(main.run_character_text.text.contains("standard"), "and describe the character")
+	main.run_start_dialog.hide()
+	_free_main(root, main)
+
+func test_daily_run_option(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main._on_run_button_pressed()
+	main.run_daily_check.button_pressed = true
+	_expect_true(main.run_character_option.disabled, "a daily run has no character choice")
+	_expect_false(main.run_seed_edit.editable, "or seed")
+	main._on_run_start_confirmed()
+	var today := RunState.today_key()
+	_expect_eq(main.run.run_seed, RunState.daily_seed(today), "it should play today's seed")
+	_expect_eq(main.run.daily_key, today, "and know it's a daily run")
+	_expect_eq(main.run.locked.size(), 0, "with everything unlocked")
+	_expect_true(main.run_seed_label.text.contains("Daily"), "the run bar should say so")
+	_free_main(root, main)
+
+func test_starting_a_run_is_saved(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main._on_run_button_pressed()
+	main._on_run_start_confirmed()
+	_expect_eq(main.profile.runs_started, 1, "starting a run counts it")
+	_expect_true(main.run.locked.has("lucky_charm"), "a normal run keeps locked things out")
+	_free_main(root, main)
+	var again := _make_main(root)
+	_expect_eq(again.profile.runs_started, 1, "and it's saved for next time")
+	_free_main(root, again)
+
+func test_a_finished_run_unlocks_and_saves(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main.start_run(3, {"locked": main.profile.locked_ids()})
+	main.run.hearts = 1
+	main._end_round(RunState.COMPUTER)
+	_expect_eq(main.run_result_dialog.title, "Run over", "losing the last heart ends the run")
+	var text: String = main.run_result_dialog.dialog_text
+	_expect_true(text.contains("Score:"), "the result should give a score: %s" % text)
+	_expect_true(text.contains("Unlocked Relic: Lucky Charm"), "and say what it unlocked: %s" % text)
+	main._on_run_result_closed()
+	_free_main(root, main)
+	var again := _make_main(root)
+	_expect_eq(again.profile.runs_finished, 1, "the finished run is saved")
+	_expect_true(again.profile.unlocks.has("lucky_charm"), "and so is the unlock")
+	_free_main(root, again)
+
+func test_characters_from_the_start_screen(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main.profile.unlocks = ["architect", "gambler"]
+	main.profile.tier_unlocked = 2
+	main._on_run_button_pressed()
+	_expect_eq(main.run_character_option.item_count, 3, "unlocked characters show up")
+	_expect_eq(main.run_tier_option.item_count, 3, "and tiers up to the one you've opened")
+	_expect_eq(main.run_tier_option.get_selected_id(), 2, "the top tier is picked to start with")
+	for i in range(main.run_character_option.item_count):
+		if String(main.run_character_option.get_item_metadata(i)) == "gambler":
+			main.run_character_option.select(i)
+	main.run_tier_option.select(0)
+	main._on_run_start_confirmed()
+	_expect_eq(main.run.character, "gambler", "the picked character should play")
+	_expect_eq(main.run.coins, 12, "with their loadout")
+	_expect_eq(main.bonus_mode, main.BonusMode.RANDOM, "the Gambler's rounds have random ★ cells")
+	_expect_true(main.run_seed_label.text.contains("The Gambler"), "the run bar names the character")
+	_free_main(root, main)
+
+func test_start_screen_fits(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main._on_run_button_pressed()
+	var dialog: Window = main.run_start_dialog
+	var needed: Vector2 = dialog.get_contents_minimum_size()
+	var design := _design_viewport()
+	_expect_true(dialog.size.y >= needed.y and dialog.size.y <= design.y,
+		"the Start Run screen (%s) should fit its contents (%s) and the screen" % [str(dialog.size), str(needed)])
+	main.run_start_dialog.hide()
+	_free_main(root, main)
+
+# After a round's reward the road forks: take the first stop that isn't an
+# elite, and leave it straight away, so the next fight starts.
+func _go_to_next_fight(main: Node) -> void:
+	if main.run == null or not main.run.at_fork():
+		return
+	var nodes: Array = main.run.fork_nodes()
+	for j in range(nodes.size()):
+		if String(nodes[j]["type"]) != "elite":
+			main._on_map_node_pressed(j)
+			main._on_node_left()
+			return
 
 # A Main with a run already started from `seed_value`, with the computer and
 # the result screen both acting immediately.

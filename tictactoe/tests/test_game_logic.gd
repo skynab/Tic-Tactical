@@ -75,6 +75,11 @@ func run_all() -> Array:
 	test_apply_tiles()
 	test_board_full_ignores_closed_cells()
 	test_rotate_loses_pieces_on_closed_cells()
+	# Rival and boss-rule helpers
+	test_mirror_cell()
+	test_drop_cell()
+	test_landing_cells()
+	test_is_diagonal_line()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -712,6 +717,44 @@ func test_rotate_loses_pieces_on_closed_cells() -> void:
 	var tiles := ["", "", "wall", "", "", "", "", "", ""]
 	var turned := GameLogic.rotate_board([1, 0, 0, 0, 0, 0, 0, 0, 0], 3, tiles)
 	_expect_eq(turned.count(1), 0, "a piece turned onto a wall should be lost")
+
+# ---------------------------------------------------------------------------
+# Rival and boss-rule helpers
+# ---------------------------------------------------------------------------
+
+func test_mirror_cell() -> void:
+	_expect_eq(GameLogic.mirror_cell(0, 3, 3), 8, "top-left mirrors to bottom-right")
+	_expect_eq(GameLogic.mirror_cell(4, 3, 3), 4, "the center of a 3x3 is its own mirror")
+	_expect_eq(GameLogic.mirror_cell(1, 4, 4), 14, "on a 4x4, cell 1 mirrors to 14")
+
+# A 3x3 column-by-column: Gravity marks fall until they land on something.
+func test_drop_cell() -> void:
+	var board := [0, 0, 0, 0, 0, 0, 0, 0, 0]
+	_expect_eq(GameLogic.drop_cell(board, 3, 3, 0, []), 6, "an empty column drops to the bottom")
+	board[7] = 1
+	_expect_eq(GameLogic.drop_cell(board, 3, 3, 1, []), 4, "a mark lands on the one below it")
+	_expect_eq(GameLogic.drop_cell(board, 3, 3, 7, []), -1, "a taken cell can't be dropped from")
+	var walled := ["", "", "", "", "", "wall", "", "", ""]
+	_expect_eq(GameLogic.drop_cell(board, 3, 3, 2, walled), 2, "a mark rests on a wall")
+	var holed := ["", "", "", "", "", "", "", "", "pit"]
+	_expect_eq(GameLogic.drop_cell([0, 0, 0, 0, 0, 0, 0, 0, 0], 3, 3, 2, holed), -1,
+		"a mark that would fall into a pit can't be placed")
+
+func test_landing_cells() -> void:
+	var board := [0, 0, 0, 0, 0, 0, 1, 0, 0]
+	var landing := GameLogic.landing_cells(board, 3, 3, [])
+	landing.sort()
+	_expect_array_eq(landing, [3, 7, 8], "only resting cells can be landed on")
+
+func test_is_diagonal_line() -> void:
+	var lines := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	var diagonals := 0
+	for pattern in lines:
+		if GameLogic.is_diagonal_line(pattern, 3):
+			diagonals += 1
+	_expect_eq(diagonals, 2, "a 3x3 has exactly two diagonal lines")
+	var corners := GameLogic.build_patterns(3, 3, 3, {"corners": {"enabled": true, "points": 2}})
+	_expect_false(GameLogic.is_diagonal_line(corners[0], 3), "only lines can be diagonal lines")
 
 # ---------------------------------------------------------------------------
 # Tiny assertion helpers — each records a failure instead of aborting so one

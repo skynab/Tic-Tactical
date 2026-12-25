@@ -168,6 +168,19 @@ var run_seed_edit: LineEdit
 var run_result_dialog: AcceptDialog
 var run_abandon_dialog: ConfirmationDialog
 
+# ---- Progress between runs ----
+# Your saved profile: unlocks, difficulty tiers, bests (see Profile.gd).
+var profile: Profile
+var run_character_option: OptionButton
+var run_character_text: Label
+var run_tier_option: OptionButton
+var run_tier_text: Label
+var run_daily_check: CheckBox
+var run_profile_label: Label
+var run_unlocks_label: Label
+# True once the current run's result has gone into the profile.
+var _run_recorded := false
+
 # ---- Run build: per-side shapes, relics, items, rewards ----
 # During a run each side scores its own shapes: {1: config, 2: config}, each
 # a GameLogic.build_patterns config. Empty in free play, where both sides
@@ -207,13 +220,39 @@ var run_rule_label: Label
 var _last_placement := -1
 # The Thief: steals it may still make this round.
 var _steals_left := 0
-# The Twins: placements they still have this turn after the one in hand.
+# The Twins: placements they still have this turn after the one in hand,
+# whether the next one is the turn's second (which lands at random), and how
+# many turns they've had (the extra mark comes every other turn).
 var _ai_extra := 0
+var _twins_second := false
+var _twins_turns := 0
+# How much better (in AIPlayer score) the Mirror's own move has to be before
+# it stops copying you: a couple of points' worth, so it still copies small
+# stuff but deals with threats and takes wins.
+const MIRROR_SLACK := 25.0
 # Quake: turns until the board lurches, and which way it will go.
 var _quake_countdown := 0
 var _quake_dir := ""
 var _quake_rng := RandomNumberGenerator.new()
 const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
+
+# ---- The map, and its shops, events and rests (runs) ----
+var map_overlay: Control
+var map_hint: Label
+var map_layers: VBoxContainer
+var map_close_button: Button
+var run_map_button: Button
+# True while the map is waiting for you to pick where to go.
+var _choosing := false
+# The shop / event / rest screen, and what it's showing.
+var node_dialog: AcceptDialog
+var node_text: Label
+var node_options: VBoxContainer
+var _node_open := false
+var _node_kind := ""
+var _event_id := ""
+# True once an event or rest choice has been made, so it can't be made twice.
+var _node_done := false
 var items_row: HBoxContainer
 var reward_dialog: AcceptDialog
 var reward_intro_label: Label
@@ -439,6 +478,17 @@ func _ready() -> void:
 	run_start_dialog = $RunStartDialog
 	run_intro_label = $RunStartDialog/RunStartBox/RunIntroLabel
 	run_intro_label.text = _run_intro_text()
+	profile = Profile.open()
+	run_character_option = $RunStartDialog/RunStartBox/RunCharacterRow/RunCharacterOption
+	run_character_text = $RunStartDialog/RunStartBox/RunCharacterText
+	run_tier_option = $RunStartDialog/RunStartBox/RunTierRow/RunTierOption
+	run_tier_text = $RunStartDialog/RunStartBox/RunTierText
+	run_daily_check = $RunStartDialog/RunStartBox/RunDailyCheck
+	run_profile_label = $RunStartDialog/RunStartBox/RunProfileLabel
+	run_unlocks_label = $RunStartDialog/RunStartBox/RunUnlocksLabel
+	run_character_option.item_selected.connect(_refresh_start_texts.unbind(1))
+	run_tier_option.item_selected.connect(_refresh_start_texts.unbind(1))
+	run_daily_check.toggled.connect(_refresh_start_texts.unbind(1))
 	run_seed_edit = $RunStartDialog/RunStartBox/RunSeedRow/RunSeedEdit
 	# Enter in the seed box starts the run, like pressing Start Run.
 	run_start_dialog.register_text_enter(run_seed_edit)
@@ -465,6 +515,28 @@ func _ready() -> void:
 	# get stuck behind a dismissed reward screen.
 	reward_dialog.confirmed.connect(_skip_reward)
 	reward_dialog.canceled.connect(_skip_reward)
+	# The map and its stops.
+	map_overlay = $MapOverlay
+	map_hint = $MapOverlay/MapCenter/MapPanel/MapBox/MapHint
+	map_layers = $MapOverlay/MapCenter/MapPanel/MapBox/MapLayers
+	map_close_button = $MapOverlay/MapCenter/MapPanel/MapBox/MapCloseButton
+	map_close_button.pressed.connect(_on_map_closed)
+	# A solid panel, so the game behind doesn't show through the road.
+	var map_style := StyleBoxFlat.new()
+	map_style.bg_color = Color(0.11, 0.11, 0.15)
+	map_style.border_color = Color(0.34, 0.34, 0.44)
+	map_style.set_border_width_all(1)
+	map_style.set_corner_radius_all(12)
+	map_style.set_content_margin_all(18)
+	$MapOverlay/MapCenter/MapPanel.add_theme_stylebox_override("panel", map_style)
+	run_map_button = $VBox/RunRow/RunMapButton
+	run_map_button.pressed.connect(_show_map.bind(false))
+	node_dialog = $NodeDialog
+	node_text = $NodeDialog/NodeBox/NodeTextLabel
+	node_options = $NodeDialog/NodeBox/NodeOptions
+	# Leaving (the dialog's button, or closing it) moves on down the road.
+	node_dialog.confirmed.connect(_on_node_left)
+	node_dialog.canceled.connect(_on_node_left)
 
 	# Multiplayer UI + autoload wiring.
 	mp_host_button = $VBox/MPRow/HostButton
@@ -690,6 +762,7 @@ func _on_cell_pressed(index: int) -> void:
 	elif _ai_extra > 0 and current_player == AI_SIDE:
 		# The Twins' first mark of the turn: the second comes next.
 		_ai_extra -= 1
+		_twins_second = true
 		advance = false
 	_resolve_board(advance)
 
@@ -737,8 +810,13 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		# Extra placements are for the turn they were granted in.
 		_extra_placements = 0
 		_cancel_targeting()
-		# The Twins get two marks every turn.
-		_ai_extra = 1 if _rival == "twins" and current_player == AI_SIDE else 0
+		# The Twins get a second (random) mark every TWINS_EVERY-th turn.
+		# Tempo is everything on these boards, so even that is a real edge.
+		_ai_extra = 0
+		if _rival == "twins" and current_player == AI_SIDE:
+			_twins_turns += 1
+			if _twins_turns % RunState.TWINS_EVERY == 0:
+				_ai_extra = 1
 		# Quake: count the turn, and lurch the board when it's time.
 		if _boss_rule == "quake":
 			_quake_countdown -= 1
@@ -856,16 +934,25 @@ func _take_ai_turn(token: int) -> void:
 	for idx in bonus_armed:
 		if bonus_armed[idx]:
 			armed.append(int(idx))
-	# The Mirror answers your placement on the opposite cell when it's free;
-	# otherwise it thinks for itself.
+	var state := _ai_state(armed)
 	var move: Dictionary = {}
-	if _rival == "mirror" and _last_placement >= 0:
+	# The Twins: one aims, the other (the turn's second mark) lands at random.
+	if _rival == "twins" and _ai_extra == 0 and _twins_second:
+		move = _random_placement()
+	_twins_second = false
+	if move.is_empty():
+		move = AIPlayer.choose_move(state, ai_rng)
+	# The Mirror answers your placement on the opposite cell when it's free,
+	# unless that would mean ignoring a threat or a win: when its own best
+	# move beats the mirrored one by MIRROR_SLACK or more, it plays that.
+	if _rival == "mirror" and _last_placement >= 0 and String(move.get("type", "")) != "":
 		var mirror := GameLogic.mirror_cell(_last_placement, grid_cols, grid_rows)
 		if board[mirror] == 0 and GameLogic.is_open(tiles, mirror):
-			move = {"type": "place", "index": mirror}
+			var mirrored := {"type": "place", "index": mirror}
+			var profile: Dictionary = AIPlayer.PROFILES.get(ai_level, AIPlayer.PROFILES[AIPlayer.MEDIUM])
+			if AIPlayer.score_move(state, move, profile) - AIPlayer.score_move(state, mirrored, profile) < MIRROR_SLACK:
+				move = mirrored
 	_last_placement = -1
-	if move.is_empty():
-		move = _choose_ai_move(armed)
 	if move.is_empty():
 		return
 	_ai_acting = true
@@ -878,9 +965,9 @@ func _take_ai_turn(token: int) -> void:
 			_on_cell_pressed(int(move["index"]))
 	_ai_acting = false
 
-# AIPlayer's pick for the computer, with the round's rival and boss rule.
-func _choose_ai_move(armed: Array) -> Dictionary:
-	return AIPlayer.choose_move({
+# What AIPlayer is told about the round, with its rival and boss rule.
+func _ai_state(armed: Array) -> Dictionary:
+	return {
 		"board": board,
 		"cols": grid_cols,
 		"rows": grid_rows,
@@ -899,7 +986,19 @@ func _choose_ai_move(armed: Array) -> Dictionary:
 		"gravity": _boss_rule == "gravity",
 		"steals_left": _steals_left,
 		"shift_cost": RunState.SHIFTER_SHIFT_COST if _rival == "shifter" else AIPlayer.SHIFT_COST,
-	}, ai_rng)
+	}
+
+# A placement on a random free cell (the Twins' second mark), or {} if the
+# board has no free cell.
+func _random_placement() -> Dictionary:
+	var free: Array = []
+	for i in range(board.size()):
+		if int(board[i]) == 0 and GameLogic.is_open(tiles, i):
+			if _boss_rule != "gravity" or GameLogic.drop_cell(board, grid_cols, grid_rows, i, tiles) == i:
+				free.append(i)
+	if free.is_empty():
+		return {}
+	return {"type": "place", "index": int(free[ai_rng.randi_range(0, free.size() - 1)])}
 
 # The Thief turns one of your marks into its own; that's its turn.
 func _ai_steal(index: int) -> void:
@@ -965,21 +1064,107 @@ func _on_run_button_pressed() -> void:
 	if multiplayer_enabled:
 		return
 	run_seed_edit.text = ""
+	_fill_start_dialog()
 	run_start_dialog.popup_centered()
 
-func _on_run_start_confirmed() -> void:
-	start_run(RunState.parse_seed(run_seed_edit.text))
+# Fill the Start Run screen from the profile: the characters and tiers you've
+# unlocked, your record, and what's still to unlock.
+func _fill_start_dialog() -> void:
+	run_character_option.clear()
+	var ids: Array = profile.characters()
+	for i in range(ids.size()):
+		run_character_option.add_item(String(RunState.CHARACTERS[ids[i]]["name"]), i)
+		run_character_option.set_item_metadata(i, ids[i])
+	run_character_option.select(0)
+	run_tier_option.clear()
+	for t in range(profile.tier_unlocked + 1):
+		run_tier_option.add_item(String(RunState.TIERS[t]["name"]), t)
+	# Default to the highest tier you've opened: that's the climb.
+	run_tier_option.select(profile.tier_unlocked)
+	run_daily_check.button_pressed = false
+	var today := RunState.today_key()
+	var best := profile.daily_best(today)
+	run_profile_label.text = "Runs %d · Wins %d · Best score %d · Today's daily best: %s" % [
+		profile.runs_finished, profile.runs_won, profile.best_score,
+		str(best) if best >= 0 else "none yet"]
+	var pending: Array = []
+	for m in profile.pending_milestones():
+		pending.append("%s (%s)" % [m["label"], String(m["goal"]).trim_suffix(".").to_lower()])
+	run_unlocks_label.text = ("Still to unlock: " + "; ".join(pending) + ".") if not pending.is_empty() else "Everything's unlocked."
+	_refresh_start_texts()
 
-# Begin a run from `seed_value`, or from a random seed when it's 0.
-func start_run(seed_value: int = 0) -> void:
+func _refresh_start_texts() -> void:
+	var daily := run_daily_check.button_pressed
+	# A daily run is the same for everyone: no character, tier or seed choice.
+	run_character_option.disabled = daily
+	run_tier_option.disabled = daily
+	run_seed_edit.editable = not daily
+	var character := _picked_character()
+	run_character_text.text = String(RunState.CHARACTERS[character]["text"])
+	var t := _picked_tier()
+	var lines: Array = []
+	for i in range(1, t + 1):
+		lines.append(String(RunState.TIERS[i]["text"]))
+	run_tier_text.text = " ".join(lines) if not lines.is_empty() else String(RunState.TIERS[0]["text"])
+
+func _picked_character() -> String:
+	if run_daily_check.button_pressed or run_character_option.selected < 0:
+		return "novice"
+	return String(run_character_option.get_item_metadata(run_character_option.selected))
+
+func _picked_tier() -> int:
+	if run_daily_check.button_pressed or run_tier_option.selected < 0:
+		return 0
+	return run_tier_option.get_selected_id()
+
+func _on_run_start_confirmed() -> void:
+	# OK closes the dialog itself; this covers being called any other way.
+	if run_start_dialog.visible:
+		run_start_dialog.hide()
+	if run_daily_check.button_pressed:
+		var today := RunState.today_key()
+		start_run(RunState.daily_seed(today), {"character": "novice", "tier": 0, "locked": [], "daily": today})
+		return
+	start_run(RunState.parse_seed(run_seed_edit.text), {
+		"character": _picked_character(),
+		"tier": _picked_tier(),
+		"locked": profile.locked_ids(),
+	})
+
+# Begin a run from `seed_value`, or from a random seed when it's 0, with
+# RunState `options` (character, tier, locks, daily).
+func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 	if run != null or multiplayer_enabled:
 		return
 	if seed_value == 0:
 		seed_value = RunState.random_seed(rng)
 	_free_play_settings = _capture_settings()
-	run = RunState.new(seed_value)
+	run = RunState.new(seed_value, options)
+	_run_recorded = false
+	profile.record_start()
+	profile.save()
 	_start_run_round()
 	_update_mp_ui()
+
+# Put a finished run into the profile (once) and say what it earned: the
+# score, anything unlocked, a new difficulty tier, a daily best.
+func _record_finished_run() -> String:
+	if _run_recorded or run == null or not run.is_over():
+		return ""
+	_run_recorded = true
+	var record := profile.record_run(run)
+	profile.save()
+	var text := "\n\nScore: %d" % int(record["score"])
+	if bool(record["daily_best"]):
+		text += " (your best for today's daily run)"
+	elif run.daily_key == "" and int(record["score"]) >= profile.best_score:
+		text += " (your best yet)"
+	text += "."
+	for m in record["unlocked"]:
+		text += "\nUnlocked %s." % m["label"]
+	if int(record["tier_up"]) > 0:
+		text += "\nNew difficulty open: %s." % RunState.TIERS[int(record["tier_up"])]["name"]
+	return text
 
 # Set up the run's current round on a fresh board.
 func _start_run_round() -> void:
@@ -1042,6 +1227,12 @@ func end_run() -> void:
 		run_result_dialog.hide()
 	if reward_dialog != null and reward_dialog.visible:
 		reward_dialog.hide()
+	_choosing = false
+	_node_open = false
+	if map_overlay != null:
+		map_overlay.visible = false
+	if node_dialog != null and node_dialog.visible:
+		node_dialog.hide()
 	# Back to both sides sharing the free-play shapes, with no twists.
 	_round_shape_configs = {}
 	_rival = ""
@@ -1061,7 +1252,15 @@ func end_run() -> void:
 func _record_run_round(winner: int) -> void:
 	if run == null or run.is_over():
 		return
-	run.record_result(winner)
+	# The margin sets what a win pays and what a loss costs.
+	var margin := 0
+	if winner == RunState.PLAYER:
+		margin = int(round_points.get(1, 0)) - int(round_points.get(2, 0))
+	elif winner == RunState.COMPUTER:
+		margin = int(round_points.get(2, 0)) - int(round_points.get(1, 0))
+	run.record_result(winner, margin)
+	# Hearts and coins have changed: show it now, not at the next round.
+	_update_run_ui()
 	_run_token += 1
 	var token := _run_token
 	if run_result_delay <= 0.0 or not is_inside_tree():
@@ -1072,8 +1271,8 @@ func _record_run_round(winner: int) -> void:
 func _show_run_result(token: int) -> void:
 	if token != _run_token or run == null:
 		return
-	# A round won mid-run goes straight to choosing a reward.
-	if run.last_outcome == RunState.ROUND_WON and not run.offers.is_empty():
+	# A round or elite won mid-run goes straight to choosing a reward.
+	if run.last_outcome in [RunState.ROUND_WON, RunState.ELITE_WON] and not run.offers.is_empty():
 		_show_rewards()
 		return
 	var played: Dictionary = run.last_round()
@@ -1089,15 +1288,22 @@ func _show_run_result(token: int) -> void:
 				played["name"], run.round_number(), run.round_count(), next["name"],
 				run.describe(next)]
 			ok = "Next round"
-		RunState.ROUND_LOST:
-			title = "Round lost"
+		RunState.ROUND_LOST, RunState.ELITE_LOST:
+			var elite: bool = run.last_outcome == RunState.ELITE_LOST
+			title = "Elite lost" if elite else "Round lost"
+			var lost_to: String = run.current_round()["name"] if elite else played["name"]
 			if run.heart_saved:
-				text = ("%s took this one, but your Lucky Charm saved your heart (%s). The charm "
-					+ "is used up.\n\nPlay the round again.") % [played["name"], hearts]
+				text = ("%s took this one, but your Lucky Charm saved your hearts (%s). The charm "
+					+ "is used up.") % [lost_to, hearts]
 			else:
-				text = "%s took this one, and you lose a heart (%s left).\n\nPlay the round again." % [
-					played["name"], hearts]
-			ok = "Try again"
+				text = "%s took this one: %s (%s left)." % [
+					lost_to, _hearts_text(_last_damage()), hearts]
+			text += "\n\nOn down the road." if elite else "\n\nPlay the round again."
+			ok = "Continue" if elite else "Try again"
+		RunState.ELITE_DRAWN:
+			title = "Elite: draw"
+			text = "Nobody came out ahead. No hearts lost, but no reward either.\n\nOn down the road."
+			ok = "Continue"
 		RunState.ROUND_DRAWN:
 			title = "Draw"
 			text = "Nobody came out ahead, so no heart is lost. Play the round again."
@@ -1113,6 +1319,8 @@ func _show_run_result(token: int) -> void:
 				+ "to try the same run again.") % [
 					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed]
 			ok = "Back to free play"
+	# A finished run goes into your profile: score, unlocks, a new tier.
+	text += _record_finished_run()
 	run_result_dialog.title = title
 	run_result_dialog.dialog_text = text
 	run_result_dialog.ok_button_text = ok
@@ -1129,19 +1337,42 @@ func _on_run_result_closed() -> void:
 		run_result_dialog.hide()
 	if run.is_over():
 		end_run()
+	elif run.last_outcome in [RunState.ELITE_LOST, RunState.ELITE_DRAWN]:
+		# An elite is played once: on to the next fight.
+		run.finish_node()
+		_start_run_round()
 	else:
 		_start_run_round()
+
+# "lose 3 hearts", for the result screen.
+func _hearts_text(n: int) -> String:
+	return "you lose %d heart%s" % [n, "" if n == 1 else "s"]
+
+# Hearts the last loss cost, worked out from the margin it was lost by.
+func _last_damage() -> int:
+	return RunState.loss_damage(int(round_points.get(2, 0)) - int(round_points.get(1, 0)))
+
+# The next fight on the road (not an elite).
+func _next_fight_spec() -> Dictionary:
+	return RunState.ROUNDS[mini(run.round_index, RunState.ROUNDS.size() - 1)]
 
 # ---- Rewards ----
 
 # The "choose a reward" screen after a round won: one card per offer, each
 # with a Take button. The dialog's own button skips.
-func _show_rewards() -> void:
-	var next: Dictionary = run.current_round()
-	reward_dialog.title = "Round won! Choose a reward"
-	reward_intro_label.text = "You beat %s. Pick one to keep for the rest of the run.\n\nNext, round %d of %d: %s\n%s" % [
-		run.last_round()["name"], run.round_number(), run.round_count(), next["name"],
-		run.describe(next)]
+func _show_rewards(again: bool = false) -> void:
+	var next := _next_fight_spec()
+	var beaten: String = run.current_round()["name"] if run.in_elite else run.last_round()["name"]
+	if again:
+		reward_dialog.title = "Choose one more"
+	elif run.in_elite:
+		reward_dialog.title = "Elite beaten! Choose two rewards"
+	else:
+		reward_dialog.title = "Round won! Choose a reward"
+	var pay := "+%d coins (you have %d). " % [run.last_coins, run.coins] if run.last_coins > 0 and not again else ""
+	reward_intro_label.text = "You beat %s. %sPick %s to keep for the rest of the run.\n\nNext, round %d of %d: %s\n%s" % [
+		beaten, pay, "two" if run.picks_left > 1 else "one",
+		run.round_number(), run.round_count(), next["name"], run.describe(next)]
 	for child in reward_cards.get_children():
 		reward_cards.remove_child(child)
 		child.queue_free()
@@ -1202,10 +1433,15 @@ func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Cont
 func _take_reward(index: int) -> void:
 	if not _reward_open or run == null:
 		return
-	_reward_open = false
 	run.take_offer(index)
+	_update_run_ui()
+	# After an elite there's a second pick to make.
+	if not run.offers.is_empty():
+		_show_rewards(true)
+		return
+	_reward_open = false
 	reward_dialog.hide()
-	_start_run_round()
+	_after_rewards()
 
 func _skip_reward() -> void:
 	if not _reward_open or run == null:
@@ -1216,6 +1452,219 @@ func _skip_reward() -> void:
 	# any other way, so it can't linger over the next screen.
 	if reward_dialog.visible:
 		reward_dialog.hide()
+	_after_rewards()
+
+# Rewards settled: after an elite, on to the next fight; after a round, to
+# the fork in the road.
+func _after_rewards() -> void:
+	if run.in_elite:
+		run.finish_node()
+		_start_run_round()
+	elif run.at_fork():
+		_show_map(true)
+	else:
+		_start_run_round()
+
+# ---- The map ----
+
+# Show the road: every fight and fork, where you've been, and (when
+# `choosing`) the stops you can pick now. Opened by the Map button just to
+# look, in which case it can be closed.
+func _show_map(choosing: bool) -> void:
+	if run == null:
+		return
+	_choosing = choosing
+	map_hint.text = ("The road forks. Pick where to go before the next fight."
+		if choosing else "Where you've been, and what's ahead.")
+	map_close_button.visible = not choosing
+	_build_map_rows()
+	map_overlay.visible = true
+
+func _on_map_closed() -> void:
+	if _choosing:
+		return
+	map_overlay.visible = false
+
+func _build_map_rows() -> void:
+	for child in map_layers.get_children():
+		map_layers.remove_child(child)
+		child.queue_free()
+	for i in range(run.map.size()):
+		var layer: Dictionary = run.map[i]
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 10)
+		if String(layer["kind"]) == "fight":
+			var k := int(layer["round"])
+			var label := "%d. %s" % [k + 1, RunState.ROUNDS[k]["name"]]
+			var done := k < run.round_index
+			var here := i == run.layer and not run.in_elite
+			row.add_child(_map_chip(("✓ " if done else "") + label, here, done, false, Callable()))
+		else:
+			var picked := int(layer["picked"])
+			var nodes: Array = layer["nodes"]
+			for j in range(nodes.size()):
+				var open := _choosing and i == run.layer and picked < 0
+				var text := RunState.node_label(nodes[j])
+				if j == picked:
+					text = "✓ " + text
+				var dim := picked >= 0 and j != picked or i < run.layer and picked < 0
+				row.add_child(_map_chip(text, open, dim, open, _on_map_node_pressed.bind(j)))
+		map_layers.add_child(row)
+
+# One stop on the map. `lit` highlights it (where you are, or a stop you can
+# pick), `dim` greys it (passed by), and `clickable` makes it a button.
+func _map_chip(text: String, lit: bool, dim: bool, clickable: bool, on_press: Callable) -> Control:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(150, 34)
+	b.add_theme_font_size_override("font_size", 14)
+	b.disabled = not clickable
+	if clickable:
+		b.pressed.connect(on_press)
+	var style := StyleBoxFlat.new()
+	style.set_corner_radius_all(8)
+	style.set_border_width_all(2 if lit else 1)
+	style.bg_color = Color(0.2, 0.24, 0.32) if lit else Color(0.15, 0.15, 0.19)
+	style.border_color = Color(1.0, 0.85, 0.35) if lit else Color(0.32, 0.32, 0.4)
+	for state in ["normal", "disabled", "hover", "pressed"]:
+		var st: StyleBoxFlat = style.duplicate()
+		if state == "hover":
+			st.bg_color = st.bg_color.lightened(0.1)
+		b.add_theme_stylebox_override(state, st)
+	var font := Color(0.5, 0.5, 0.56) if dim else Color(0.92, 0.92, 0.96)
+	b.add_theme_color_override("font_color", font)
+	b.add_theme_color_override("font_disabled_color", font)
+	return b
+
+# You picked stop `index` at the fork.
+func _on_map_node_pressed(index: int) -> void:
+	if not _choosing or run == null:
+		return
+	_choosing = false
+	map_overlay.visible = false
+	var node := run.choose_node(index)
+	match String(node.get("type", "")):
+		"elite":
+			_start_run_round()
+		"shop":
+			_open_shop()
+		"event":
+			_open_event(String(node["event"]))
+		"rest":
+			_open_rest()
+		_:
+			_start_run_round()
+
+# ---- Shops, events, rests ----
+
+# Put the stop screen up (or refresh it if it's already up) with a title,
+# some text, and no options yet; options are added with _add_node_option.
+func _open_node(kind: String, title: String, text: String, leave_text: String) -> void:
+	_node_kind = kind
+	node_dialog.title = title
+	node_text.text = text
+	node_dialog.ok_button_text = leave_text
+	for child in node_options.get_children():
+		node_options.remove_child(child)
+		child.queue_free()
+
+func _show_node() -> void:
+	_node_open = true
+	if node_dialog.visible:
+		node_dialog.reset_size()
+		node_dialog.move_to_center()
+	else:
+		node_dialog.popup_centered()
+
+# One row on the stop screen: a headline, a line of detail, and a button.
+func _add_node_option(headline: String, detail: String, button_text: String, enabled: bool, on_press: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := Label.new()
+	head.text = headline
+	head.add_theme_font_size_override("font_size", 15)
+	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
+	words.add_child(head)
+	if detail != "":
+		var body := Label.new()
+		body.text = detail
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(400, 0)
+		body.add_theme_font_size_override("font_size", 12)
+		body.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
+		words.add_child(body)
+	row.add_child(words)
+	var b := Button.new()
+	b.text = button_text
+	b.custom_minimum_size = Vector2(96, 34)
+	b.disabled = not enabled
+	b.pressed.connect(on_press)
+	row.add_child(b)
+	node_options.add_child(row)
+
+func _open_shop() -> void:
+	_open_node("shop", "Shop", "You have %d coins. Everything's one of a kind." % run.coins, "Leave")
+	var next := _next_fight_spec()
+	for i in range(run.shop.size()):
+		var slot: Dictionary = run.shop[i]
+		var sold := bool(slot["sold"])
+		var price := int(slot["price"])
+		_add_node_option(RunState.reward_title(slot["reward"]), run.reward_text(slot["reward"], next),
+			"Sold" if sold else "Buy: %d" % price, not sold and run.coins >= price, _on_buy.bind(i))
+	_show_node()
+
+func _on_buy(index: int) -> void:
+	if run == null or not run.buy(index):
+		return
+	_update_run_ui()
+	_open_shop()
+
+func _open_event(id: String) -> void:
+	_event_id = id
+	_node_done = false
+	var event: Dictionary = RunState.EVENTS[id]
+	_open_node("event", String(event["title"]), String(event["text"]), "Leave")
+	var choices: Array = event["choices"]
+	for c in range(choices.size()):
+		_add_node_option(String(choices[c]), "", "Choose", run.event_choice_open(id, c), _on_event_choice.bind(c))
+	_show_node()
+
+func _on_event_choice(choice: int) -> void:
+	if _node_done or run == null:
+		return
+	_node_done = true
+	var outcome := run.resolve_event(_event_id, choice)
+	_open_node("event", node_dialog.title, outcome, "Continue")
+	_update_run_ui()
+	_show_node()
+
+func _open_rest() -> void:
+	_node_done = false
+	_open_node("rest", "Rest", "A quiet spot to catch your breath (♥ %d/%d)." % [run.hearts, run.max_hearts], "Leave")
+	for option in run.rest_options():
+		_add_node_option(String(option["label"]), "", "Choose", true, _on_rest_choice.bind(option))
+	_show_node()
+
+func _on_rest_choice(option: Dictionary) -> void:
+	if _node_done or run == null:
+		return
+	_node_done = true
+	var outcome := run.take_rest(option)
+	_open_node("rest", "Rest", outcome, "Continue")
+	_update_run_ui()
+	_show_node()
+
+# The stop screen was left: on to the next fight.
+func _on_node_left() -> void:
+	if not _node_open or run == null:
+		return
+	_node_open = false
+	if node_dialog.visible:
+		node_dialog.hide()
+	run.finish_node()
 	_start_run_round()
 
 # ---- Relics and items ----
@@ -1254,7 +1703,7 @@ func _on_item_pressed(id: String) -> void:
 		# and they're outlined so they stand out from yours.
 		_targeting_item = id
 		for i in range(cells.size()):
-			var target := int(board[i]) == AI_SIDE and not cells[i].fogged
+			var target: bool = int(board[i]) == AI_SIDE and not cells[i].fogged
 			cells[i].disabled = not target
 			if target:
 				cells[i].set_target(true)
@@ -1343,9 +1792,19 @@ func _update_run_ui() -> void:
 	if not active:
 		return
 	var spec: Dictionary = run.current_round()
-	run_round_label.text = "Round %d/%d: %s" % [run.round_number(), run.round_count(), spec["name"]]
-	run_hearts_label.text = "♥ %d/%d" % [run.hearts, run.max_hearts]
-	run_seed_label.text = "Seed %d" % run.run_seed
+	if run.in_elite:
+		run_round_label.text = String(spec["name"])
+	else:
+		run_round_label.text = "Round %d/%d: %s" % [run.round_number(), run.round_count(), spec["name"]]
+	run_hearts_label.text = "♥ %d/%d   ·   %d coins" % [run.hearts, run.max_hearts, run.coins]
+	var who := ""
+	if run.daily_key != "":
+		who = "Daily %s" % run.daily_key
+	else:
+		who = String(RunState.CHARACTERS[run.character]["name"])
+		if run.tier > 0:
+			who += " · Tier %d" % run.tier
+	run_seed_label.text = "Seed %d · %s" % [run.run_seed, who]
 	run_you_label.text = "You score: %s" % run.player_shapes_text(spec)
 	run_cpu_label.text = "CPU scores: %s" % run.enemy_shapes_text(spec)
 	var relic_names: Array = []
@@ -1382,15 +1841,14 @@ func _terrain_legend() -> String:
 	return "   ·   ".join(parts)
 
 func _run_intro_text() -> String:
-	return ("Take on %d rounds in a row against the computer. You're X and you always "
-		+ "move first. Each round is played to a points target, and each is tougher than "
-		+ "the last: bigger boards, more shapes, a smarter opponent.\n\n"
-		+ "You start scoring only lines; the computer has its own shapes. After each round "
-		+ "you win, pick a reward: a new shape, a relic, or an item.\n\n"
-		+ "Lose a round and you lose a heart, then play that round again. Lose all %d "
-		+ "hearts and the run is over. A draw just replays the round.\n\n"
-		+ "Every board in a run is rolled from its seed. Enter one to replay a run, or "
-		+ "leave it blank for a new one.") % [RunState.ROUNDS.size(), RunState.STARTING_HEARTS]
+	return ("Take on %d rounds against the computer, each tougher than the last. You're X "
+		+ "and you move first; you start scoring only lines. Win a round to pick a reward, "
+		+ "then choose your road: a shop, an event, a rest, or an elite fight.\n\n"
+		+ "You have %d hearts. A loss costs 1 to %d of them (more the worse you lose) and "
+		+ "replays the round; run out and the run is over.\n\n"
+		+ "Every run is rolled from its seed. Finish runs to unlock characters, shapes, "
+		+ "relics and harder tiers.") % [
+			RunState.ROUNDS.size(), RunState.STARTING_HEARTS, RunState.MAX_LOSS_DAMAGE]
 
 # The settings a run round plays under, in the shape _apply_settings takes.
 # The scoring itself comes from `_round_shape_configs` (each side's own
@@ -1415,6 +1873,9 @@ func _run_round_settings(spec: Dictionary) -> Dictionary:
 			bonus = BonusMode.CORNERS
 		"random":
 			bonus = BonusMode.RANDOM
+	# The Gambler finds ★ cells everywhere.
+	if run != null and run.has_perk("random_stars"):
+		bonus = BonusMode.RANDOM
 	return {
 		# MNK covers every board size, 3x3 included.
 		"grid_mode": GridMode.MNK,
@@ -1686,6 +2147,8 @@ func _on_restart_pressed() -> void:
 	_last_placement = -1
 	_steals_left = 0
 	_ai_extra = 0
+	_twins_second = false
+	_twins_turns = 0
 	_quake_countdown = 0
 
 	current_player = 1

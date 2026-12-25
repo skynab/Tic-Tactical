@@ -37,6 +37,29 @@ func run_all() -> Array:
 	test_round_terrain_counts_and_map()
 	test_round_terrain_is_seeded()
 	test_terrain_summary()
+	# Rivals, boss rules, curses
+	test_rivals_and_boss_rules_are_dealt()
+	test_twists_are_seeded()
+	test_describe_mentions_the_twists()
+	test_twins_and_shifter_numbers()
+	test_curses()
+	test_bargains()
+	# The map and economy
+	test_map_layout()
+	test_wins_pay_coins()
+	test_loss_damage_scales()
+	test_forks_and_stops()
+	test_elites()
+	test_shops()
+	test_events()
+	test_rests()
+	# Characters, tiers, locks, score, daily
+	test_characters()
+	test_tiers()
+	test_locked_content_never_turns_up()
+	test_run_stats()
+	test_score()
+	test_daily_seed()
 	return failures
 
 func test_new_run_starts_fresh() -> void:
@@ -378,6 +401,403 @@ func test_terrain_summary() -> void:
 	var run := RunState.new(1)
 	_expect_true(run.describe(_round_named("Donut")).contains("Terrain: 1 gap, 2 gold"),
 		"the round preview should mention its terrain: %s" % run.describe(_round_named("Donut")))
+
+# ---------------------------------------------------------------------------
+# Rivals, boss rules, curses
+# ---------------------------------------------------------------------------
+
+func test_rivals_and_boss_rules_are_dealt() -> void:
+	var run := RunState.new(5)
+	var dealt: Array = []
+	for i in range(RunState.ROUNDS.size()):
+		var spec: Dictionary = RunState.ROUNDS[i]
+		var rival := run.rival_for(spec)
+		if String(spec.get("rival", "")) == "random":
+			_expect_true(RunState.RIVALS.has(rival), "%s should get a rival" % spec["name"])
+			dealt.append(rival)
+		else:
+			_expect_eq(rival, "", "%s shouldn't get a rival" % spec["name"])
+		if String(spec.get("boss_rule", "")) == "random":
+			_expect_true(RunState.BOSS_RULES.has(run.boss_rule_for(spec)), "%s should get a boss rule" % spec["name"])
+	var unique: Dictionary = {}
+	for r in dealt:
+		unique[r] = true
+	_expect_eq(unique.size(), dealt.size(), "no two rounds should share a rival")
+
+func test_twists_are_seeded() -> void:
+	_expect_eq(str(RunState.new(42).rivals), str(RunState.new(42).rivals), "the same seed deals the same rivals")
+	var deals: Dictionary = {}
+	for s in range(1, 11):
+		deals[str(RunState.new(s).rivals) + str(RunState.new(s).boss_rules)] = true
+	_expect_true(deals.size() > 1, "different seeds should deal different twists")
+
+func test_describe_mentions_the_twists() -> void:
+	var run := RunState.new(5)
+	var mid: Dictionary = RunState.ROUNDS[1]
+	var rival: String = run.rival_for(mid)
+	_expect_true(run.describe(mid).contains(String(RunState.RIVALS[rival]["name"])),
+		"the preview should name the rival: %s" % run.describe(mid))
+	var boss: Dictionary = RunState.ROUNDS[-1]
+	var rule: String = run.boss_rule_for(boss)
+	_expect_true(run.describe(boss).contains(String(RunState.BOSS_RULES[rule]["name"])),
+		"the preview should name the boss rule: %s" % run.describe(boss))
+
+func test_twins_and_shifter_numbers() -> void:
+	var run := RunState.new(1)
+	var spec: Dictionary = RunState.ROUNDS[1]
+	run.rivals[1] = "twins"
+	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), 3, "the Twins' shapes pay in full")
+	run.rivals[1] = "shifter"
+	_expect_eq(run.enemy_arrows(spec), RunState.SHIFTER_ARROWS, "the Shifter carries extra arrows")
+	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), 3, "the Shifter's shapes pay in full")
+
+func test_curses() -> void:
+	var run := RunState.new(1)
+	var spec: Dictionary = RunState.ROUNDS[0]
+	var arrows := run.player_arrows(spec)
+	run.add_curse("short_quiver")
+	_expect_eq(run.player_arrows(spec), arrows - 1, "Short Quiver costs an arrow use")
+	run.add_curse("short_quiver")
+	_expect_eq(run.curses.count("short_quiver"), 1, "a curse is only taken once")
+	run.add_curse("brittle")
+	_expect_true(run.max_hearts < RunState.STARTING_HEARTS, "Brittle Heart lowers the maximum")
+	_expect_true(run.hearts <= run.max_hearts, "hearts can't sit above the new maximum")
+	var frail := RunState.new(1)
+	frail.max_hearts = 1
+	frail.hearts = 1
+	frail.add_curse("brittle")
+	_expect_eq(frail.hearts, 1, "Brittle Heart never takes your last heart")
+
+# Bargains start turning up from the third reward screen, and taking one
+# gives both rewards and the curse.
+func test_bargains() -> void:
+	var early := RunState.new(1)
+	early.record_result(RunState.PLAYER)
+	for offer in early.offers:
+		_expect_true(String(offer["type"]) != "bargain", "no bargain on the first reward screen")
+	var seen := false
+	for s in range(1, 41):
+		var run := RunState.new(s)
+		run.record_result(RunState.PLAYER)
+		run.skip_offers()
+		run.record_result(RunState.PLAYER)
+		for i in range(run.offers.size()):
+			if String(run.offers[i]["type"]) != "bargain":
+				continue
+			seen = true
+			var bargain: Dictionary = run.offers[i]
+			var curse := String(bargain["curse"])
+			_expect_true(run.reward_text(bargain, RunState.ROUNDS[2]).contains(String(RunState.CURSES[curse]["name"])),
+				"a bargain should name its curse")
+			var shapes_before := run.shapes.size() + run.relics.size() + run.items.size()
+			run.take_offer(i)
+			_expect_true(run.has_curse(curse), "taking a bargain should bring its curse")
+			_expect_true(run.shapes.size() + run.relics.size() + run.items.size() + run.shapes.values().reduce(func(a, b): return a + b, 0) > shapes_before,
+				"taking a bargain should bring its rewards")
+	_expect_true(seen, "over 40 seeds a bargain should turn up at least once")
+
+# ---------------------------------------------------------------------------
+# The map and economy
+# ---------------------------------------------------------------------------
+
+# Win the current fight and land at the fork after it.
+func _win(run: RunState, margin: int = 0) -> void:
+	run.record_result(RunState.PLAYER, margin)
+	run.skip_offers()
+
+func test_map_layout() -> void:
+	var run := RunState.new(3)
+	_expect_eq(run.map.size(), RunState.ROUNDS.size() * 2 - 1, "a fork between each pair of fights")
+	var events: Array = []
+	for i in range(run.map.size()):
+		var layer: Dictionary = run.map[i]
+		_expect_eq(String(layer["kind"]), "fight" if i % 2 == 0 else "fork", "layer %d's kind" % i)
+		if i % 2 == 0:
+			_expect_eq(int(layer["round"]), i / 2, "layer %d should be fight %d" % [i, i / 2 + 1])
+			continue
+		var fork: Array = RunState.FORKS[i / 2]
+		var nodes: Array = layer["nodes"]
+		_expect_eq(nodes.size(), mini(RunState.FORK_SIZE, fork.size()), "fork %d's size" % (i / 2))
+		var kinds: Array = []
+		for node in nodes:
+			kinds.append(String(node["type"]))
+			if String(node["type"]) == "event":
+				events.append(String(node["event"]))
+			if String(node["type"]) == "elite":
+				var spec: Dictionary = node["spec"]
+				_expect_true(String(spec["name"]).begins_with("Elite: "), "an elite is named as one")
+				_expect_eq(int(spec["ai"]), AIPlayer.HARD, "an elite plays Hard")
+				_expect_true(RunState.RIVALS.has(String(spec["rival_id"])), "an elite has a rival")
+		if fork.has("elite"):
+			_expect_true(kinds.has("elite"), "fork %d should always offer its elite" % (i / 2))
+	var unique: Dictionary = {}
+	for e in events:
+		unique[e] = true
+	_expect_eq(unique.size(), events.size(), "no event should turn up twice in a run")
+	_expect_eq(str(RunState.new(3).map), str(run.map), "the same seed lays out the same road")
+
+func test_wins_pay_coins() -> void:
+	var run := RunState.new(1)
+	run.record_result(RunState.PLAYER, 3)
+	_expect_eq(run.last_coins, RunState.COIN_BASE + 3, "a win pays the base plus the margin")
+	_expect_eq(run.coins, RunState.COINS_START + RunState.COIN_BASE + 3, "and it's banked")
+
+func test_loss_damage_scales() -> void:
+	_expect_eq(RunState.loss_damage(0), 1, "a dead-even loss costs 1")
+	_expect_eq(RunState.loss_damage(1), 1, "a near miss costs 1")
+	_expect_eq(RunState.loss_damage(3), 2, "losing by 3 costs 2")
+	_expect_eq(RunState.loss_damage(99), RunState.MAX_LOSS_DAMAGE, "a blowout costs the most, no more")
+	var run := RunState.new(1)
+	run.record_result(RunState.COMPUTER, 6)
+	_expect_eq(run.hearts, RunState.STARTING_HEARTS - RunState.loss_damage(6), "a loss costs its damage in hearts")
+
+func test_forks_and_stops() -> void:
+	var run := RunState.new(1)
+	_expect_false(run.at_fork(), "the run starts with a fight, not a fork")
+	_win(run)
+	_expect_true(run.at_fork(), "a win leads to the fork after it")
+	var shop_at := -1
+	var nodes := run.fork_nodes()
+	for j in range(nodes.size()):
+		if String(nodes[j]["type"]) == "shop":
+			shop_at = j
+	_expect_true(shop_at >= 0, "the first fork always has a shop")
+	run.choose_node(shop_at)
+	_expect_false(run.shop.is_empty(), "entering a shop stocks it")
+	_expect_false(run.at_fork(), "once picked, the fork is behind you")
+	run.finish_node()
+	_expect_eq(String(run.current_round()["name"]), String(RunState.ROUNDS[1]["name"]), "then on to fight 2")
+	_expect_eq(run.layer, 2, "which is the map's third layer")
+
+# Elites: fork 2 (after fight 2) always has one.
+func _at_elite_fork(seed_value: int) -> RunState:
+	var run := RunState.new(seed_value)
+	_win(run)
+	run.choose_node(0)
+	run.finish_node()
+	_win(run)
+	return run
+
+func _elite_index(run: RunState) -> int:
+	var nodes := run.fork_nodes()
+	for j in range(nodes.size()):
+		if String(nodes[j]["type"]) == "elite":
+			return j
+	return -1
+
+func test_elites() -> void:
+	var run := _at_elite_fork(2)
+	var e := _elite_index(run)
+	_expect_true(e >= 0, "fork 2 should offer an elite")
+	run.choose_node(e)
+	_expect_true(run.in_elite, "picking the elite starts it")
+	var spec := run.current_round()
+	_expect_true(String(spec["name"]).begins_with("Elite: "), "the round being played is the elite")
+	_expect_eq(int(spec["target"]), int(RunState.ROUNDS[1]["target"]) + RunState.ELITE_TARGET_BONUS,
+		"an elite is a harder rematch of the fight before it")
+	var coins := run.coins
+	_expect_eq(run.record_result(RunState.PLAYER, 2), RunState.ELITE_WON, "beating it is an elite win")
+	_expect_eq(run.coins - coins, 2 * (RunState.COIN_BASE + 2), "an elite pays double")
+	_expect_eq(run.picks_left, 2, "and lets you take two rewards")
+	run.take_offer(0)
+	_expect_eq(run.offers.size(), RunState.OFFER_COUNT - 1, "after the first pick the rest stay up")
+	run.take_offer(0)
+	_expect_eq(run.offers.size(), 0, "after the second they're gone")
+	run.finish_node()
+	_expect_false(run.in_elite, "then the elite's over")
+	_expect_eq(String(run.current_round()["name"]), String(RunState.ROUNDS[2]["name"]), "and fight 3 is next")
+
+	var lost := _at_elite_fork(2)
+	lost.choose_node(_elite_index(lost))
+	_expect_eq(lost.record_result(RunState.COMPUTER, 0), RunState.ELITE_LOST, "losing it is an elite loss")
+	_expect_true(lost.hearts < RunState.STARTING_HEARTS, "which still costs hearts")
+	_expect_eq(lost.offers.size(), 0, "and pays nothing")
+	lost.finish_node()
+	_expect_eq(String(lost.current_round()["name"]), String(RunState.ROUNDS[2]["name"]),
+		"an elite isn't replayed: on to fight 3")
+
+func test_shops() -> void:
+	var run := RunState.new(4)
+	_win(run)
+	var nodes := run.fork_nodes()
+	for j in range(nodes.size()):
+		if String(nodes[j]["type"]) == "shop":
+			run.choose_node(j)
+	var kinds: Array = []
+	for slot in run.shop:
+		kinds.append(String(slot["reward"]["type"]))
+		_expect_eq(int(slot["price"]), int(RunState.PRICES[String(slot["reward"]["type"])]), "slots are priced by kind")
+	for kind in ["shape", "upgrade", "relic", "item"]:
+		_expect_true(kinds.has(kind), "a shop should sell a %s" % kind)
+	_expect_false(kinds.has("heart"), "no healing on sale at full hearts")
+	run.coins = 0
+	_expect_false(run.buy(0), "you can't buy without the coins")
+	run.coins = 100
+	_expect_true(run.buy(0), "you can with them")
+	_expect_eq(run.coins, 100 - int(run.shop[0]["price"]), "buying spends the price")
+	_expect_false(run.buy(0), "each slot sells once")
+	# Hurt and cursed: healing and a curse lift turn up.
+	var worn := RunState.new(4)
+	worn.hearts = 5
+	worn.add_curse("brittle")
+	_win(worn)
+	for j in range(worn.fork_nodes().size()):
+		if String(worn.fork_nodes()[j]["type"]) == "shop":
+			worn.choose_node(j)
+	var lift := -1
+	var heal := -1
+	for i in range(worn.shop.size()):
+		match String(worn.shop[i]["reward"]["type"]):
+			"cleanse":
+				lift = i
+			"heart":
+				heal = i
+	_expect_true(heal >= 0, "a hurt player should be offered healing")
+	_expect_true(lift >= 0, "a cursed player should be offered a curse lift")
+	worn.coins = 100
+	var max_before := worn.max_hearts
+	worn.buy(lift)
+	_expect_false(worn.has_curse("brittle"), "the lift should remove the curse")
+	_expect_eq(worn.max_hearts, max_before + RunState.BRITTLE_LOSS, "lifting Brittle Heart gives the maximum back")
+
+func test_events() -> void:
+	var run := RunState.new(1)
+	run.coins = 2
+	_expect_false(run.event_choice_open("dice", 0), "the dice need 4 coins")
+	run.coins = 10
+	run.resolve_event("dice", 0)
+	_expect_true(run.coins in [6, 14], "the dice win or lose 4: %d" % run.coins)
+	var coins := run.coins
+	run.resolve_event("cache", 0)
+	_expect_eq(run.coins, coins + 6, "the cache's coins")
+	run.resolve_event("cache", 1)
+	_expect_eq(run.items.size(), 1, "the cache's device is an item")
+	run.resolve_event("dealer", 0)
+	_expect_eq(run.relics.size(), 1, "the dealer hands over a relic")
+	_expect_eq(run.curses.size(), 1, "and a curse")
+	coins = run.coins
+	run.resolve_event("idol", 0)
+	_expect_eq(run.coins, coins + 12, "the idol's coins")
+	_expect_eq(run.curses.size(), 2, "and its curse")
+	var line_before := int(run.shapes[GameLogic.KIND_LINE])
+	var hearts := run.hearts
+	run.resolve_event("shrine", 0)
+	_expect_eq(int(run.shapes[GameLogic.KIND_LINE]), line_before + 1, "the shrine sharpens every shape")
+	_expect_eq(run.hearts, hearts - 3, "for 3 hearts")
+	run.hearts = 3
+	_expect_false(run.event_choice_open("shrine", 0), "the shrine won't take your last hearts")
+	for id in RunState.EVENTS:
+		_expect_eq(run.resolve_event(id, 1 if id != "cache" else 0) != "", true, "%s should say what happened" % id)
+
+func test_rests() -> void:
+	var run := RunState.new(1)
+	run.hearts = 3
+	var options := run.rest_options()
+	_expect_eq(String(options[0]["action"]), "heal", "resting heals")
+	run.take_rest(options[0])
+	_expect_eq(run.hearts, 3 + RunState.REST_HEAL, "by REST_HEAL")
+	run.take_rest(options[1])
+	_expect_eq(int(run.shapes[GameLogic.KIND_LINE]), 1, "training adds a point to a shape")
+	run.hearts = run.max_hearts
+	run.take_rest(options[0])
+	_expect_eq(run.hearts, run.max_hearts, "resting can't heal past the maximum")
+
+# ---------------------------------------------------------------------------
+# Characters, tiers, locks, score, daily
+# ---------------------------------------------------------------------------
+
+func test_characters() -> void:
+	var architect := RunState.new(1, {"character": "architect"})
+	for kind in ["line", "diamond", "square"]:
+		_expect_true(architect.shapes.has(kind), "the Architect starts scoring %s" % kind)
+	_expect_eq(architect.max_hearts, 8, "with 8 hearts")
+	_expect_eq(architect.hearts, 8, "and they're full")
+	_expect_eq(architect.shapes_taken, 0, "starting shapes aren't 'taken'")
+	var gambler := RunState.new(1, {"character": "gambler"})
+	_expect_eq(gambler.coins, 12, "the Gambler starts with 12 coins")
+	_expect_true(gambler.has_perk("random_stars"), "and finds ★ cells everywhere")
+	gambler.record_result(RunState.PLAYER, 0)
+	_expect_eq(gambler.last_coins, RunState.COIN_BASE + RunState.COIN_BONUS, "and wins pay extra")
+	_expect_eq(RunState.new(1, {"character": "nobody"}).character, "novice", "an unknown character is the Novice")
+	_expect_eq(str(architect.map), str(RunState.new(1).map), "the character doesn't change the road")
+
+func test_tiers() -> void:
+	var base: Dictionary = RunState.ROUNDS[0]
+	var one := RunState.new(1, {"tier": 1})
+	_expect_eq(int(one.current_round()["ai"]), int(base["ai"]) + 1, "tier 1: the computer plays a level smarter")
+	_expect_eq(int(RunState.new(1, {"tier": 1}).current_round()["target"]), int(base["target"]), "but the target's the same")
+	var two := RunState.new(1, {"tier": 2})
+	_expect_eq(two.coins, 0, "tier 2: no starting coins")
+	two.record_result(RunState.PLAYER, 0)
+	_expect_eq(two.last_coins, RunState.COIN_BASE - 1, "and wins pay 1 less")
+	_expect_eq(RunState.new(1, {"tier": 3}).max_hearts, RunState.STARTING_HEARTS - 2, "tier 3: 2 fewer hearts")
+	var four := RunState.new(1, {"tier": 4})
+	_expect_eq(int(four.current_round()["target"]), int(base["target"]) + 1, "tier 4: targets 1 higher")
+	_expect_true(four.describe(base).contains("first to %d" % (int(base["target"]) + 1)),
+		"and round previews show the higher target")
+	_expect_eq(RunState.new(1, {"tier": 5}).curses.size(), 1, "tier 5: you start with a curse")
+	_expect_eq(RunState.new(1, {"tier": 99}).tier, RunState.TIERS.size() - 1, "tiers past the top are the top")
+	_expect_eq(int(RunState.new(1).current_round()["ai"]), int(base["ai"]), "the standard tier changes nothing")
+
+# Locked relics and shapes must stay out of offers, bargains and shops.
+func test_locked_content_never_turns_up() -> void:
+	var locked := ["lucky_charm", "first_strike", "ring", "x_cross"]
+	for s in range(1, 31):
+		var run := RunState.new(s, {"locked": locked})
+		for step in range(3):
+			run.record_result(RunState.PLAYER)
+			for offer in run.offers:
+				_expect_false(_mentions(offer, locked), "seed %d offered locked %s" % [s, str(offer)])
+			run.skip_offers()
+			for j in range(run.fork_nodes().size()):
+				if String(run.fork_nodes()[j]["type"]) == "shop":
+					run.choose_node(j)
+					for slot in run.shop:
+						_expect_false(_mentions(slot["reward"], locked), "seed %d's shop sold locked %s" % [s, str(slot["reward"])])
+					break
+			run.finish_node()
+			run.resolve_event("dealer", 0)
+		_expect_false(run.relics.has("lucky_charm") or run.relics.has("first_strike"), "seed %d's dealer gave a locked relic" % s)
+
+func _mentions(reward: Dictionary, ids: Array) -> bool:
+	if ids.has(String(reward.get("id", ""))) or ids.has(String(reward.get("kind", ""))):
+		return true
+	for part in reward.get("rewards", []):
+		if _mentions(part, ids):
+			return true
+	return false
+
+func test_run_stats() -> void:
+	var run := RunState.new(1)
+	run.apply_reward({"type": "shape", "kind": "l_shape"})
+	run.apply_reward({"type": "shape", "kind": "l_shape"})
+	run.apply_reward({"type": "upgrade", "kind": "line"})
+	_expect_eq(run.shapes_taken, 1, "only a new shape counts as taken")
+	run.record_result(RunState.PLAYER, 30)
+	_expect_eq(run.max_coins, run.coins, "the most coins held follows a big win")
+	run.coins = 0
+	_expect_true(run.max_coins > 0, "and stays after spending")
+
+func test_score() -> void:
+	var run := RunState.new(1)
+	run.record_result(RunState.PLAYER, 0)
+	run.skip_offers()
+	var expected := 100 * 1 + 10 * run.hearts + run.coins
+	_expect_eq(run.score(), expected, "100 a round won, 10 a heart, plus coins")
+	run.elites_beaten = 2
+	_expect_eq(run.score(), expected + 100, "50 per elite beaten")
+	var won := RunState.new(1)
+	for i in range(won.round_count()):
+		won.record_result(RunState.PLAYER)
+		won.skip_offers()
+	_expect_true(won.score() >= 500 + 100 * won.round_count(), "a won run adds 500")
+
+func test_daily_seed() -> void:
+	var a := RunState.daily_seed("2026-12-25")
+	_expect_eq(a, RunState.daily_seed("2026-12-25"), "the same day, the same seed")
+	_expect_true(a >= 100000 and a <= 999999, "six digits")
+	_expect_true(a != RunState.daily_seed("2026-12-26"), "another day, another seed")
+	_expect_true(RunState.today_key().length() == 10, "today's key is a YYYY-MM-DD date: %s" % RunState.today_key())
 
 func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
 	if actual != expected:

@@ -61,6 +61,12 @@ text = "Seed 0"
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
+[node name="RunMapButton" type="Button" parent="VBox/RunRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(56, 26)
+text = "Map"
+theme_override_font_sizes/font_size = 13
+
 [node name="RunBuild" type="VBoxContainer" parent="VBox"]
 visible = false
 layout_mode = 2
@@ -784,6 +790,52 @@ text = ""
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
 
+[node name="RunCharacterRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="RunCharacterCaption" type="Label" parent="RunStartDialog/RunStartBox/RunCharacterRow"]
+layout_mode = 2
+text = "Character:"
+theme_override_font_sizes/font_size = 14
+
+[node name="RunCharacterOption" type="OptionButton" parent="RunStartDialog/RunStartBox/RunCharacterRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+
+[node name="RunCharacterText" type="Label" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(500, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
+
+[node name="RunTierRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="RunTierCaption" type="Label" parent="RunStartDialog/RunStartBox/RunTierRow"]
+layout_mode = 2
+text = "Difficulty:"
+theme_override_font_sizes/font_size = 14
+
+[node name="RunTierOption" type="OptionButton" parent="RunStartDialog/RunStartBox/RunTierRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(200, 0)
+
+[node name="RunTierText" type="Label" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(500, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
+
 [node name="RunSeedRow" type="HBoxContainer" parent="RunStartDialog/RunStartBox"]
 layout_mode = 2
 alignment = 1
@@ -798,6 +850,29 @@ theme_override_font_sizes/font_size = 14
 layout_mode = 2
 custom_minimum_size = Vector2(200, 0)
 placeholder_text = "blank = random"
+
+[node name="RunDailyCheck" type="CheckBox" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+text = "Daily run: today's seed for everyone, standard rules, everything unlocked"
+theme_override_font_sizes/font_size = 13
+
+[node name="RunProfileLabel" type="Label" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(500, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(1, 0.85, 0.35, 1)
+
+[node name="RunUnlocksLabel" type="Label" parent="RunStartDialog/RunStartBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(500, 0)
+text = ""
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.7, 0.7, 0.78, 1)
 
 [node name="RunResultDialog" type="AcceptDialog" parent="."]
 title = "Round won!"
@@ -833,3 +908,76 @@ theme_override_font_sizes/font_size = 14
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 12
+
+[node name="NodeDialog" type="AcceptDialog" parent="."]
+title = "Shop"
+size = Vector2i(620, 360)
+ok_button_text = "Leave"
+
+[node name="NodeBox" type="VBoxContainer" parent="NodeDialog"]
+custom_minimum_size = Vector2(580, 0)
+theme_override_constants/separation = 12
+
+[node name="NodeTextLabel" type="Label" parent="NodeDialog/NodeBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(580, 0)
+text = ""
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+
+[node name="NodeOptions" type="VBoxContainer" parent="NodeDialog/NodeBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MapOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="MapDim" type="ColorRect" parent="MapOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.03, 0.03, 0.05, 0.86)
+
+[node name="MapCenter" type="CenterContainer" parent="MapOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="MapPanel" type="PanelContainer" parent="MapOverlay/MapCenter"]
+layout_mode = 2
+custom_minimum_size = Vector2(600, 0)
+
+[node name="MapBox" type="VBoxContainer" parent="MapOverlay/MapCenter/MapPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="MapTitle" type="Label" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+layout_mode = 2
+text = "The road ahead"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="MapHint" type="Label" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(560, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
+
+[node name="MapLayers" type="VBoxContainer" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="MapCloseButton" type="Button" parent="MapOverlay/MapCenter/MapPanel/MapBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+custom_minimum_size = Vector2(120, 36)
+text = "Close"
