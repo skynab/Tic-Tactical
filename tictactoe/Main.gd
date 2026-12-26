@@ -511,17 +511,15 @@ func _rebuild_board() -> void:
 	# 3x3 and 4x4 presets keep their original sizes; larger MNK boards
 	# scale the cell size down.
 	var cell_px: int
-	var font_px: int
 	if grid_cols == 3 and grid_rows == 3:
 		cell_px = 110
-		font_px = 56
 	elif grid_cols == 4 and grid_rows == 4:
 		cell_px = 85
-		font_px = 44
 	else:
 		var dim: int = max(grid_cols, grid_rows)
 		cell_px = clampi(int(480.0 / float(dim)), 32, 95)
-		font_px = clampi(int(cell_px * 0.6), 18, 56)
+	# Marks scale with the cell so they're never clipped on big boards.
+	var font_px := CellScript.mark_font_for(cell_px)
 
 	for i in range(total):
 		var b := Button.new()
@@ -530,6 +528,7 @@ func _rebuild_board() -> void:
 		grid_container.add_child(b)
 		b.setup(i)
 		b.add_theme_font_size_override("font_size", font_px)
+		b.mark_font_size = font_px
 		b.pressed.connect(_on_cell_pressed.bind(i))
 		cells.append(b)
 

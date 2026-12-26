@@ -46,6 +46,7 @@ func run_all(root: Window) -> Array:
 	test_diagrams_dim_when_condition_is_off(root)
 	test_export_presets_match_the_build_workflow(root)
 	test_placed_marks_keep_their_color(root)
+	test_marks_scale_with_the_board(root)
 	# Board animations and the arrow preview
 	test_shifts_change_the_board_before_animating(root)
 	test_animations_never_change_the_game(root)
@@ -802,6 +803,32 @@ func test_sound_button(root: Window) -> void:
 	for sound in BoardFX.SOUNDS:
 		var stream: AudioStreamWAV = BoardFX.make_sound(sound)
 		_expect_true(stream != null and stream.data.size() > 100, "the %s sound should synthesize" % sound)
+	_free_main(root, main)
+
+# Marks scale with their cell: full size on the familiar boards, smaller on
+# big custom ones, where a full-size mark used to be clipped by its cell.
+# The animation layer has to draw at the same size, or a moving piece would
+# jump when it lands.
+func test_marks_scale_with_the_board(root: Window) -> void:
+	var main := _make_main(root)
+	for mode in [main.GridMode.THREE, main.GridMode.FOUR]:
+		_select_grid_mode(main, mode)
+		main._on_restart_pressed()
+		main._on_cell_pressed(0)
+		var cell: Button = main.cells[0]
+		_expect_eq(cell.get_theme_font_size("font_size"), cell.MAX_MARK_FONT_SIZE,
+			"a %dx%d board should keep full-size marks" % [main.grid_cols, main.grid_rows])
+	_select_mnk(main, 12, 12, 5)
+	main._on_restart_pressed()
+	main._on_cell_pressed(0)
+	var small: Button = main.cells[0]
+	var fs: int = small.get_theme_font_size("font_size")
+	_expect_true(fs < small.MAX_MARK_FONT_SIZE, "a 12x12 board's marks should be smaller, got %d" % fs)
+	var font: Font = small.get_theme_font("font")
+	_expect_true(font.get_height(fs) <= small.custom_minimum_size.y,
+		"a 12x12 mark (%dpx tall) should fit its %dpx cell" % [int(font.get_height(fs)), int(small.custom_minimum_size.y)])
+	var geo: Dictionary = main.board_fx._geometry()
+	_expect_eq(int(geo.get("fs", -1)), fs, "the animation layer should draw marks at the cells' size")
 	_free_main(root, main)
 
 # ---------------------------------------------------------------------------

@@ -11,8 +11,20 @@ const COLOR_HOVER := Color(0.22, 0.22, 0.30)
 const COLOR_WIN_X := Color(0.2, 0.5, 0.8)
 const COLOR_WIN_O := Color(0.7, 0.35, 0.15)
 const COLOR_BONUS := Color(1.0, 0.85, 0.2)
-# The size a mark is drawn at (BoardFX draws its moving pieces the same).
-const MARK_FONT_SIZE := 56
+# The largest a mark is drawn. Marks scale with their cell (see
+# `mark_font_for`) so they fit small cells on big boards; the 3x3, 4x4 and
+# 5x5 boards all come out at this size.
+const MAX_MARK_FONT_SIZE := 56
+# This cell's mark size, set by Main.gd when it builds the board. BoardFX
+# draws its moving pieces at the same size, so they land exactly on the
+# cells' own marks.
+var mark_font_size: int = MAX_MARK_FONT_SIZE
+
+# The mark size for a `cell_px`-tall cell: about two thirds of the cell
+# (a 56px mark in an 85px cell is the tightest the original boards used),
+# never more than MAX_MARK_FONT_SIZE.
+static func mark_font_for(cell_px: int) -> int:
+	return mini(MAX_MARK_FONT_SIZE, int(cell_px * 0.66))
 
 # A small yellow star shown in the top-right of the cell to mark a
 # "bonus corner" — placing on one of these grants the current player +1
@@ -104,7 +116,7 @@ func set_mark(player: int) -> void:
 	# in the theme's grey "disabled" color, so the mark needs its color there
 	# too or every mark shows up grey.
 	add_theme_color_override("font_disabled_color", color)
-	add_theme_font_size_override("font_size", MARK_FONT_SIZE)
+	add_theme_font_size_override("font_size", mark_font_size)
 	disabled = true
 
 	# Dim the disabled style so it looks the same

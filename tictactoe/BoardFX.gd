@@ -558,7 +558,7 @@ func _geometry() -> Dictionary:
 		"pitch": pitch,
 		"size": first.size,
 		"font": first.get_theme_font("font"),
-		"fs": CellScript.MARK_FONT_SIZE,
+		"fs": int(first.get("mark_font_size")) if first.get("mark_font_size") != null else CellScript.MAX_MARK_FONT_SIZE,
 		"cols": cols,
 	}
 
