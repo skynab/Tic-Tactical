@@ -32,6 +32,7 @@ func run_all() -> Array:
 	test_quiver_adds_an_arrow()
 	test_items_are_spent()
 	test_every_reward_can_be_described()
+	test_every_reward_shape_has_a_card()
 	# Terrain
 	test_plain_rounds_have_no_terrain()
 	test_round_terrain_counts_and_map()
@@ -337,6 +338,26 @@ func test_items_are_spent() -> void:
 	_expect_true(run.use_item("eraser"), "using a held item should work")
 	_expect_eq(run.item_count("eraser"), 0, "using the last one leaves none")
 	_expect_false(run.items.has("eraser"), "an item you have none of drops off the list")
+
+# A reward card draws its shape on a 3x3 (Main.PATTERN_DIAGRAMS). For the
+# run's own shapes the drawing has to be a real placement of the shape, or
+# the card would show something that doesn't score.
+func test_every_reward_shape_has_a_card() -> void:
+	for kind in RunState.SHAPE_REWARDS:
+		_expect_true(GameLogic.KIND_NAMES.has(kind), "%s has no name" % kind)
+		_expect_true(GameLogic.DEFAULT_POINTS.has(kind), "%s has no points" % kind)
+		_expect_true(Main.PATTERN_DIAGRAMS.has(kind), "%s has no diagram for its card" % kind)
+		if not GameLogic.SHAPE_OFFSETS.has(kind) or not Main.PATTERN_DIAGRAMS.has(kind):
+			continue
+		var drawn: Array = Main.PATTERN_DIAGRAMS[kind].duplicate()
+		drawn.sort()
+		var real := false
+		for cells in GameLogic.shape_cells(3, 3, GameLogic.SHAPE_OFFSETS[kind]):
+			var sorted_cells: Array = cells.duplicate()
+			sorted_cells.sort()
+			if sorted_cells == drawn:
+				real = true
+		_expect_true(real, "%s's card draws %s, which isn't that shape" % [kind, str(drawn)])
 
 func test_every_reward_can_be_described() -> void:
 	var run := RunState.new(1)

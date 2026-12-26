@@ -41,6 +41,7 @@ const KIND_L := "l_shape"
 const KIND_T := "t_shape"
 const KIND_X := "x_cross"
 const KIND_RING := "ring"
+const KIND_KNIGHT := "knight"
 
 # Human-readable names, shown in the status line when a pattern scores.
 const KIND_NAMES := {
@@ -53,6 +54,7 @@ const KIND_NAMES := {
 	KIND_T: "T shape",
 	KIND_X: "X cross",
 	KIND_RING: "Ring",
+	KIND_KNIGHT: "Knight's move",
 }
 
 # Default point values for each pattern kind. A plain k-in-a-row is the
@@ -67,6 +69,10 @@ const DEFAULT_POINTS := {
 	KIND_T: 2,
 	KIND_X: 3,
 	KIND_RING: 4,
+	# Three marks, but none of them helps build a line (an L, T or square
+	# shares cells with one), so it pays like the X cross: at 2 points it
+	# did no better in simulated runs than holding nothing extra.
+	KIND_KNIGHT: 3,
 }
 
 # The cells of each reward shape in one orientation, as [row, col] offsets.
@@ -76,6 +82,9 @@ const SHAPE_OFFSETS := {
 	KIND_T: [[0, 0], [0, 1], [0, 2], [1, 1]],
 	KIND_X: [[0, 0], [0, 2], [1, 1], [2, 0], [2, 2]],
 	KIND_RING: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]],
+	# Three marks, each a chess knight's jump from the last: two corners of
+	# one side and the middle of the far side. Never the center.
+	KIND_KNIGHT: [[0, 0], [1, 2], [2, 0]],
 }
 
 # ---------------------------------------------------------------------------
@@ -388,7 +397,7 @@ static func _normalize_offsets(offsets: Array) -> Array:
 	out.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
 	return out
 
-# Every placement of a reward shape (KIND_L, KIND_T, KIND_X or KIND_RING),
+# Every placement of a reward shape (one of SHAPE_OFFSETS' kinds),
 # each worth `points`. They all share one claim key per kind, so the shape
 # pays once per player per round.
 static func reward_shape_patterns(kind: String, cols: int, rows: int, points: int) -> Array:
@@ -415,8 +424,9 @@ static func reward_shape_patterns(kind: String, cols: int, rows: int, points: in
 # `kind` prefix in the id keeps them distinct, and each is worth its own
 # points.
 #
-# The reward shapes (KIND_L, KIND_T, KIND_X, KIND_RING) are configured the
-# same way. Free play's New Game dialog doesn't offer them; runs do.
+# The reward shapes (KIND_L, KIND_T, KIND_X, KIND_RING, KIND_KNIGHT) are
+# configured the same way. Free play's New Game dialog doesn't offer them;
+# runs do.
 #
 # `player` makes the whole set belong to one side: each pattern is tagged
 # with it, and a tagged pattern only completes when that player fills it (see
@@ -438,7 +448,7 @@ static func build_patterns(cols: int, rows: int, k: int, config: Dictionary, pla
 		groups.append(square_patterns(cols, rows, _kind_points(config, KIND_SQUARE)))
 	if _kind_enabled(config, KIND_DIAMOND):
 		groups.append(diamond_patterns(cols, rows, _kind_points(config, KIND_DIAMOND)))
-	for kind in [KIND_L, KIND_T, KIND_X, KIND_RING]:
+	for kind in [KIND_L, KIND_T, KIND_X, KIND_RING, KIND_KNIGHT]:
 		if _kind_enabled(config, kind):
 			groups.append(reward_shape_patterns(kind, cols, rows, _kind_points(config, kind)))
 

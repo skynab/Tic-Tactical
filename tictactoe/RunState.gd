@@ -81,6 +81,7 @@ const STARTING_SHAPES := {GameLogic.KIND_LINE: 0}
 const SHAPE_REWARDS := [
 	GameLogic.KIND_CORNERS, GameLogic.KIND_SQUARE, GameLogic.KIND_DIAMOND,
 	GameLogic.KIND_L, GameLogic.KIND_T, GameLogic.KIND_X, GameLogic.KIND_RING,
+	GameLogic.KIND_KNIGHT,
 ]
 
 # Relics: rules that bend your way for the rest of the run. Main.gd applies

@@ -217,6 +217,7 @@ const PATTERN_DIAGRAMS := {
 	GameLogic.KIND_T: [0, 1, 2, 4],
 	GameLogic.KIND_X: [0, 2, 4, 6, 8],
 	GameLogic.KIND_RING: [0, 1, 2, 3, 5, 6, 7, 8],
+	GameLogic.KIND_KNIGHT: [0, 5, 6],
 }
 var mnk_row: HBoxContainer
 var mnk_m_spin: SpinBox

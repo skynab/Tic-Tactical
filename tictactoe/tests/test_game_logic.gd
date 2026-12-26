@@ -64,6 +64,7 @@ func run_all() -> Array:
 	test_reward_shape_counts()
 	test_reward_shapes_pay_once_per_round()
 	test_build_patterns_includes_reward_shapes()
+	test_knight_shape()
 	test_player_tagged_patterns_only_complete_for_their_owner()
 	test_shift_board_wraparound()
 	test_rotate_board()
@@ -608,6 +609,34 @@ func test_reward_shape_counts() -> void:
 		[0, 1, 2, 3, 5, 6, 7, 8], "the ring is the eight cells around the center")
 	# Nothing fits a board smaller than the shape.
 	_expect_eq(GameLogic.shape_cells(3, 2, offsets[GameLogic.KIND_X]).size(), 0, "no X cross fits a 3x2")
+
+# Knight's move: three marks, each a knight's jump from the last. It has 4
+# orientations (its mirror image is one of its turns), each needing a 3x3.
+func test_knight_shape() -> void:
+	var offsets: Array = GameLogic.SHAPE_OFFSETS[GameLogic.KIND_KNIGHT]
+	var on_3x3 := GameLogic.shape_cells(3, 3, offsets)
+	_expect_eq(on_3x3.size(), 4, "knight's moves on a 3x3")
+	_expect_eq(GameLogic.shape_cells(4, 4, offsets).size(), 16, "knight's moves on a 4x4")
+	_expect_eq(GameLogic.shape_cells(2, 3, offsets).size(), 0, "no knight's move fits a 2x3")
+	for expected in [[0, 5, 6], [2, 3, 8], [0, 2, 7], [1, 6, 8]]:
+		_expect_contains(on_3x3, expected, "the knight's moves on a 3x3 should include %s" % str(expected))
+	for cells in on_3x3:
+		_expect_false(cells.has(4), "a knight's move never uses the center of its 3x3")
+		# Some ordering of the three cells is a chain of knight's jumps.
+		var jumps := 0
+		for i in range(3):
+			for j in range(i + 1, 3):
+				var dr := absi(int(cells[i]) / 3 - int(cells[j]) / 3)
+				var dc := absi(int(cells[i]) % 3 - int(cells[j]) % 3)
+				if (dr == 1 and dc == 2) or (dr == 2 and dc == 1):
+					jumps += 1
+		_expect_eq(jumps, 2, "%s should be two knight's jumps" % str(cells))
+	# It scores like the other reward shapes: once, for its points.
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"knight": {"enabled": true, "points": 2}}, 1)
+	var board := [1, 0, 0, 0, 2, 1, 1, 2, 0]
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	_expect_eq(int(r["points"][1]), 2, "X's knight's move should pay 2")
+	_expect_eq(GameLogic.pattern_name(r["awarded"][0]["pattern"]), "Knight's move", "it should be named")
 
 # Overlapping L's on a crowded board are one achievement, not dozens.
 func test_reward_shapes_pay_once_per_round() -> void:
