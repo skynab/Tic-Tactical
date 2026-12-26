@@ -789,10 +789,13 @@ const SHIFT_DIRECTIONS := ["up", "down", "left", "right"]
 # Each row (or column) is worked from its leading edge backwards, so every
 # piece sees where the ones ahead of it ended up. On a plain board that's the
 # same as everything moving one step at once.
+#
+# `only_cell` (the run's Nudge item) shifts just the one row (for left and
+# right) or column (for up and down) through that cell; the rest stay put.
 static func shift_board(
 		board: Array, cols: int, rows: int, direction: String,
-		wrap_players: Array = [], tiles: Array = []) -> Array:
-	var lines := _shift_lines(cols, rows, direction)
+		wrap_players: Array = [], tiles: Array = [], only_cell: int = -1) -> Array:
+	var lines := shift_lines(cols, rows, direction, only_cell)
 	if lines.is_empty():
 		return board.duplicate()
 	var out: Array = board.duplicate()
@@ -827,6 +830,14 @@ static func shift_board(
 			if int(out[far]) == 0 and is_open(tiles, far):
 				out[far] = piece
 	return out
+
+# The lines a shift walks: every row or column (see _shift_lines), or with
+# `only_cell` just the one through that cell.
+static func shift_lines(cols: int, rows: int, direction: String, only_cell: int = -1) -> Array:
+	var lines := _shift_lines(cols, rows, direction)
+	if only_cell < 0:
+		return lines
+	return lines.filter(func(line): return line.has(only_cell))
 
 # The board's rows (for left/right) or columns (for up/down) as index lists,
 # each ordered from the edge the pieces are moving toward.

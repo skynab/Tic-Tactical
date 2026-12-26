@@ -721,6 +721,10 @@ func _end_round(winner: int) -> void:
 func _on_shift(direction: String) -> void:
 	if game_over:
 		return
+	# A run's Nudge, with its cell picked, takes the press: just that row or
+	# column slides, and no arrow is spent.
+	if run_mode.take_shift(direction):
+		return
 	if shifts_left.get(current_player, 0) <= 0:
 		return
 	if _is_ai_turn() and not _ai_acting:
@@ -751,9 +755,9 @@ func _on_shift(direction: String) -> void:
 
 # Show the board's shift `direction` from `before` (an arrow press, or a
 # Quake when `quake`). The trips are worked out with the same wrap and
-# terrain arguments the shift itself used.
-func animate_shift(before: Array, direction: String, quake: bool = false) -> void:
-	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles)
+# terrain arguments the shift itself used; `only_cell` for a Nudge's one line.
+func animate_shift(before: Array, direction: String, quake: bool = false, only_cell: int = -1) -> void:
+	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles, only_cell)
 	board_fx.play_shift(before, trips, direction, quake)
 
 # ---------------------------------------------------------------------------
@@ -793,8 +797,10 @@ func _refresh_preview() -> void:
 		return
 	var seen := _visible_board()
 	var wraps := run_mode.wrap_players()
-	var after := GameLogic.shift_board(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles)
-	var trips := BoardMotion.shift_moves(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles)
+	# With a Nudge picked, only its row or column would move.
+	var only := run_mode.nudge_cell()
+	var after := GameLogic.shift_board(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles, only)
+	var trips := BoardMotion.shift_moves(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles, only)
 	board_fx.show_preview(seen, after, trips, _preview_dir)
 
 # The board as the player can see it: a mark hidden in the Fog counts as an
@@ -1512,6 +1518,9 @@ func _update_shift_ui() -> void:
 		disabled = true
 	if _is_ai_turn():
 		disabled = true
+	# A run's Nudge, picked and waiting for its arrow, needs no arrows left.
+	if run_mode.nudge_cell() >= 0 and not game_over and not _is_ai_turn():
+		disabled = false
 	if shift_up_button != null:
 		shift_up_button.disabled = disabled
 	if shift_down_button != null:

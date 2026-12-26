@@ -53,6 +53,7 @@ func run_all() -> Array:
 	# Shared rulebook (used by Main.gd and the computer opponent)
 	test_shift_board_each_direction()
 	test_shift_board_leaves_input_alone()
+	test_shift_board_one_line()
 	test_resolve_round_points_mode_banks_and_continues()
 	test_resolve_round_points_mode_target_wins()
 	test_resolve_round_both_hit_target_tie_goes_to_mover()
@@ -485,6 +486,21 @@ func test_total_points() -> void:
 # A 3-wide, 2-tall board so rows and columns can't be mixed up:
 #   1 2 0
 #   0 1 2
+# The Nudge item: only the row (left/right) or column (up/down) through one
+# cell slides; every other piece stays where it is.
+func test_shift_board_one_line() -> void:
+	var board := [1, 0, 0,
+				  2, 1, 0,
+				  0, 2, 0]
+	_expect_eq(str(GameLogic.shift_board(board, 3, 3, "right", [], [], 4)),
+		str([1, 0, 0, 0, 2, 1, 0, 2, 0]), "only the middle row slides right")
+	_expect_eq(str(GameLogic.shift_board(board, 3, 3, "down", [], [], 1)),
+		str([1, 0, 0, 2, 0, 0, 0, 1, 0]), "only the middle column slides down (O falls off)")
+	_expect_eq(str(GameLogic.shift_board(board, 3, 3, "left", [1], [], 0)),
+		str([0, 0, 1, 2, 1, 0, 0, 2, 0]), "Wraparound still works on the one line")
+	_expect_eq(str(GameLogic.shift_board(board, 3, 3, "right", [], [], -1)),
+		str(GameLogic.shift_board(board, 3, 3, "right")), "-1 is the whole board, as before")
+
 func test_shift_board_each_direction() -> void:
 	var board := [1, 2, 0, 0, 1, 2]
 	_expect_array_eq(GameLogic.shift_board(board, 3, 2, "up"), [0, 1, 2, 0, 0, 0],
@@ -814,6 +830,15 @@ func test_board_motion_matches_shift_board() -> void:
 					pieces += 1
 			if trips.size() != pieces:
 				failures.append("one trip per piece expected (%d pieces, %d trips)" % [pieces, trips.size()])
+				return
+			# And a Nudge's one-line shift, through a random cell.
+			var only := rng.randi_range(0, board.size() - 1)
+			trips = BoardMotion.shift_moves(board, cols, rows, dir, wraps, tiles, only)
+			expected = GameLogic.shift_board(board, cols, rows, dir, wraps, tiles, only)
+			got = BoardMotion.board_after(trips, board.size())
+			if not _array_equal(got, expected) or trips.size() != pieces:
+				failures.append("one-line trips disagree with shift_board on %dx%d %s through %d board=%s tiles=%s wrap=%s: got %s, expected %s (%d trips, %d pieces)"
+					% [cols, rows, dir, only, str(board), str(tiles), str(wraps), str(got), str(expected), trips.size(), pieces])
 				return
 
 # What a trip records, on one-row boards like the terrain tests above.

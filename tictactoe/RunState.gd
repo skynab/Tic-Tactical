@@ -99,7 +99,8 @@ const RELICS := {
 # Items: one-shot moves, used on your turn from the item bar. Using one
 # doesn't end your turn. "target" items need you to pick a mark after
 # pressing them, and "aim" says whose: "theirs" (the computer's, the
-# default), "mine", or "swap" (one of yours, then one of theirs). "weight"
+# default), "mine", "swap" (one of yours, then one of theirs), or "cell"
+# (any cell, then an arrow: Nudge). "weight"
 # is how often each turns up in an offer, relative to the others.
 const ITEMS := {
 	"eraser": {"name": "Eraser", "text": "Remove one of the computer's marks.", "target": true, "weight": 3},
@@ -108,6 +109,7 @@ const ITEMS := {
 	"convert": {"name": "Convert", "text": "Turn one of the computer's marks into yours.", "target": true, "weight": 1},
 	"pin": {"name": "Pin", "text": "Bolt one of your marks on plain ground to its cell for the rest of the round: arrows can't move it.", "target": true, "aim": "mine", "weight": 2},
 	"swap": {"name": "Swap", "text": "One of your marks trades places with one of the computer's.", "target": true, "aim": "swap", "weight": 2},
+	"nudge": {"name": "Nudge", "text": "Pick a cell, then an arrow: only that cell's row or column slides, and it costs no arrow.", "target": true, "aim": "cell", "weight": 2},
 }
 
 # How many rewards are offered after each round won.

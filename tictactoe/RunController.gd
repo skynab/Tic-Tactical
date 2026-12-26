@@ -75,6 +75,9 @@ var _targeting_item := ""
 var _swap_from := -1
 # True once the Anchor relic has bolted one of your marks this round.
 var _anchor_used := false
+# The cell a Nudge has picked, waiting for an arrow to slide its row or
+# column, or -1.
+var _nudge_cell := -1
 # True while the reward screen is up, so taking or skipping happens once.
 var _reward_open := false
 var run_build: VBoxContainer
@@ -237,6 +240,7 @@ func is_active() -> bool:
 func reset_round_state() -> void:
 	_targeting_item = ""
 	_swap_from = -1
+	_nudge_cell = -1
 	_anchor_used = false
 	_extra_placements = 0
 	_last_placement = -1
@@ -289,6 +293,35 @@ func landing_cell(index: int) -> int:
 func note_placement(index: int, player: int) -> void:
 	if player == RunState.PLAYER:
 		_last_placement = index
+
+# The cell a Nudge has picked, while it waits for its arrow, or -1. Main
+# turns the arrows on for it and previews just that row or column.
+func nudge_cell() -> int:
+	return _nudge_cell if _targeting_item != "" and _aim_of(_targeting_item) == "cell" else -1
+
+# An arrow press, before Main treats it as one. Returns true when the run
+# took it instead: a Nudge with its cell picked slides just that row or
+# column, spends the Nudge rather than an arrow, and (like every item)
+# leaves you on turn.
+func take_shift(direction: String) -> bool:
+	var cell := nudge_cell()
+	if cell < 0 or run == null:
+		return false
+	_targeting_item = ""
+	_nudge_cell = -1
+	if run.use_item("nudge"):
+		_last_placement = -1
+		var before: Array = main.board.duplicate()
+		main.board = GameLogic.shift_board(main.board, main.grid_cols, main.grid_rows, direction,
+			wrap_players(), main.tiles, cell)
+		main._refresh_cells()
+		main.animate_shift(before, direction, false, cell)
+	else:
+		main._refresh_cells()
+	main._refresh_bonus_icons()
+	# Not `by_shift`: Momentum gives back an arrow, and none was spent.
+	main._resolve_board(false)
+	return true
 
 # A mark has just gone down on `index` (and any trap there has gone off).
 # The Anchor relic bolts your first one on plain ground each round.
@@ -1251,18 +1284,23 @@ func _item_usable(id: String) -> bool:
 			return false
 		"swap":
 			return main.board.has(RunState.PLAYER) and main.board.has(Main.AI_SIDE)
+		"nudge":
+			return main.board.has(RunState.PLAYER) or main.board.has(Main.AI_SIDE)
 	return true
 
-# Whose marks item `id` is aimed at: "theirs", "mine" or "swap".
+# Whose marks item `id` is aimed at: "theirs", "mine", "swap" or "cell".
 func _aim_of(id: String) -> String:
 	return String(RunState.ITEMS[id].get("aim", "theirs"))
 
 # True when aimed item `id` would take a click on `index` right now: one of
 # O's marks you can see, or for Pin one of your marks on plain ground. Swap
-# wants one of your marks first, then one of O's.
+# wants one of your marks first, then one of O's; Nudge takes any cell that
+# can hold a mark.
 func _takes_aim(id: String, index: int) -> bool:
 	var piece := int(main.board[index])
 	var aim := _aim_of(id)
+	if aim == "cell":
+		return GameLogic.is_open(main.tiles, index)
 	if aim == "mine":
 		return piece == RunState.PLAYER and GameLogic.tile_at(main.tiles, index) == ""
 	if aim == "swap" and _swap_from < 0:
@@ -1278,19 +1316,31 @@ func _aim_prompt() -> String:
 			if _swap_from >= 0:
 				return "pick one of O's marks to trade with"
 			return "pick one of your marks to trade"
+		"cell":
+			if _nudge_cell >= 0:
+				return "now press an arrow"
+			return "pick a cell to slide its row or column"
 	return "pick one of O's marks"
 
 # Outline the cells the aimed item takes a click on, in the color of whose
 # mark it is, and switch every other cell off. Swap's first pick stays lit,
-# and clicking it again takes it back.
+# and clicking it again takes it back. Nudge takes a click anywhere, so
+# rather than outline everything it lights up the row and column through
+# its pick: the lines an arrow can now slide.
 func _show_targets() -> void:
 	main._refresh_cells()
 	main._refresh_bonus_icons()
+	var nudging := _aim_of(_targeting_item) == "cell"
 	for i in range(main.cells.size()):
 		var target := _takes_aim(_targeting_item, i) or i == _swap_from
 		main.cells[i].disabled = not target
-		if target:
+		if not target:
+			continue
+		if not nudging:
 			main.cells[i].set_target(true, int(main.board[i]))
+		elif _nudge_cell >= 0 and (i / main.grid_cols == _nudge_cell / main.grid_cols
+				or i % main.grid_cols == _nudge_cell % main.grid_cols):
+			main.cells[i].set_target(true, RunState.PLAYER)
 
 func _on_item_pressed(id: String) -> void:
 	if run == null or main.game_over or main.current_player != RunState.PLAYER or main._is_ai_turn():
@@ -1342,6 +1392,14 @@ func _use_targeted_item(index: int) -> void:
 	# included); keep waiting.
 	if not _takes_aim(id, index):
 		return
+	# Nudge: pick the cell (clicking it again takes it back), then wait for
+	# an arrow; see take_shift.
+	if _aim_of(id) == "cell":
+		_nudge_cell = -1 if index == _nudge_cell else index
+		_show_targets()
+		main._update_status()
+		main._update_shift_ui()
+		return
 	if _aim_of(id) == "swap" and _swap_from < 0:
 		_swap_from = index
 		_show_targets()
@@ -1380,8 +1438,13 @@ func _use_targeted_item(index: int) -> void:
 func _cancel_targeting() -> void:
 	if _targeting_item == "":
 		return
+	var was_nudging := _nudge_cell >= 0
 	_targeting_item = ""
 	_swap_from = -1
+	_nudge_cell = -1
+	# The arrows were on for the Nudge; put them back as the turn has them.
+	if was_nudging:
+		main._update_shift_ui()
 	if main.cells.size() == main.board.size():
 		main._refresh_cells()
 		main._refresh_bonus_icons()

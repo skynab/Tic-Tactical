@@ -168,7 +168,9 @@ func play_shift(before: Array, trips: Array, direction: String, quake: bool = fa
 		var from := int(trip["from"])
 		var fate := String(trip["fate"])
 		if fate == BoardMotion.FATE_STAY:
-			if GameLogic.tile_at(main.tiles, from) == GameLogic.TILE_BOLT:
+			# Bolted down, or off the line a Nudge slides: not pushed at all,
+			# so not nudged either.
+			if trip.get("held", false) or GameLogic.tile_at(main.tiles, from) == GameLogic.TILE_BOLT:
 				bolted[from] = true
 			continue
 		beat["moving"][from] = true

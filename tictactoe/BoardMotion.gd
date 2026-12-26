@@ -15,6 +15,8 @@ extends RefCounted
 #   "fate"  — one of the FATE_* values below
 #   "to"    — where it ends up on the board, -1 when it's lost
 #   "exit"  — for FATE_OFF and FATE_WRAP: the edge cell it leaves the board from
+#   "held"  — (only when true) it stayed because its row or column wasn't
+#             the one shifting (the Nudge item), not because it was blocked
 #
 # Board cells are row-major (index = row * cols + col), as everywhere else.
 
@@ -37,10 +39,21 @@ const STEPS := {
 # pieces that don't move included.
 static func shift_moves(
 		board: Array, cols: int, rows: int, direction: String,
-		wrap_players: Array = [], tiles: Array = []) -> Array:
+		wrap_players: Array = [], tiles: Array = [], only_cell: int = -1) -> Array:
 	var trips: Array = []
 	# The same lines GameLogic.shift_board walks, so the two can't drift apart.
-	var lines := GameLogic._shift_lines(cols, rows, direction)
+	var lines := GameLogic.shift_lines(cols, rows, direction, only_cell)
+	if only_cell >= 0 and not lines.is_empty():
+		# A one-line shift: every piece off that line is held where it is.
+		var walked: Dictionary = {}
+		for line in lines:
+			for cell in line:
+				walked[cell] = true
+		for i in range(board.size()):
+			if int(board[i]) != 0 and not walked.has(i):
+				var held := _trip(int(board[i]), i)
+				held["held"] = true
+				trips.append(held)
 	if lines.is_empty():
 		for i in range(board.size()):
 			if int(board[i]) != 0:

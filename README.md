@@ -102,8 +102,9 @@ separate ~150-line Node.js service used only for online play.
        | Rotate | Turn the whole board a quarter turn clockwise. |
        | Pin | Bolt one of your marks on plain ground to its cell for the rest of the round: arrows can't move it. |
        | Swap | One of your marks trades places with one of the computer's. |
+       | Nudge | Pick a cell, then an arrow: only that cell's row or column slides, and it costs no arrow. |
 
-       Eraser and Convert need a target: press the item, then click one of O's marks (they're outlined in orange); press the item again to cancel. Pin works the same way on your own marks (outlined in blue). Swap takes two clicks, one of your marks and then one of O's; click your pick again to change it.
+       Eraser and Convert need a target: press the item, then click one of O's marks (they're outlined in orange); press the item again to cancel. Pin works the same way on your own marks (outlined in blue). Swap takes two clicks, one of your marks and then one of O's; click your pick again to change it. Nudge takes any cell: its row and column light up, the arrows work even with none left, and hovering one previews just that line sliding (left and right slide the row, up and down the column).
 
        Pin and Anchor lay a **bolt** tile under the mark, the same as the bolt in the boss round's terrain, so the computer plans around it like any other terrain. The bolt lasts until the round ends.
 

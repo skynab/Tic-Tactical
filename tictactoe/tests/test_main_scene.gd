@@ -90,6 +90,7 @@ func run_all(root: Window) -> Array:
 	test_pin_item(root)
 	test_swap_item(root)
 	test_anchor_relic(root)
+	test_nudge_item(root)
 	test_items_wait_for_your_turn(root)
 	test_layout_fits_with_a_full_build(root)
 	# Terrain
@@ -1313,6 +1314,60 @@ func test_swap_item(root: Window) -> void:
 	_expect_true(main.board_fx.queued_kinds().has("swap"), "the trade should be shown")
 	_finish_animations(main)
 	_expect_eq(main.board[o], 1, "and stay that way")
+	_free_main(root, main)
+
+# Nudge: pick a cell, and the next arrow slides only its row or column. It
+# works with no arrows left and doesn't spend one; the preview shows just
+# that line moving.
+func test_nudge_item(root: Window) -> void:
+	var main := _make_item_main(root, "nudge")
+	main.board = [1, 0, 0,
+				  2, 1, 0,
+				  0, 2, 0]
+	main._refresh_cells()
+	main.shifts_left[1] = 0
+	main._update_shift_ui()
+	_expect_true(main.shift_right_button.disabled, "(no arrows left, so the arrows start off)")
+	main.run_mode._on_item_pressed("nudge")
+	_expect_true(main.status_label.text.contains("pick a cell"),
+		"Nudge should ask for a cell, got: %s" % main.status_label.text)
+	_expect_true(main.shift_right_button.disabled, "the arrows wait for the cell")
+	_expect_false(main.cells[5].disabled, "an empty cell can be picked")
+	main._on_cell_pressed(4)
+	_expect_eq(main.run_mode.nudge_cell(), 4, "the middle cell should be picked")
+	_expect_true(main.status_label.text.contains("now press an arrow"),
+		"then Nudge should ask for an arrow, got: %s" % main.status_label.text)
+	_expect_false(main.shift_right_button.disabled, "the arrows should work with none left")
+	var lit: Button = main.cells[3]
+	_expect_eq((lit.get_theme_stylebox("normal") as StyleBoxFlat).border_color, lit.COLOR_X,
+		"the picked cell's row should be lit")
+	_expect_false((main.cells[0].get_theme_stylebox("normal") as StyleBoxFlat).border_color == lit.COLOR_X,
+		"a cell off its row and column shouldn't be")
+	main._on_arrow_hovered("right")
+	_expect_eq(str(main.board_fx.preview_board()), str([1, 0, 0, 0, 2, 1, 0, 2, 0]),
+		"the preview should slide only the middle row")
+	for trip in main.board_fx._preview.get("trips", []):
+		if String(trip["fate"]) != BoardMotion.FATE_STAY:
+			_expect_eq(int(trip["from"]) / 3, 1, "the preview should draw trails only for the middle row")
+	main._on_arrow_unhovered("right")
+	main._on_shift("right")
+	_expect_eq(str(main.board), str([1, 0, 0, 0, 2, 1, 0, 2, 0]), "only the middle row should slide")
+	_expect_eq(main.run_mode.run.item_count("nudge"), 0, "Nudge should be used up")
+	_expect_eq(main.shifts_left[1], 0, "and no arrow spent")
+	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_expect_true(main.shift_right_button.disabled, "with the Nudge gone the arrows are off again")
+	_expect_true(main.board_fx.queued_kinds().has("shift"), "the slide should be shown")
+	_free_main(root, main)
+	# Cancelling keeps the item and turns the arrows back off.
+	main = _make_item_main(root, "nudge")
+	main.shifts_left[1] = 0
+	main._update_shift_ui()
+	main.run_mode._on_item_pressed("nudge")
+	main._on_cell_pressed(4)
+	main.run_mode._on_item_pressed("nudge")
+	_expect_eq(main.run_mode.nudge_cell(), -1, "pressing Nudge again should cancel it")
+	_expect_true(main.shift_right_button.disabled, "and switch the arrows back off")
+	_expect_eq(main.run_mode.run.item_count("nudge"), 1, "and keep the item")
 	_free_main(root, main)
 
 # Anchor bolts your first mark on plain ground each round, and only that one.
