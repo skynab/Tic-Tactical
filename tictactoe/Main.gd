@@ -611,6 +611,8 @@ func _on_cell_pressed(index: int) -> void:
 		cells[index].set_mark(current_player)
 		_pending_notes.append("Trap! %s +1" % ("X" if other == 1 else "O"))
 		board_fx.play_trap(index, other)
+	# A run's Anchor relic may bolt the mark where it stands.
+	run_mode.after_placement(index, current_player)
 	# If this cell was armed with a bonus ★, grant the current player +1
 	# arrow use and consume the bonus. Note: the bonus only triggers on
 	# direct placement (cell click), not when a piece is shifted onto an

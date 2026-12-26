@@ -69,8 +69,12 @@ var round_shape_configs: Dictionary = {}
 # Extra placements the player still has this turn, from First Strike or the
 # Double Move item. Spent one per placement; dropped when the turn ends.
 var _extra_placements := 0
-# The item waiting for the player to pick one of O's marks, or "".
+# The item waiting for the player to pick a mark, or "".
 var _targeting_item := ""
+# Swap's first pick (one of your marks) while it waits for the second, or -1.
+var _swap_from := -1
+# True once the Anchor relic has bolted one of your marks this round.
+var _anchor_used := false
 # True while the reward screen is up, so taking or skipping happens once.
 var _reward_open := false
 var run_build: VBoxContainer
@@ -232,6 +236,8 @@ func is_active() -> bool:
 # from Main's New Game; a run round then sets up its own right after.
 func reset_round_state() -> void:
 	_targeting_item = ""
+	_swap_from = -1
+	_anchor_used = false
 	_extra_placements = 0
 	_last_placement = -1
 	steals_left = 0
@@ -283,6 +289,17 @@ func landing_cell(index: int) -> int:
 func note_placement(index: int, player: int) -> void:
 	if player == RunState.PLAYER:
 		_last_placement = index
+
+# A mark has just gone down on `index` (and any trap there has gone off).
+# The Anchor relic bolts your first one on plain ground each round.
+func after_placement(index: int, player: int) -> void:
+	if _anchor_used or not _player_relic(player, "anchor"):
+		return
+	if GameLogic.tile_at(main.tiles, index) != "":
+		return
+	_anchor_used = true
+	_bolt(index)
+	main._pending_notes.append("Anchored")
 
 # Arrow uses a ★ cell gives `player`: the Star Seeker relic doubles yours.
 func star_gain(player: int) -> int:
@@ -402,7 +419,7 @@ func ai_steal(index: int) -> void:
 func turn_prompt(pname: String) -> String:
 	if _targeting_item != "":
 		var item_name: String = RunState.ITEMS[_targeting_item]["name"]
-		return "%s: pick one of O's marks (press %s again to cancel)" % [item_name, item_name]
+		return "%s: %s (press %s again to cancel)" % [item_name, _aim_prompt(), item_name]
 	if _extra_placements > 0 and main.current_player == RunState.PLAYER and run != null:
 		return "%s's turn: place %d marks" % [pname, _extra_placements + 1]
 	return ""
@@ -481,11 +498,7 @@ func _close_in() -> void:
 			choices.append(i)
 	if not choices.is_empty():
 		var cell := int(choices[_closing_rng.randi_range(0, choices.size() - 1)])
-		if main.tiles.size() != main.board.size():
-			var plain: Array = []
-			plain.resize(main.board.size())
-			plain.fill("")
-			main.tiles = plain
+		_ensure_tiles()
 		var old_tile := GameLogic.tile_at(main.tiles, cell)
 		main.tiles[cell] = GameLogic.TILE_WALL
 		main.cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
@@ -496,6 +509,28 @@ func _close_in() -> void:
 		main._pending_notes.append("A wall rises")
 	# The new wall can leave no room to play, so let the round settle.
 	main._resolve_board(false)
+
+# A plain board has no tiles array at all; give it one before laying terrain.
+func _ensure_tiles() -> void:
+	if main.tiles.size() != main.board.size():
+		var plain: Array = []
+		plain.resize(main.board.size())
+		plain.fill("")
+		main.tiles = plain
+
+# Lay a bolt under the mark on `cell` (the Pin item, the Anchor relic): it
+# stays put when the board shifts, and so do the pieces behind it. The round's
+# own terrain comes back next round, so the bolt lasts this round only.
+func _bolt(cell: int) -> void:
+	_ensure_tiles()
+	main.tiles[cell] = GameLogic.TILE_BOLT
+	main.cells[cell].set_tile(GameLogic.TILE_BOLT, String(GameLogic.TILE_TEXT[GameLogic.TILE_BOLT]))
+	if int(main.board[cell]) != 0:
+		main.cells[cell].set_mark(int(main.board[cell]))
+	main.board_fx.play_pin(cell)
+	if run_terrain_label != null:
+		run_terrain_label.text = _terrain_legend()
+		run_terrain_label.visible = run_terrain_label.text != ""
 
 func _roll_quake_dir() -> String:
 	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
@@ -1209,7 +1244,53 @@ func _item_usable(id: String) -> bool:
 			return main.board.has(Main.AI_SIDE)
 		"rotate":
 			return main.grid_cols == main.grid_rows
+		"pin":
+			for i in range(main.board.size()):
+				if _takes_aim(id, i):
+					return true
+			return false
+		"swap":
+			return main.board.has(RunState.PLAYER) and main.board.has(Main.AI_SIDE)
 	return true
+
+# Whose marks item `id` is aimed at: "theirs", "mine" or "swap".
+func _aim_of(id: String) -> String:
+	return String(RunState.ITEMS[id].get("aim", "theirs"))
+
+# True when aimed item `id` would take a click on `index` right now: one of
+# O's marks you can see, or for Pin one of your marks on plain ground. Swap
+# wants one of your marks first, then one of O's.
+func _takes_aim(id: String, index: int) -> bool:
+	var piece := int(main.board[index])
+	var aim := _aim_of(id)
+	if aim == "mine":
+		return piece == RunState.PLAYER and GameLogic.tile_at(main.tiles, index) == ""
+	if aim == "swap" and _swap_from < 0:
+		return piece == RunState.PLAYER
+	return piece == Main.AI_SIDE and not main.cells[index].fogged
+
+# What the status line asks for while an item is aimed.
+func _aim_prompt() -> String:
+	match _aim_of(_targeting_item):
+		"mine":
+			return "pick one of your marks"
+		"swap":
+			if _swap_from >= 0:
+				return "pick one of O's marks to trade with"
+			return "pick one of your marks to trade"
+	return "pick one of O's marks"
+
+# Outline the cells the aimed item takes a click on, in the color of whose
+# mark it is, and switch every other cell off. Swap's first pick stays lit,
+# and clicking it again takes it back.
+func _show_targets() -> void:
+	main._refresh_cells()
+	main._refresh_bonus_icons()
+	for i in range(main.cells.size()):
+		var target := _takes_aim(_targeting_item, i) or i == _swap_from
+		main.cells[i].disabled = not target
+		if target:
+			main.cells[i].set_target(true, int(main.board[i]))
 
 func _on_item_pressed(id: String) -> void:
 	if run == null or main.game_over or main.current_player != RunState.PLAYER or main._is_ai_turn():
@@ -1224,14 +1305,10 @@ func _on_item_pressed(id: String) -> void:
 		return
 	_cancel_targeting()
 	if bool(RunState.ITEMS[id]["target"]):
-		# Wait for a click on one of O's marks; only those cells take clicks,
-		# and they're outlined so they stand out from yours.
+		# Wait for a click on a mark the item can take; only those cells take
+		# clicks, and they're outlined so they stand out.
 		_targeting_item = id
-		for i in range(main.cells.size()):
-			var target: bool = int(main.board[i]) == Main.AI_SIDE and not main.cells[i].fogged
-			main.cells[i].disabled = not target
-			if target:
-				main.cells[i].set_target(true)
+		_show_targets()
 		main._update_status()
 		update_items_ui()
 		return
@@ -1250,29 +1327,53 @@ func _on_item_pressed(id: String) -> void:
 			# The turn carries on, but a rotation can complete shapes.
 			main._resolve_board(false)
 
-# The click that an aimed item (Eraser, Convert) was waiting for.
+# The click that an aimed item (Eraser, Convert, Pin, Swap) was waiting for.
 func _use_targeted_item(index: int) -> void:
 	var id := _targeting_item
-	# Anything but one of O's marks isn't a target, and neither is a mark
-	# you can't see for fog; keep waiting.
-	if main.game_over or run == null or int(main.board[index]) != Main.AI_SIDE or main.cells[index].fogged:
+	if main.game_over or run == null:
+		return
+	# Swap's first pick, clicked again: take it back.
+	if _aim_of(id) == "swap" and index == _swap_from:
+		_swap_from = -1
+		_show_targets()
+		main._update_status()
+		return
+	# Anything the item can't take isn't a target (a mark hidden by fog
+	# included); keep waiting.
+	if not _takes_aim(id, index):
+		return
+	if _aim_of(id) == "swap" and _swap_from < 0:
+		_swap_from = index
+		_show_targets()
+		main._update_status()
 		return
 	_targeting_item = ""
+	var from := _swap_from
+	_swap_from = -1
 	var before: Array = main.board.duplicate()
-	if run.use_item(id):
+	var used := run.use_item(id)
+	if used:
 		match id:
 			"eraser":
 				main.board[index] = 0
 			"convert":
 				main.board[index] = RunState.PLAYER
+			"swap":
+				main.board[from] = Main.AI_SIDE
+				main.board[index] = RunState.PLAYER
 	main._refresh_cells()
-	if int(main.board[index]) != int(before[index]):
-		if id == "eraser":
-			main.board_fx.play_erase(before, index)
-		else:
-			main.board_fx.play_flip(before, index, Main.AI_SIDE, RunState.PLAYER)
+	if used:
+		match id:
+			"eraser":
+				main.board_fx.play_erase(before, index)
+			"convert":
+				main.board_fx.play_flip(before, index, Main.AI_SIDE, RunState.PLAYER)
+			"swap":
+				main.board_fx.play_swap(before, from, index)
+			"pin":
+				_bolt(index)
 	main._refresh_bonus_icons()
-	# The turn carries on, but a converted mark can complete shapes.
+	# The turn carries on, but a converted or swapped mark can complete shapes.
 	main._resolve_board(false)
 
 # Stop waiting for an item's target and put the board's clicks back to normal.
@@ -1280,6 +1381,7 @@ func _cancel_targeting() -> void:
 	if _targeting_item == "":
 		return
 	_targeting_item = ""
+	_swap_from = -1
 	if main.cells.size() == main.board.size():
 		main._refresh_cells()
 		main._refresh_bonus_icons()

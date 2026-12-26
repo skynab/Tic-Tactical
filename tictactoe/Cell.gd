@@ -133,10 +133,11 @@ func set_mark(player: int) -> void:
 	style_dis.corner_radius_bottom_right = 10
 	add_theme_stylebox_override("disabled", style_dis)
 
-# Outline the cell as a target for an item (the run's Eraser and Convert),
-# in O's color, so the marks you can pick stand out from your own. Passing
-# false puts the base style back. Main.gd's _refresh_cells also resets it.
-func set_target(on: bool) -> void:
+# Outline the cell as a target for an item (the run's Eraser, Convert, Pin
+# and Swap), in the color of `player`, whose mark it is: O's marks you can
+# pick stand out from your own. Passing false puts the base style back.
+# Main.gd's _refresh_cells also resets it.
+func set_target(on: bool, player: int = 2) -> void:
 	if not on:
 		apply_base_style()
 		return
@@ -144,7 +145,7 @@ func set_target(on: bool) -> void:
 		var style := StyleBoxFlat.new()
 		style.bg_color = COLOR_HOVER if state == "hover" else COLOR_BG
 		style.set_border_width_all(3)
-		style.border_color = COLOR_O
+		style.border_color = COLOR_X if player == 1 else COLOR_O
 		style.set_corner_radius_all(10)
 		add_theme_stylebox_override(state, style)
 

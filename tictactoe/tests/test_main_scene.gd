@@ -87,6 +87,9 @@ func run_all(root: Window) -> Array:
 	test_convert_item(root)
 	test_double_move_item(root)
 	test_rotate_item(root)
+	test_pin_item(root)
+	test_swap_item(root)
+	test_anchor_relic(root)
 	test_items_wait_for_your_turn(root)
 	test_layout_fits_with_a_full_build(root)
 	# Terrain
@@ -1235,6 +1238,109 @@ func test_rotate_item(root: Window) -> void:
 	_expect_eq(str(main.board), str(GameLogic.rotate_board(before, main.grid_cols)),
 		"the board should turn a quarter clockwise")
 	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_free_main(root, main)
+
+# Pin bolts one of your marks on plain ground: an arrow press leaves it
+# where it is, and the bolt is gone again next round.
+func test_pin_item(root: Window) -> void:
+	var main := _make_item_main(root, "pin")
+	var x: int = main.board.find(1)
+	var o := _o_cell(main)
+	main.run_mode._on_item_pressed("pin")
+	_expect_true(main.status_label.text.contains("pick one of your marks"),
+		"Pin should ask for one of your marks, got: %s" % main.status_label.text)
+	var mine: Button = main.cells[x]
+	_expect_false(mine.disabled, "your mark should take the click")
+	_expect_eq((mine.get_theme_stylebox("normal") as StyleBoxFlat).border_color, mine.COLOR_X,
+		"your mark should be outlined in your color")
+	_expect_true(main.cells[o].disabled, "O's mark isn't a target for Pin")
+	main._on_cell_pressed(o)
+	_expect_eq(main.run_mode._targeting_item, "pin", "clicking O's mark should keep Pin waiting")
+	main._on_cell_pressed(x)
+	_expect_eq(GameLogic.tile_at(main.tiles, x), GameLogic.TILE_BOLT, "your mark should sit on a bolt")
+	_expect_eq(main.cells[x].tile, GameLogic.TILE_BOLT, "and the cell should show it")
+	_expect_eq(main.board[x], 1, "the mark itself stays")
+	_expect_eq(main.run_mode.run.item_count("pin"), 0, "Pin should be used up")
+	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_expect_true(main.board_fx.queued_kinds().has("pin"), "the bolt should be shown going down")
+	# Shift away from the mark's side: everything else moves, it doesn't.
+	var direction := "right" if x % main.grid_cols == 0 else "left"
+	main.shifts_left[1] = 3
+	main._on_shift(direction)
+	_expect_eq(main.board[x], 1, "an arrow press shouldn't move a pinned mark")
+	_replay_round(main)
+	_expect_false(main.tiles.has(GameLogic.TILE_BOLT), "the bolt should be gone next round")
+	_free_main(root, main)
+	# Marks on terrain can't be pinned (the tile is already doing something).
+	main = _make_item_main(root, "pin")
+	x = main.board.find(1)
+	_lay_terrain(main, {x: GameLogic.TILE_GOLD})
+	_expect_false(main.run_mode._item_usable("pin"), "a mark on gold can't be pinned")
+	_free_main(root, main)
+
+# Swap: one of your marks, then one of O's, and they trade places. Picking
+# your mark again takes the pick back; cancelling keeps the item.
+func test_swap_item(root: Window) -> void:
+	var main := _make_item_main(root, "swap")
+	var x: int = main.board.find(1)
+	var o := _o_cell(main)
+	main.run_mode._on_item_pressed("swap")
+	_expect_true(main.status_label.text.contains("pick one of your marks to trade"),
+		"Swap should ask for your mark first, got: %s" % main.status_label.text)
+	main._on_cell_pressed(o)
+	_expect_eq(main.run_mode._swap_from, -1, "O's mark can't be the first pick")
+	main._on_cell_pressed(x)
+	_expect_eq(main.run_mode._swap_from, x, "your mark should be picked")
+	_expect_true(main.status_label.text.contains("pick one of O's marks to trade with"),
+		"then Swap should ask for O's mark, got: %s" % main.status_label.text)
+	_expect_eq(main.run_mode.run.item_count("swap"), 1, "Swap isn't spent until it's done")
+	_expect_false(main.cells[o].disabled, "O's mark should take the click now")
+	main._on_cell_pressed(x)
+	_expect_eq(main.run_mode._swap_from, -1, "clicking your pick again should take it back")
+	main._on_cell_pressed(x)
+	main.run_mode._on_item_pressed("swap")
+	_expect_eq(main.run_mode._targeting_item, "", "pressing Swap again should cancel it")
+	_expect_eq(main.run_mode._swap_from, -1, "and drop the pick")
+	_expect_eq(main.board[x], 1, "a cancelled Swap moves nothing")
+	_expect_eq(main.run_mode.run.item_count("swap"), 1, "and keeps the item")
+	main.run_mode._on_item_pressed("swap")
+	main._on_cell_pressed(x)
+	main._on_cell_pressed(o)
+	_expect_eq(main.board[x], 2, "O's mark should now be where yours was")
+	_expect_eq(main.board[o], 1, "and yours where O's was")
+	_expect_eq(main.run_mode.run.item_count("swap"), 0, "Swap should be used up")
+	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
+	_expect_true(main.board_fx.queued_kinds().has("swap"), "the trade should be shown")
+	_finish_animations(main)
+	_expect_eq(main.board[o], 1, "and stay that way")
+	_free_main(root, main)
+
+# Anchor bolts your first mark on plain ground each round, and only that one.
+func test_anchor_relic(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run_mode.run.apply_reward({"type": "relic", "id": "anchor"})
+	main.ai_move_delay = 60.0
+	_lay_terrain(main, {4: GameLogic.TILE_GOLD})
+	main._on_cell_pressed(4)
+	_expect_eq(GameLogic.tile_at(main.tiles, 4), GameLogic.TILE_GOLD, "a mark on gold isn't bolted")
+	main.current_player = 1
+	main._on_cell_pressed(1)
+	_expect_eq(GameLogic.tile_at(main.tiles, 1), GameLogic.TILE_BOLT, "the first mark on plain ground is")
+	main.current_player = 1
+	main._on_cell_pressed(3)
+	_expect_eq(GameLogic.tile_at(main.tiles, 3), "", "but only the first")
+	_expect_false(main.game_over, "(no line yet, so the round is still on)")
+	_replay_round(main)
+	main.ai_move_delay = 60.0
+	main.current_player = 1
+	main._on_cell_pressed(4)
+	_expect_eq(GameLogic.tile_at(main.tiles, 4), GameLogic.TILE_BOLT, "a new round anchors again")
+	_free_main(root, main)
+	# Without the relic nothing is bolted.
+	main = _make_run_main(root, 1)
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(4)
+	_expect_false(main.tiles.has(GameLogic.TILE_BOLT), "no Anchor, no bolt")
 	_free_main(root, main)
 
 func test_items_wait_for_your_turn(root: Window) -> void:

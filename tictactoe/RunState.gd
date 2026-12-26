@@ -93,17 +93,21 @@ const RELICS := {
 	"star_seeker": {"name": "Star Seeker", "text": "★ cells give you 2 arrow uses instead of 1."},
 	"first_strike": {"name": "First Strike", "text": "Place two marks on your first turn of every round."},
 	"lucky_charm": {"name": "Lucky Charm", "text": "The next round you lose costs no heart. Used up when it saves you."},
+	"anchor": {"name": "Anchor", "text": "The first mark you place on plain ground each round is bolted there: arrows can't move it."},
 }
 
 # Items: one-shot moves, used on your turn from the item bar. Using one
-# doesn't end your turn. "target" items need you to pick one of the
-# computer's marks after pressing them. "weight" is how often each turns up
-# in an offer, relative to the others.
+# doesn't end your turn. "target" items need you to pick a mark after
+# pressing them, and "aim" says whose: "theirs" (the computer's, the
+# default), "mine", or "swap" (one of yours, then one of theirs). "weight"
+# is how often each turns up in an offer, relative to the others.
 const ITEMS := {
 	"eraser": {"name": "Eraser", "text": "Remove one of the computer's marks.", "target": true, "weight": 3},
 	"double_move": {"name": "Double Move", "text": "Place two marks this turn.", "target": false, "weight": 3},
 	"rotate": {"name": "Rotate", "text": "Turn the whole board a quarter turn clockwise.", "target": false, "weight": 2},
 	"convert": {"name": "Convert", "text": "Turn one of the computer's marks into yours.", "target": true, "weight": 1},
+	"pin": {"name": "Pin", "text": "Bolt one of your marks on plain ground to its cell for the rest of the round: arrows can't move it.", "target": true, "aim": "mine", "weight": 2},
+	"swap": {"name": "Swap", "text": "One of your marks trades places with one of the computer's.", "target": true, "aim": "swap", "weight": 2},
 }
 
 # How many rewards are offered after each round won.

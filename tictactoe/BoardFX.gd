@@ -38,6 +38,9 @@ const ERASE_TIME := 0.34
 const FLIP_TIME := 0.3        # Convert and the Thief's steal
 const WALL_TIME := 0.45       # a Closing In wall rising
 const ROTATE_TIME := 0.45
+const SWAP_TIME := 0.42       # the Swap item's two marks trading places
+const PIN_TIME := 0.2         # a bolt going down under a mark (Pin, Anchor)
+const COLOR_BOLT := Color(0.72, 0.76, 0.82)
 # Queued animation past this many seconds plays faster to catch up, and the
 # queue never holds more than MAX_QUEUE beats (the oldest waiting ones go).
 const MAX_BACKLOG := 0.7
@@ -75,6 +78,9 @@ const SOUNDS := {
 		{"wave": "sine", "f0": 500.0, "f1": 520.0, "dur": 0.07, "vol": 0.32},
 		{"wave": "sine", "f0": 760.0, "f1": 790.0, "dur": 0.09, "vol": 0.32, "delay": 0.11}],
 	"trap": [{"wave": "square", "f0": 190.0, "f1": 140.0, "dur": 0.2, "vol": 0.16}],
+	"pin": [
+		{"wave": "square", "f0": 1250.0, "f1": 1180.0, "dur": 0.05, "vol": 0.1},
+		{"wave": "sine", "f0": 1900.0, "f1": 1850.0, "dur": 0.12, "vol": 0.22, "delay": 0.03}],
 }
 const SOUND_RATE := 22050
 const SOUND_VOLUME_DB := -9.0
@@ -310,6 +316,39 @@ func play_flip(before: Array, index: int, from_piece: int, to_piece: int) -> voi
 	beat["dur"] = FLIP_TIME
 	beat["effects"].append(_ripple(index, to_piece, FLIP_TIME * 0.5))
 	beat["sounds"].append([0.0, "flip", 1.0 if to_piece == 1 else 0.85])
+	_queue_beat(beat)
+
+# One of your marks and one of O's traded places (the Swap item): each
+# slides straight to the other's cell, so they cross in the middle. (A curved
+# path would pass over other marks, or off the board for far-apart cells.)
+# `before` still has them where they started.
+func play_swap(before: Array, a: int, b: int) -> void:
+	var cols: int = main.grid_cols
+	var after: Array = before.duplicate()
+	after[a] = before[b]
+	after[b] = before[a]
+	var beat := _beat("swap", before, after)
+	var va := _cell_vec(a, cols)
+	var vb := _cell_vec(b, cols)
+	for leg in [[a, b, va, vb], [b, a, vb, va]]:
+		var track := _track(int(before[leg[0]]), leg[0], leg[1], leg[2], leg[3], 0.0)
+		track["dur"] = SWAP_TIME
+		track["trans"] = Tween.TRANS_SINE
+		track["ease"] = Tween.EASE_IN_OUT
+		beat["tracks"].append(track)
+		beat["moving"][leg[0]] = true
+	beat["dur"] = SWAP_TIME
+	beat["effects"].append(_ripple(a, int(after[a]), SWAP_TIME))
+	beat["effects"].append(_ripple(b, int(after[b]), SWAP_TIME))
+	beat["sounds"].append([0.0, "slide", 1.25])
+	_queue_beat(beat)
+
+# A bolt went down under the mark on `index` (the Pin item, the Anchor relic).
+func play_pin(index: int) -> void:
+	var beat := _beat("pin", main.board.duplicate(), main.board.duplicate())
+	beat["dur"] = PIN_TIME
+	beat["effects"].append({"kind": "flash", "cell": index, "color": COLOR_BOLT, "dur": 0.35})
+	beat["sounds"].append([0.0, "pin", 1.0])
 	_queue_beat(beat)
 
 # A wall rose on `index` (Closing In), which was `old_tile` ground before.
