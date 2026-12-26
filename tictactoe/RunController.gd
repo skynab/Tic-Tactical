@@ -124,6 +124,8 @@ var _quake_rng := RandomNumberGenerator.new()
 var _closing_countdown := 0
 var _closing_rng := RandomNumberGenerator.new()
 const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
+# Height of an item button, and so of the item bar.
+const ITEM_BUTTON_HEIGHT := 34
 
 # ---- The map, and its shops, events and rests ----
 var map_overlay: Control
@@ -1457,9 +1459,11 @@ func update_items_ui() -> void:
 	for child in items_row.get_children():
 		items_row.remove_child(child)
 		child.queue_free()
-	var show_bar := run != null and not run.items.is_empty()
-	items_row.visible = show_bar
-	if not show_bar:
+	# The bar keeps its height for the whole run, even with nothing in it:
+	# hiding it when the last item is used would shift the board mid-round.
+	items_row.visible = run != null
+	items_row.custom_minimum_size = Vector2(0, ITEM_BUTTON_HEIGHT)
+	if run == null or run.items.is_empty():
 		return
 	var my_turn: bool = not main.game_over and main.current_player == RunState.PLAYER and not main._is_ai_turn()
 	for id in run.items:
@@ -1469,7 +1473,7 @@ func update_items_ui() -> void:
 		if _targeting_item == id:
 			b.text = "Cancel %s" % info["name"]
 		b.tooltip_text = String(info["text"])
-		b.custom_minimum_size = Vector2(0, 34)
+		b.custom_minimum_size = Vector2(0, ITEM_BUTTON_HEIGHT)
 		b.add_theme_font_size_override("font_size", 14)
 		b.disabled = not my_turn or not _item_usable(id)
 		b.pressed.connect(_on_item_pressed.bind(id))

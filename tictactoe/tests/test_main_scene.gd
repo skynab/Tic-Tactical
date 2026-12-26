@@ -1193,6 +1193,7 @@ func test_lucky_charm_in_the_result_screen(root: Window) -> void:
 
 func test_eraser_item(root: Window) -> void:
 	var main := _make_item_main(root, "eraser")
+	var layout_height: float = main.get_node("VBox").get_combined_minimum_size().y
 	main.run_mode._on_item_pressed("eraser")
 	_expect_eq(main.run_mode._targeting_item, "eraser", "the Eraser should wait for a target")
 	_expect_true(main.status_label.text.contains("pick one of O's marks"),
@@ -1207,7 +1208,9 @@ func test_eraser_item(root: Window) -> void:
 	_expect_eq(main.board.count(2), 0, "the computer's mark should be gone")
 	_expect_eq(main.current_player, 1, "using an item doesn't end your turn")
 	_expect_eq(main.run_mode.run.item_count("eraser"), 0, "the Eraser should be used up")
-	_expect_false(main.run_mode.items_row.visible, "with no items left the bar should hide")
+	_expect_eq(main.run_mode.items_row.get_child_count(), 0, "with no items left the bar should be empty")
+	_expect_eq(main.get_node("VBox").get_combined_minimum_size().y, layout_height,
+		"using up the last item shouldn't change the layout's height (the board would jump)")
 	_free_main(root, main)
 
 func test_convert_item(root: Window) -> void:
