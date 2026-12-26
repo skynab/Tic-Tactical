@@ -388,8 +388,10 @@ func ai_steal(index: int) -> void:
 	if steals_left <= 0 or int(main.board[index]) != RunState.PLAYER:
 		return
 	steals_left -= 1
+	var before: Array = main.board.duplicate()
 	main.board[index] = Main.AI_SIDE
 	main._refresh_cells()
+	main.board_fx.play_flip(before, index, RunState.PLAYER, Main.AI_SIDE)
 	main._refresh_bonus_icons()
 	main._pending_notes.append("O stole a mark!")
 	main._resolve_board(true)
@@ -446,11 +448,14 @@ func _random_placement() -> Dictionary:
 # The Quake boss rule: the board lurches the announced way, no arrow spent.
 # Called from on_turn_passed as the turn changes hands.
 func _quake() -> void:
-	main.board = GameLogic.shift_board(main.board, main.grid_cols, main.grid_rows, _quake_dir, wrap_players(), main.tiles)
-	main._pending_notes.append("Quake! The board lurched %s" % DIRECTION_ARROWS.get(_quake_dir, _quake_dir))
+	var before: Array = main.board.duplicate()
+	var lurch := _quake_dir
+	main.board = GameLogic.shift_board(main.board, main.grid_cols, main.grid_rows, lurch, wrap_players(), main.tiles)
+	main._pending_notes.append("Quake! The board lurched %s" % DIRECTION_ARROWS.get(lurch, lurch))
 	_quake_countdown = RunState.QUAKE_EVERY
 	_quake_dir = _roll_quake_dir()
 	main._refresh_cells()
+	main.animate_shift(before, lurch, true)
 	main._refresh_bonus_icons()
 	main._resolve_board(false)
 
@@ -481,8 +486,10 @@ func _close_in() -> void:
 			plain.resize(main.board.size())
 			plain.fill("")
 			main.tiles = plain
+		var old_tile := GameLogic.tile_at(main.tiles, cell)
 		main.tiles[cell] = GameLogic.TILE_WALL
 		main.cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
+		main.board_fx.play_wall(cell, old_tile)
 		main.bonus_armed.erase(cell)
 		main.win_patterns = GameLogic.drop_blocked(main.win_patterns, main.tiles)
 		main._refresh_bonus_icons()
@@ -512,19 +519,27 @@ func _place_hoard() -> void:
 # Fog: hide each of the computer's marks that isn't next to one of yours.
 # Lifted (everything shown) outside fog rounds and once the round is over.
 func _apply_fog() -> void:
-	var foggy: bool = boss_rule == "fog" and not main.game_over
 	for i in range(main.cells.size()):
-		main.cells[i].set_fog(foggy and not _near_player_mark(i))
+		main.cells[i].set_fog(fog_hides(main.board, i))
 
-# True when cell `index` or one of the eight around it holds your mark.
-func _near_player_mark(index: int) -> bool:
+# True when the Fog would hide cell `index` of `board`, which may be a board
+# from a moment ago (the board's animations ask, so as not to draw a mark the
+# fog is hiding).
+func fog_hides(board: Array, index: int) -> bool:
+	return boss_rule == "fog" and not main.game_over and not _near_player_mark(board, index)
+
+# True when cell `index` of `board` or one of the eight around it holds your
+# mark.
+func _near_player_mark(board: Array, index: int) -> bool:
 	var cols: int = main.grid_cols
 	var rows: int = main.grid_rows
+	if board.size() != cols * rows:
+		return false
 	var r0 := index / cols
 	var c0 := index % cols
 	for r in range(maxi(0, r0 - 1), mini(rows, r0 + 2)):
 		for c in range(maxi(0, c0 - 1), mini(cols, c0 + 2)):
-			if int(main.board[r * cols + c]) == RunState.PLAYER:
+			if int(board[r * cols + c]) == RunState.PLAYER:
 				return true
 	return false
 
@@ -1227,8 +1242,10 @@ func _on_item_pressed(id: String) -> void:
 			main._update_status()
 			update_items_ui()
 		"rotate":
+			var before: Array = main.board.duplicate()
 			main.board = GameLogic.rotate_board(main.board, main.grid_cols, main.tiles)
 			main._refresh_cells()
+			main.board_fx.play_rotate(before, BoardMotion.rotate_moves(before, main.grid_cols, main.tiles), main.grid_cols)
 			main._refresh_bonus_icons()
 			# The turn carries on, but a rotation can complete shapes.
 			main._resolve_board(false)
@@ -1241,6 +1258,7 @@ func _use_targeted_item(index: int) -> void:
 	if main.game_over or run == null or int(main.board[index]) != Main.AI_SIDE or main.cells[index].fogged:
 		return
 	_targeting_item = ""
+	var before: Array = main.board.duplicate()
 	if run.use_item(id):
 		match id:
 			"eraser":
@@ -1248,6 +1266,11 @@ func _use_targeted_item(index: int) -> void:
 			"convert":
 				main.board[index] = RunState.PLAYER
 	main._refresh_cells()
+	if int(main.board[index]) != int(before[index]):
+		if id == "eraser":
+			main.board_fx.play_erase(before, index)
+		else:
+			main.board_fx.play_flip(before, index, Main.AI_SIDE, RunState.PLAYER)
 	main._refresh_bonus_icons()
 	# The turn carries on, but a converted mark can complete shapes.
 	main._resolve_board(false)

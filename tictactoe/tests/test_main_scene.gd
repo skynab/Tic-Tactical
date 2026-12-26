@@ -46,6 +46,17 @@ func run_all(root: Window) -> Array:
 	test_diagrams_dim_when_condition_is_off(root)
 	test_export_presets_match_the_build_workflow(root)
 	test_placed_marks_keep_their_color(root)
+	# Board animations and the arrow preview
+	test_shifts_change_the_board_before_animating(root)
+	test_animations_never_change_the_game(root)
+	test_covered_cells_keep_their_state(root)
+	test_new_game_drops_animations(root)
+	test_arrow_hover_previews_the_shift(root)
+	test_preview_only_for_arrows_you_can_press(root)
+	test_preview_uses_wraparound_and_terrain(root)
+	test_preview_hides_fogged_marks(root)
+	test_rules_and_items_animate(root)
+	test_sound_button(root)
 	# Computer opponent
 	test_opponent_defaults_to_human(root)
 	test_computer_replies_to_your_move(root)
@@ -581,6 +592,216 @@ func test_placed_marks_keep_their_color(root: Window) -> void:
 		"a placed X should still draw in X's color")
 	_expect_eq(o_cell.get_theme_color("font_disabled_color"), o_cell.COLOR_O,
 		"a placed O should still draw in O's color")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Board animations and the arrow preview
+# ---------------------------------------------------------------------------
+# BoardFX only ever shows a change after the game has made it. These check
+# the board is final the moment a handler returns, that playing the
+# animations out changes nothing, and that the preview is the real shift.
+
+# Play the board's animations to the end, as frames would.
+func _finish_animations(main: Node) -> void:
+	for i in range(200):
+		if not main.board_fx.is_playing():
+			break
+		main.board_fx._process(0.05)
+
+func _any_covered(main: Node) -> bool:
+	for cell in main.cells:
+		if cell.is_covered():
+			return true
+	return false
+
+func test_shifts_change_the_board_before_animating(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4])
+	main._on_shift("right")
+	_expect_eq(str(main.board), str([0, 1, 0, 0, 0, 2, 0, 0, 0]), "the board should already be shifted")
+	_expect_true(main.board_fx.is_playing(), "and the slide should be playing over it")
+	_expect_true(main.board_fx.queued_kinds().has("shift"), "as a shift: %s" % str(main.board_fx.queued_kinds()))
+	for i in range(main.cells.size()):
+		_expect_eq(main.cells[i].text, ["", "X", "O"][int(main.board[i])], "cell %d should already show the new board" % i)
+	_expect_eq(main.current_player, 2, "and the turn already passed to O (X's arrow ended X's turn)")
+	_free_main(root, main)
+
+func test_animations_never_change_the_game(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4, 8])
+	main._on_shift("left")
+	var board := str(main.board)
+	var player: int = main.current_player
+	var arrows := str(main.shifts_left)
+	_expect_true(_any_covered(main), "marks should be covered while the pieces are drawn moving")
+	_finish_animations(main)
+	_expect_false(main.board_fx.is_playing(), "the animations should finish")
+	_expect_false(_any_covered(main), "and uncover every cell")
+	_expect_eq(str(main.board), board, "playing them out shouldn't touch the board")
+	_expect_eq(main.current_player, player, "or the turn")
+	_expect_eq(str(main.shifts_left), arrows, "or the arrows")
+	_free_main(root, main)
+
+# A cover hides a mark only visually: the text, its color and the disabled
+# state are what the game set.
+func test_covered_cells_keep_their_state(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [4])
+	var cell: Button = main.cells[4]
+	_expect_true(cell.is_covered(), "the new mark is covered while it's stamped down")
+	_expect_eq(cell.text, "X", "but its text is the mark")
+	_expect_eq(cell.get_theme_color("font_disabled_color"), cell.COLOR_X, "in X's color")
+	_expect_true(cell.disabled, "and it's still taken")
+	_free_main(root, main)
+
+func test_new_game_drops_animations(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4])
+	main._on_shift("down")
+	main._on_restart_pressed()
+	_expect_false(main.board_fx.is_playing(), "a new board should drop the old board's animations")
+	_expect_false(_any_covered(main), "and its covers")
+	_free_main(root, main)
+
+func test_arrow_hover_previews_the_shift(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4, 2])
+	main.shift_right_button.mouse_entered.emit()
+	_expect_true(main.board_fx.has_preview(), "hovering an arrow should preview it")
+	_expect_eq(str(main.board_fx.preview_board()),
+		str(GameLogic.shift_board(main.board, 3, 3, "right", main.run_mode.wrap_players(), main.tiles)),
+		"the preview should be the shift itself")
+	_expect_eq(str(main.board), str([1, 0, 1, 0, 2, 0, 0, 0, 0]), "previewing changes nothing")
+	# Still hovering after a move: the preview follows the board.
+	main._on_cell_pressed(8)
+	_expect_eq(str(main.board_fx.preview_board()),
+		str(GameLogic.shift_board(main.board, 3, 3, "right", [], [])), "the preview should follow the board")
+	main.shift_right_button.mouse_exited.emit()
+	_expect_false(main.board_fx.has_preview(), "leaving the arrow takes the preview down")
+	_free_main(root, main)
+
+func test_preview_only_for_arrows_you_can_press(root: Window) -> void:
+	var main := _make_main(root)
+	main.shifts_left[1] = 0
+	main._update_shift_ui()
+	main.shift_up_button.mouse_entered.emit()
+	_expect_false(main.board_fx.has_preview(), "no preview with no arrows left")
+	main.shift_up_button.mouse_exited.emit()
+	_select_opponent(main, main.Opponent.EASY)
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(4)
+	main.shift_left_button.mouse_entered.emit()
+	_expect_false(main.board_fx.has_preview(), "no preview on the computer's turn")
+	_free_main(root, main)
+
+func test_preview_uses_wraparound_and_terrain(root: Window) -> void:
+	var main := _make_round2_main(root)
+	main.run_mode.run.apply_reward({"type": "relic", "id": "wraparound"})
+	main.ai_move_delay = 60.0
+	_lay_terrain(main, {1: "ice", 2: "ice", 6: "pit", 13: "bolt"})
+	main.board[0] = 1    # wraps round to the right edge
+	main.board[3] = 1    # slides over the ice
+	main.board[7] = 2    # falls into the pit
+	main.board[13] = 2   # bolted
+	main._refresh_cells()
+	main._update_shift_ui()
+	main.shift_left_button.mouse_entered.emit()
+	var expected := GameLogic.shift_board(main.board, main.grid_cols, main.grid_rows, "left",
+		main.run_mode.wrap_players(), main.tiles)
+	_expect_eq(str(main.board_fx.preview_board()), str(expected), "the preview should slide as the terrain says")
+	main._on_shift("left")
+	_expect_eq(str(main.board), str(expected), "and the real shift should land where the preview said")
+	_free_main(root, main)
+
+# Under Fog the preview only knows what you can see, so it can't show where a
+# hidden mark would go (or that one is there at all).
+func test_preview_hides_fogged_marks(root: Window) -> void:
+	var main := _with_twist(root, "", "fog")
+	main.ai_move_delay = 60.0
+	main.board[8] = 2
+	main.board[0] = 1
+	main._refresh_cells()
+	main._update_status()
+	main._update_shift_ui()
+	_expect_true(main.cells[8].fogged, "the far O should be fogged")
+	main.shift_down_button.mouse_entered.emit()
+	_expect_true(main.board_fx.has_preview(), "the preview should still show")
+	_expect_eq(main.board_fx.preview_board().count(2), 0, "but not the hidden O")
+	_expect_true(main.run_mode.fog_hides(main.board, 8), "the animations hide it too")
+	_expect_false(main.run_mode.fog_hides(main.board, 0), "never your own mark")
+	# Shifting the hidden O off the bottom edge: not drawn, and not heard.
+	main._on_shift("down")
+	_expect_eq(main.board.count(2), 0, "the hidden O should have gone off the edge")
+	var sounds: Array = main.board_fx._sounds_due.map(func(due): return String(due[1]))
+	_expect_false(sounds.has("off") or sounds.has("fall"), "a hidden mark shouldn't make a sound going: %s" % str(sounds))
+	for track in main.board_fx._queue[0]["tracks"]:
+		if int(track["piece"]) == 2:
+			_expect_false(bool(track["visible"]), "and shouldn't be drawn going")
+	_free_main(root, main)
+
+func test_rules_and_items_animate(root: Window) -> void:
+	# Quake.
+	var main := _with_twist(root, "", "quake")
+	main.ai_move_delay = 60.0
+	main.board[4] = 1
+	main._refresh_cells()
+	main.run_mode._quake_dir = "up"
+	var before: Array = main.board.duplicate()
+	main.run_mode._quake()
+	_expect_eq(str(main.board), str(GameLogic.shift_board(before, 3, 3, "up")), "the quake should already have shifted")
+	_expect_true(main.board_fx.queued_kinds().has("quake"), "and be shown: %s" % str(main.board_fx.queued_kinds()))
+	_free_main(root, main)
+	# Closing In.
+	main = _with_twist(root, "", "closing")
+	main.ai_move_delay = 60.0
+	main.run_mode._close_in()
+	_expect_eq(main.tiles.count(GameLogic.TILE_WALL), 1, "the wall should already be up")
+	_expect_true(main.board_fx.queued_kinds().has("wall"), "and shown rising")
+	_free_main(root, main)
+	# Gravity, and a drop refused over a hole.
+	main = _with_twist(root, "", "gravity")
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(1)
+	_expect_eq(main.board[7], 1, "the mark should already be at the bottom")
+	_expect_true(main.board_fx.queued_kinds().has("drop"), "and shown falling")
+	_lay_terrain(main, {8: "pit"})
+	main.current_player = 1
+	var held: Array = main.board.duplicate()
+	main._on_cell_pressed(2)
+	_expect_eq(str(main.board), str(held), "a mark that would fall into the pit isn't placed")
+	_expect_true(main.board_fx.queued_kinds().has("fail_drop"), "but it's shown falling in")
+	_free_main(root, main)
+	# Eraser, Convert and Rotate.
+	main = _make_item_main(root, "eraser")
+	var o := _o_cell(main)
+	main.run_mode._on_item_pressed("eraser")
+	main._on_cell_pressed(o)
+	_expect_eq(main.board[o], 0, "the mark should already be erased")
+	_expect_true(main.board_fx.queued_kinds().has("erase"), "and shown rubbed out")
+	_free_main(root, main)
+	main = _make_item_main(root, "convert")
+	o = _o_cell(main)
+	main.run_mode._on_item_pressed("convert")
+	main._on_cell_pressed(o)
+	_expect_eq(main.board[o], 1, "the mark should already be yours")
+	_expect_true(main.board_fx.queued_kinds().has("flip"), "and shown turning over")
+	_finish_animations(main)
+	_expect_eq(main.board[o], 1, "and stay yours")
+	_free_main(root, main)
+	main = _make_item_main(root, "rotate")
+	main.run_mode._on_item_pressed("rotate")
+	_expect_true(main.board_fx.queued_kinds().has("rotate"), "a rotation should be shown turning")
+	_free_main(root, main)
+
+func test_sound_button(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_true(main.board_fx.sound_on, "sound starts on")
+	main.sound_button.button_pressed = false
+	_expect_false(main.board_fx.sound_on, "the Sound button turns it off")
+	_expect_eq(main.sound_button.text, "Sound: Off", "and says so")
+	for sound in BoardFX.SOUNDS:
+		var stream: AudioStreamWAV = BoardFX.make_sound(sound)
+		_expect_true(stream != null and stream.data.size() > 100, "the %s sound should synthesize" % sound)
 	_free_main(root, main)
 
 # ---------------------------------------------------------------------------

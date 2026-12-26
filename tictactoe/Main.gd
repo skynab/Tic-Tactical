@@ -164,6 +164,17 @@ var _pending_notes: Array = []
 # hooks leave the game as it is.
 var run_mode: RunController
 
+# ---- Board animations ----
+# BoardFX draws what the rules just did (slides, quakes, drops, marks going
+# down, walls rising) and the arrow preview, over the board. Purely visual:
+# every handler here changes the game first, all at once, and then hands the
+# change to `board_fx` to show. Nothing waits on it.
+var board_fx: BoardFX
+# The arrow the mouse is over ("up", "down", "left", "right"), whose shift the
+# board previews, or "" for none.
+var _preview_dir := ""
+var sound_button: Button
+
 var cells: Array = []
 var status_label: Label
 var score_x: Label
@@ -264,6 +275,22 @@ func _ready() -> void:
 	shift_down_button.pressed.connect(_on_shift.bind("down"))
 	shift_left_button.pressed.connect(_on_shift.bind("left"))
 	shift_right_button.pressed.connect(_on_shift.bind("right"))
+	# Hovering an arrow previews its shift on the board.
+	for dir in _arrow_buttons():
+		var arrow: Button = _arrow_buttons()[dir]
+		arrow.mouse_entered.connect(_on_arrow_hovered.bind(dir))
+		arrow.mouse_exited.connect(_on_arrow_unhovered.bind(dir))
+
+	# The animation layer goes just above the board's layout, so the run's
+	# map and dialogs still draw over it.
+	board_fx = BoardFX.new()
+	board_fx.name = "BoardFX"
+	add_child(board_fx)
+	move_child(board_fx, $VBox.get_index() + 1)
+	board_fx.setup(self)
+	sound_button = $VBox/ButtonRow/SoundButton
+	sound_button.toggled.connect(_on_sound_toggled)
+	_on_sound_toggled(sound_button.button_pressed)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
@@ -562,12 +589,20 @@ func _on_cell_pressed(index: int) -> void:
 		Multiplayer.send({"t": "click", "i": index})
 	# Under the Gravity boss rule the mark falls to where it lands, and can't
 	# go down at all (-1) when it would fall into a hole.
+	var clicked := index
 	index = run_mode.landing_cell(index)
 	if index < 0:
+		# Show the mark falling into the hole, so it's clear why not.
+		if not _ai_acting and run_mode.boss_rule == "gravity":
+			var drop := BoardMotion.drop_path(board, grid_cols, grid_rows, clicked, tiles)
+			if int(drop.get("to", 0)) < 0:
+				board_fx.play_failed_drop(board, clicked, drop["path"], current_player)
 		return
+	var before: Array = board.duplicate()
 	run_mode.note_placement(index, current_player)
 	board[index] = current_player
 	cells[index].set_mark(current_player)
+	board_fx.play_place(before, clicked, index, current_player)
 	# A trap hands the other side a point, once, then it's plain ground.
 	if GameLogic.tile_at(tiles, index) == GameLogic.TILE_TRAP:
 		var other := 3 - current_player
@@ -576,6 +611,7 @@ func _on_cell_pressed(index: int) -> void:
 		cells[index].set_tile("")
 		cells[index].set_mark(current_player)
 		_pending_notes.append("Trap! %s +1" % ("X" if other == 1 else "O"))
+		board_fx.play_trap(index, other)
 	# If this cell was armed with a bonus ★, grant the current player +1
 	# arrow use and consume the bonus. Note: the bonus only triggers on
 	# direct placement (cell click), not when a piece is shifted onto an
@@ -700,8 +736,10 @@ func _on_shift(direction: String) -> void:
 
 	# The slide itself is pure board math, shared with the computer opponent.
 	# Wraparound pieces come back in on the far edge instead of falling off.
+	var before: Array = board.duplicate()
 	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles)
 	_refresh_cells()
+	animate_shift(before, direction)
 	# After pieces move, update the bonus icons — they should show only on
 	# empty, still-armed corner cells.
 	_refresh_bonus_icons()
@@ -709,6 +747,67 @@ func _on_shift(direction: String) -> void:
 	# After pieces move, score the new board and check for a winner. A shift
 	# only ends the turn when the "arrows end turn" rule is on.
 	_resolve_board(arrows_end_turn, true)
+
+# Show the board's shift `direction` from `before` (an arrow press, or a
+# Quake when `quake`). The trips are worked out with the same wrap and
+# terrain arguments the shift itself used.
+func animate_shift(before: Array, direction: String, quake: bool = false) -> void:
+	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles)
+	board_fx.play_shift(before, trips, direction, quake)
+
+# ---------------------------------------------------------------------------
+# Arrow preview
+# ---------------------------------------------------------------------------
+#
+# While the mouse is over an arrow the player could press, the board shows
+# where every piece would end up: GameLogic.shift_board with the same wrap and
+# terrain arguments _on_shift passes, worked out again after every move so it
+# never goes stale. Under Fog it only knows the marks you can see, so it can't
+# give a hidden one away.
+
+func _arrow_buttons() -> Dictionary:
+	return {
+		"up": shift_up_button,
+		"down": shift_down_button,
+		"left": shift_left_button,
+		"right": shift_right_button,
+	}
+
+func _on_arrow_hovered(direction: String) -> void:
+	_preview_dir = direction
+	_refresh_preview()
+
+func _on_arrow_unhovered(direction: String) -> void:
+	if _preview_dir == direction:
+		_preview_dir = ""
+	_refresh_preview()
+
+# Show, update or take down the preview for the arrow under the mouse.
+func _refresh_preview() -> void:
+	if board_fx == null:
+		return
+	var arrow: Button = _arrow_buttons().get(_preview_dir, null)
+	if arrow == null or arrow.disabled or game_over or cells.size() != board.size():
+		board_fx.hide_preview()
+		return
+	var seen := _visible_board()
+	var wraps := run_mode.wrap_players()
+	var after := GameLogic.shift_board(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles)
+	var trips := BoardMotion.shift_moves(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles)
+	board_fx.show_preview(seen, after, trips, _preview_dir)
+
+# The board as the player can see it: a mark hidden in the Fog counts as an
+# empty cell.
+func _visible_board() -> Array:
+	var seen: Array = board.duplicate()
+	for i in range(mini(seen.size(), cells.size())):
+		if cells[i].fogged:
+			seen[i] = 0
+	return seen
+
+func _on_sound_toggled(on: bool) -> void:
+	board_fx.sound_on = on
+	sound_button.text = "Sound: On" if on else "Sound: Off"
 
 # ---------------------------------------------------------------------------
 # Computer opponent
@@ -881,6 +980,8 @@ func _update_status() -> void:
 	# Every move passes through here, so it's where a run's fog and rule line
 	# (the quake countdown) catch up with the board.
 	run_mode.sync_to_board()
+	# The arrow preview goes after the fog, so it knows what can be seen.
+	_refresh_preview()
 
 func _on_reset_scores_pressed() -> void:
 	# A run sets up its own rounds; resetting mid-run would restart one.
@@ -903,6 +1004,9 @@ func _on_restart_pressed() -> void:
 	# means we should skip the broadcast branch and apply settings locally.
 	if multiplayer_enabled and not applying_remote and not is_net_host:
 		return
+	# A new board: whatever the old one was still animating is moot.
+	if board_fx != null:
+		board_fx.clear()
 
 	# Compute pending settings for the new game. Grid dimensions have to be
 	# resolved BEFORE we compute bonus indices, because RANDOM mode rolls
@@ -1417,6 +1521,8 @@ func _update_shift_ui() -> void:
 		shift_right_button.disabled = disabled
 	# A run's item bar follows the same turn changes as the arrows.
 	run_mode.update_items_ui()
+	# And the arrow preview follows the board.
+	_refresh_preview()
 
 # ---------------------------------------------------------------------------
 # Multiplayer button / signal handlers

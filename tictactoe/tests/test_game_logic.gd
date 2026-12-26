@@ -81,6 +81,12 @@ func run_all() -> Array:
 	test_landing_cells()
 	test_is_diagonal_line()
 	test_drop_blocked()
+	# BoardMotion: the trips the board's animations and arrow preview draw
+	test_board_motion_matches_shift_board()
+	test_board_motion_trips()
+	test_board_motion_wraparound()
+	test_drop_path_matches_drop_cell()
+	test_rotate_moves_match_rotate_board()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -770,6 +776,139 @@ func test_drop_blocked() -> void:
 		var expected := 4 if GameLogic.pattern_cells(pattern).has(0) else 3
 		_expect_eq(GameLogic.pattern_points(pattern), expected, "points should be left as they were")
 	_expect_eq(GameLogic.drop_blocked(lines, []).size(), lines.size(), "no terrain drops nothing")
+
+# ---------------------------------------------------------------------------
+# BoardMotion
+# ---------------------------------------------------------------------------
+# BoardMotion follows the slide rules one piece at a time so the board can
+# animate each trip. GameLogic stays the authority on where pieces end up, so
+# these check the two never disagree.
+
+# Random boards and terrain, every direction, with and without Wraparound:
+# applying the trips must give exactly GameLogic.shift_board's board, with
+# one trip per piece.
+func test_board_motion_matches_shift_board() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261225
+	var kinds := ["", "", "", "", "wall", "pit", "void", "ice", "ice", "bolt", "gold"]
+	for n in range(300):
+		var cols := rng.randi_range(1, 5)
+		var rows := rng.randi_range(1, 5)
+		var tiles: Array = []
+		var board: Array = []
+		for i in range(cols * rows):
+			tiles.append(kinds[rng.randi_range(0, kinds.size() - 1)] if n % 4 != 0 else "")
+			board.append(rng.randi_range(0, 2) if GameLogic.is_open(tiles, i) else 0)
+		var wraps: Array = [[], [1], [1, 2]][n % 3]
+		for dir in GameLogic.SHIFT_DIRECTIONS:
+			var trips := BoardMotion.shift_moves(board, cols, rows, dir, wraps, tiles)
+			var expected := GameLogic.shift_board(board, cols, rows, dir, wraps, tiles)
+			var got := BoardMotion.board_after(trips, board.size())
+			if not _array_equal(got, expected):
+				failures.append("trips disagree with shift_board on %dx%d %s board=%s tiles=%s wrap=%s: got %s, expected %s"
+					% [cols, rows, dir, str(board), str(tiles), str(wraps), str(got), str(expected)])
+				return
+			var pieces := 0
+			for p in board:
+				if int(p) != 0:
+					pieces += 1
+			if trips.size() != pieces:
+				failures.append("one trip per piece expected (%d pieces, %d trips)" % [pieces, trips.size()])
+				return
+
+# What a trip records, on one-row boards like the terrain tests above.
+func test_board_motion_trips() -> void:
+	var by_from := func(trips: Array, from: int) -> Dictionary:
+		for trip in trips:
+			if int(trip["from"]) == from:
+				return trip
+		return {}
+	# Ice: one slide, two cells further.
+	var trips := BoardMotion.shift_moves([0, 0, 0, 1], 4, 1, "left", [], ["", "ice", "ice", ""])
+	var ice: Dictionary = by_from.call(trips, 3)
+	_expect_eq(ice["fate"], BoardMotion.FATE_MOVE, "the piece on the ice should move")
+	_expect_array_eq(ice["path"], [2, 1, 0], "it should pass over both ice cells to the edge")
+	_expect_eq(ice["to"], 0, "and stop on plain ground")
+	# A pit: the trip ends in it, and the piece behind moves up.
+	trips = BoardMotion.shift_moves([0, 0, 1, 2], 4, 1, "left", [], ["", "pit", "", ""])
+	var fell: Dictionary = by_from.call(trips, 2)
+	_expect_eq(fell["fate"], BoardMotion.FATE_FELL, "X should fall in")
+	_expect_array_eq(fell["path"], [1], "into the pit next to it")
+	_expect_eq(fell["to"], -1, "and be gone")
+	_expect_eq(by_from.call(trips, 3)["to"], 2, "O should move up behind it")
+	# Off the edge.
+	trips = BoardMotion.shift_moves([1, 0, 0, 0], 4, 1, "left")
+	var off: Dictionary = by_from.call(trips, 0)
+	_expect_eq(off["fate"], BoardMotion.FATE_OFF, "a piece on the leading edge goes off")
+	_expect_eq(off["exit"], 0, "from the edge cell it was on")
+	_expect_eq(BoardMotion.beyond(0, 4, "left"), Vector2i(-1, 0), "one step past the left edge")
+	# Blocked by a wall, and bolted down: both stay.
+	trips = BoardMotion.shift_moves([0, 1, 2, 0], 4, 1, "left", [], ["wall", "", "", ""])
+	_expect_eq(by_from.call(trips, 1)["fate"], BoardMotion.FATE_STAY, "a piece against a wall stays")
+	_expect_eq(by_from.call(trips, 2)["fate"], BoardMotion.FATE_STAY, "and so does the one behind it")
+	trips = BoardMotion.shift_moves([0, 1, 0, 0], 4, 1, "left", [], ["", "bolt", "", ""])
+	_expect_eq(by_from.call(trips, 1)["fate"], BoardMotion.FATE_STAY, "a bolted piece stays")
+	_expect_array_eq(by_from.call(trips, 1)["path"], [], "and goes nowhere")
+
+func test_board_motion_wraparound() -> void:
+	var trips := BoardMotion.shift_moves([1, 2, 0, 0], 4, 1, "left", [1])
+	var wrapped: Dictionary = trips[0]
+	_expect_eq(wrapped["fate"], BoardMotion.FATE_WRAP, "X should wrap")
+	_expect_eq(wrapped["exit"], 0, "leaving from the left edge")
+	_expect_eq(wrapped["to"], 3, "and coming back on the right")
+	# No room on the far edge: it's lost like any other piece.
+	trips = BoardMotion.shift_moves([1, 0, 0, 0], 4, 1, "left", [1], ["", "", "", "wall"])
+	_expect_eq(trips[0]["fate"], BoardMotion.FATE_OFF, "with a wall on the far edge it's just lost")
+	_expect_eq(trips[0]["to"], -1, "and gone")
+
+# Gravity drops: the trip ends where GameLogic.drop_cell says, or in a hole.
+func test_drop_path_matches_drop_cell() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var kinds := ["", "", "", "wall", "pit", "void", "ice"]
+	for n in range(200):
+		var cols := rng.randi_range(1, 5)
+		var rows := rng.randi_range(1, 5)
+		var tiles: Array = []
+		var board: Array = []
+		for i in range(cols * rows):
+			tiles.append(kinds[rng.randi_range(0, kinds.size() - 1)])
+			board.append(rng.randi_range(0, 2) if rng.randf() < 0.3 and GameLogic.is_open(tiles, i) else 0)
+		for i in range(board.size()):
+			var expected := GameLogic.drop_cell(board, cols, rows, i, tiles)
+			var drop := BoardMotion.drop_path(board, cols, rows, i, tiles)
+			if drop.is_empty():
+				if expected != -1 or (int(board[i]) == 0 and GameLogic.is_open(tiles, i)):
+					failures.append("drop_path refused cell %d that drop_cell allows (board=%s tiles=%s)" % [i, str(board), str(tiles)])
+					return
+				continue
+			if int(drop["to"]) != expected:
+				failures.append("drop_path ends at %d, drop_cell at %d (cell %d, board=%s tiles=%s)"
+					% [int(drop["to"]), expected, i, str(board), str(tiles)])
+				return
+			if int(drop["to"]) < 0 and GameLogic.is_open(tiles, int(drop["path"][-1])):
+				failures.append("a drop lost in a hole should end on the hole (cell %d)" % i)
+				return
+	var straight := BoardMotion.drop_path([0, 0, 0, 0, 0, 0, 0, 0, 0], 3, 3, 1)
+	_expect_array_eq(straight["path"], [4, 7], "a mark falls through every empty cell below it")
+	_expect_eq(straight["to"], 7, "to the bottom")
+
+func test_rotate_moves_match_rotate_board() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for n in range(100):
+		var size := rng.randi_range(1, 5)
+		var tiles: Array = []
+		var board: Array = []
+		for i in range(size * size):
+			tiles.append(["", "", "", "wall", "pit"][rng.randi_range(0, 4)])
+			board.append(rng.randi_range(0, 2) if GameLogic.is_open(tiles, i) else 0)
+		var got := BoardMotion.board_after(BoardMotion.rotate_moves(board, size, tiles), board.size())
+		var expected := GameLogic.rotate_board(board, size, tiles)
+		if not _array_equal(got, expected):
+			failures.append("rotate trips disagree with rotate_board: board=%s tiles=%s got %s expected %s"
+				% [str(board), str(tiles), str(got), str(expected)])
+			return
 
 # ---------------------------------------------------------------------------
 # Tiny assertion helpers — each records a failure instead of aborting so one

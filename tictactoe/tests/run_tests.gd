@@ -28,6 +28,8 @@ const GAME_SCRIPTS := [
 	"res://Cell.gd",
 	"res://PatternIcon.gd",
 	"res://Multiplayer.gd",
+	"res://BoardMotion.gd",
+	"res://BoardFX.gd",
 	"res://RunController.gd",
 	"res://Main.gd",
 ]

@@ -414,6 +414,15 @@ custom_minimum_size = Vector2(140, 44)
 text = "Start Run"
 theme_override_font_sizes/font_size = 18
 
+[node name="SoundButton" type="Button" parent="VBox/ButtonRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(120, 44)
+tooltip_text = "Turn the board's sounds on or off"
+toggle_mode = true
+button_pressed = true
+text = "Sound: On"
+theme_override_font_sizes/font_size = 18
+
 [node name="ConfigDialog" type="ConfirmationDialog" parent="."]
 title = "New Game Settings"
 size = Vector2i(620, 660)

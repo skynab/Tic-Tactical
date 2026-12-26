@@ -11,6 +11,8 @@ const COLOR_HOVER := Color(0.22, 0.22, 0.30)
 const COLOR_WIN_X := Color(0.2, 0.5, 0.8)
 const COLOR_WIN_O := Color(0.7, 0.35, 0.15)
 const COLOR_BONUS := Color(1.0, 0.85, 0.2)
+# The size a mark is drawn at (BoardFX draws its moving pieces the same).
+const MARK_FONT_SIZE := 56
 
 # A small yellow star shown in the top-right of the cell to mark a
 # "bonus corner" — placing on one of these grants the current player +1
@@ -38,6 +40,10 @@ const CLOSED_TILES := ["wall", "pit", "void"]
 # True while the Fog boss rule hides this cell (see set_fog).
 var fogged := false
 const COLOR_FOG_BORDER := Color(0.4, 0.41, 0.48)
+
+# While the board's animations (BoardFX) draw this cell's piece somewhere on
+# its way, the cell's own mark is covered up: see set_covered.
+var _cover: Control = null
 
 func setup(_index: int) -> void:
 	cell_index = _index
@@ -98,7 +104,7 @@ func set_mark(player: int) -> void:
 	# in the theme's grey "disabled" color, so the mark needs its color there
 	# too or every mark shows up grey.
 	add_theme_color_override("font_disabled_color", color)
-	add_theme_font_size_override("font_size", 56)
+	add_theme_font_size_override("font_size", MARK_FONT_SIZE)
 	disabled = true
 
 	# Dim the disabled style so it looks the same
@@ -227,6 +233,41 @@ func set_fog(on: bool) -> void:
 			set_mark(held)
 		else:
 			disabled = false
+
+# Cover this cell's mark, or uncover it. The cover is a patch of the cell's
+# own current look (whatever state it's drawn in) laid over its text, under
+# the ★ and the tile tag, so the cell looks empty while BoardFX draws the
+# piece moving. It changes nothing else: the text, colors, disabled state and
+# clicks stay exactly as the game set them.
+func set_covered(on: bool) -> void:
+	if _cover == null:
+		if not on:
+			return
+		_cover = Control.new()
+		_cover.name = "Cover"
+		_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_cover.draw.connect(_draw_cover)
+		add_child(_cover)
+		# First child, so the ★ and the tile tag still draw over it.
+		move_child(_cover, 0)
+	_cover.visible = on
+	if on:
+		_cover.queue_redraw()
+
+func is_covered() -> bool:
+	return _cover != null and _cover.visible
+
+func _draw_cover() -> void:
+	var state := "normal"
+	match get_draw_mode():
+		DRAW_DISABLED:
+			state = "disabled"
+		DRAW_HOVER:
+			state = "hover"
+		DRAW_PRESSED, DRAW_HOVER_PRESSED:
+			state = "pressed"
+	_cover.draw_style_box(get_theme_stylebox(state), Rect2(Vector2.ZERO, size))
 
 # True for tiles no piece can sit on.
 func is_closed() -> bool:
