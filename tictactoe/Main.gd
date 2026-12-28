@@ -132,6 +132,9 @@ var ai_level: int = Opponent.HUMAN
 # synchronously.
 var ai_move_delay := 0.45
 
+# Fits the board and dialogs to the screen, phones included.
+var layout: ScreenLayout
+
 const SYMBOL_FONT: Font = preload("res://fonts/DejaVuSans.ttf")
 # Bumped whenever a pending computer move should be dropped (New Game, a run
 # starting or ending), so a timer from the old board can't move on the new one.
@@ -221,7 +224,7 @@ const PATTERN_DIAGRAMS := {
 	GameLogic.KIND_RING: [0, 1, 2, 3, 5, 6, 7, 8],
 	GameLogic.KIND_KNIGHT: [0, 5, 6],
 }
-var mnk_row: HBoxContainer
+var mnk_row: Container
 var mnk_m_spin: SpinBox
 var mnk_n_spin: SpinBox
 var mnk_k_spin: SpinBox
@@ -436,6 +439,10 @@ func _ready() -> void:
 			mp_host_button.disabled = true
 			mp_join_button.disabled = true
 
+	layout = ScreenLayout.new()
+	add_child(layout)
+	layout.setup(self)
+
 	_rebuild_board()
 	_init_bonuses(_bonus_indices(bonus_mode))
 	_refresh_bonus_icons()
@@ -532,30 +539,16 @@ func _rebuild_board() -> void:
 	for i in range(total):
 		board[i] = 0
 
-	# Size cells so the board stays visually comparable across modes.
-	# 3x3 and 4x4 presets keep their original sizes; larger MNK boards
-	# scale the cell size down.
-	var cell_px: int
-	if grid_cols == 3 and grid_rows == 3:
-		cell_px = 110
-	elif grid_cols == 4 and grid_rows == 4:
-		cell_px = 85
-	else:
-		var dim: int = max(grid_cols, grid_rows)
-		cell_px = clampi(int(480.0 / float(dim)), 32, 95)
-	# Marks scale with the cell so they're never clipped on big boards.
-	var font_px := CellScript.mark_font_for(cell_px)
-
 	for i in range(total):
 		var b := Button.new()
 		b.set_script(CellScript)
-		b.custom_minimum_size = Vector2(cell_px, cell_px)
 		grid_container.add_child(b)
 		b.setup(i)
-		b.add_theme_font_size_override("font_size", font_px)
-		b.mark_font_size = font_px
 		b.pressed.connect(_on_cell_pressed.bind(i))
 		cells.append(b)
+	# The layout sizes the cells to fill the screen.
+	layout.fit()
+	layout.queue_fit()
 
 	_rebuild_patterns()
 
@@ -671,7 +664,11 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	# the computer opponent. Here we just adopt the result.
 	var result: Dictionary = GameLogic.resolve_round(
 		board, win_patterns, claimed_patterns, round_points,
-		win_mode == WinMode.POINTS, points_target, current_player, tiles)
+		win_mode == WinMode.POINTS, points_target, current_player, tiles, {
+			"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
+			"next": 3 - current_player if advance_turn else current_player,
+			"wrap": run_mode.wrap_players(),
+		})
 	round_points = result["points"]
 	claimed_patterns = result["claimed"]
 	# The payouts arrive most valuable first, so the status note leads with
@@ -703,6 +700,13 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		# that does has re-scored the board and finished the turn itself.
 		if run_mode.on_turn_passed():
 			return
+	# On a full board only an arrow can be played, so a side that has none (or
+	# is ahead, and needn't) is passed over.
+	var full_turn := int(result["turn"])
+	if full_turn != 0:
+		if full_turn != current_player:
+			current_player = full_turn
+			run_mode.on_turn_skipped()
 	_update_status()
 	_update_shift_ui()
 	_update_points_ui()
@@ -1008,6 +1012,8 @@ func _update_status() -> void:
 		text = "%s is thinking…" % pname
 	elif prompt != "":
 		text = prompt
+	elif GameLogic.is_board_full(board, tiles):
+		text = "Board full: %s must press an arrow" % pname
 	# Lead with what just scored, if anything, so a point payout doesn't
 	# vanish the instant play passes to the other side.
 	if last_score_note != "":
@@ -1336,7 +1342,7 @@ func _on_new_game_pressed() -> void:
 	if run_mode.is_active():
 		return
 	_sync_ui_to_applied_state()
-	config_dialog.popup_centered()
+	layout.popup(config_dialog)
 
 # Reset every dialog control so it shows the game's currently-applied state.
 # Called on dialog open (so opening always reflects reality) and on cancel
@@ -1487,8 +1493,9 @@ func _refresh_turn_indicator() -> void:
 # text stays inside it.
 func _label_turn_chips(x_text: String, o_text: String) -> void:
 	var labeled := x_text.length() > 1 or o_text.length() > 1
-	var font_px := 20 if labeled else 36
-	var chip := Vector2(108 if labeled else 70, 70)
+	var small := layout != null and layout.compact
+	var font_px := 20 if labeled else (30 if small else 36)
+	var chip := Vector2(94 if small and labeled else 108 if labeled else 70, 54 if small else 70)
 	turn_x_label.text = x_text
 	turn_o_label.text = o_text
 	turn_x_label.add_theme_font_size_override("font_size", font_px)
@@ -1721,6 +1728,8 @@ func _refresh_mp_section() -> void:
 	mp_toggle.text = ("▼" if open else "▶") + " Online play"
 	$VBox/MPRow.visible = open and not run_active
 	mp_status_label.visible = open and not run_active
+	if layout != null:
+		layout.queue_fit()
 
 func _update_mp_ui() -> void:
 	if mp_host_button == null:

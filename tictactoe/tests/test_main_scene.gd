@@ -28,6 +28,8 @@ func run_all(root: Window) -> Array:
 	test_points_mode_accumulates_without_ending(root)
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
+	test_full_board_waits_for_arrows(root)
+	test_computer_plays_on_after_a_full_board(root)
 	test_points_row_visibility_follows_win_mode(root)
 	test_new_game_clears_round_points(root)
 	test_empty_condition_set_falls_back_to_lines(root)
@@ -49,6 +51,10 @@ func run_all(root: Window) -> Array:
 	test_export_presets_match_the_build_workflow(root)
 	test_placed_marks_keep_their_color(root)
 	test_marks_scale_with_the_board(root)
+	test_phone_shapes()
+	test_cells_fill_the_room()
+	test_phone_layout_fits_and_undoes(root)
+	test_build_folds_on_a_short_phone(root)
 	# Board animations and the arrow preview
 	test_shifts_change_the_board_before_animating(root)
 	test_animations_never_change_the_game(root)
@@ -274,6 +280,54 @@ func test_points_mode_claim_blocks_refarming(root: Window) -> void:
 	# Shift back down: 3,4,5 is already banked, so nothing more is owed.
 	main._on_shift("down")
 	_expect_eq(main.round_points[1], 6, "re-forming an already-banked line should pay nothing")
+	_free_main(root, main)
+
+# Filling the last cell doesn't end the round while a side that isn't ahead
+# still has arrows; it ends once they're gone.
+func test_full_board_waits_for_arrows(root: Window) -> void:
+	var main := _make_main(root)
+	_configure(main, main.WinMode.POINTS, 99, {"line": {"enabled": true, "points": 3}})
+	main.bonus_armed.clear()
+	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
+	main._refresh_cells()
+	main.shifts_left = {1: 0, 2: 1}
+	main._on_cell_pressed(8)
+	_expect_false(main.game_over, "O still has an arrow, so the round should go on")
+	_expect_eq(main.current_player, 2, "it should be O's turn")
+	_expect_true(main.status_label.text.contains("must press an arrow"), "the status should say what to do: %s" % main.status_label.text)
+	_expect_false(main.shift_up_button.disabled, "O's arrows should be live")
+	main._on_shift("left")
+	_expect_false(main.game_over, "the arrow opened up cells, so play goes on")
+	# With nobody holding arrows the full board settles it.
+	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
+	main._refresh_cells()
+	main.shifts_left = {1: 0, 2: 0}
+	main.current_player = 1
+	main._on_cell_pressed(8)
+	_expect_true(main.game_over, "a full board with no arrows left should end the round")
+	_free_main(root, main)
+
+# The computer uses its arrows on a full board, and gets passed over when it
+# has none but you do.
+func test_computer_plays_on_after_a_full_board(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.bonus_armed.clear()
+	main.points_target = 99
+	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
+	main._refresh_cells()
+	main.shifts_left = {1: 0, 2: 1}
+	main._on_cell_pressed(8)
+	_expect_eq(main.shifts_left[2], 0, "the computer should press its arrow")
+	_expect_false(main.game_over, "and the round should go on")
+	_expect_eq(main.current_player, 1, "with you on turn")
+	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
+	main._refresh_cells()
+	main.round_points = {1: 0, 2: 0}
+	main.claimed_patterns = {1: {}, 2: {}}
+	main.shifts_left = {1: 1, 2: 0}
+	main._on_cell_pressed(8)
+	_expect_false(main.game_over, "you have an arrow, so the round should go on")
+	_expect_eq(main.current_player, 1, "the computer has nothing to play, so it's you again")
 	_free_main(root, main)
 
 # ---------------------------------------------------------------------------
@@ -862,8 +916,8 @@ func test_marks_scale_with_the_board(root: Window) -> void:
 		main._on_restart_pressed()
 		main._on_cell_pressed(0)
 		var cell: Button = main.cells[0]
-		_expect_eq(cell.get_theme_font_size("font_size"), cell.MAX_MARK_FONT_SIZE,
-			"a %dx%d board should keep full-size marks" % [main.grid_cols, main.grid_rows])
+		_expect_eq(cell.get_theme_font_size("font_size"), cell.mark_font_for(int(cell.custom_minimum_size.x)),
+			"a %dx%d board's marks should be sized for its cells" % [main.grid_cols, main.grid_rows])
 	_select_mnk(main, 12, 12, 5)
 	main._on_restart_pressed()
 	main._on_cell_pressed(0)
@@ -875,6 +929,77 @@ func test_marks_scale_with_the_board(root: Window) -> void:
 		"a 12x12 mark (%dpx tall) should fit its %dpx cell" % [int(font.get_height(fs)), int(small.custom_minimum_size.y)])
 	var geo: Dictionary = main.board_fx._geometry()
 	_expect_eq(int(geo.get("fs", -1)), fs, "the animation layer should draw marks at the cells' size")
+	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Phones
+# ---------------------------------------------------------------------------
+
+func test_phone_shapes() -> void:
+	for size in [Vector2i(375, 812), Vector2i(390, 844), Vector2i(375, 560)]:
+		_expect_true(ScreenLayout.is_phone_shape(size), "%s should get the phone layout" % str(size))
+	for size in [Vector2i(768, 1024), Vector2i(1024, 768), Vector2i(812, 375), Vector2i(0, 0)]:
+		_expect_true(not ScreenLayout.is_phone_shape(size), "%s should get the desktop layout" % str(size))
+
+func test_cells_fill_the_room() -> void:
+	_expect_eq(ScreenLayout.cell_size(Vector2(406, 900), 3, 3), 130, "a narrow screen should be filled across")
+	_expect_eq(ScreenLayout.cell_size(Vector2(900, 406), 3, 3), 130, "a short screen should be filled down")
+	_expect_eq(ScreenLayout.cell_size(Vector2(5000, 5000), 3, 3), ScreenLayout.MAX_CELL, "cells shouldn't grow without limit")
+	_expect_eq(ScreenLayout.cell_size(Vector2(10, 10), 12, 12), ScreenLayout.MIN_CELL, "cells shouldn't vanish")
+
+# On a phone-shaped screen nothing may be wider than the screen, and turning
+# the phone back has to leave the desktop layout as it was.
+func test_phone_layout_fits_and_undoes(root: Window) -> void:
+	var before := root.size
+	var main := _make_run_main(root, 1)
+	var vbox: Control = main.get_node("VBox")
+	var desktop := vbox.get_combined_minimum_size()
+	var desktop_cell: Vector2 = main.cells[0].custom_minimum_size
+	root.size = Vector2i(375, 812)
+	main.layout.update()
+	main.layout.fit()
+	_expect_true(main.layout.compact, "a phone-shaped window should switch to the phone layout")
+	for id in RunState.ITEMS:
+		main.run_mode.run.apply_reward({"type": "item", "id": id})
+	main.run_mode.update_run_ui()
+	var phone := ScreenLayout.COMPACT_SIZE.x
+	_expect_true(vbox.get_combined_minimum_size().x + 16.0 <= phone,
+		"the phone layout needs %dpx of width but has %d" % [int(vbox.get_combined_minimum_size().x), phone])
+	for dialog in main.find_children("*", "AcceptDialog", true, false):
+		var needed: Vector2 = dialog.get_contents_minimum_size()
+		_expect_true(needed.x <= phone, "%s needs %dpx of width on a phone" % [dialog.name, int(needed.x)])
+	main.run_mode.run.items.clear()
+	main.run_mode.update_run_ui()
+	root.size = before
+	main.layout.update()
+	main.layout.fit()
+	_expect_true(not main.layout.compact, "the desktop layout should come back")
+	_expect_eq(main.cells[0].custom_minimum_size, desktop_cell, "the cells should go back to their desktop size")
+	_expect_eq(vbox.get_combined_minimum_size().x, desktop.x, "the layout should go back to its desktop width")
+	_free_main(root, main)
+
+# When a run's build readout would squeeze the board, it folds behind the
+# Details button, and stays folded as the run bar refreshes.
+func test_build_folds_on_a_short_phone(root: Window) -> void:
+	var before := root.size
+	var main := _make_run_main(root, 1)
+	root.size = Vector2i(375, 560)
+	main.layout.update()
+	_select_mnk(main, 8, 8, 5)
+	main.grid_cols = 8
+	main.grid_rows = 8
+	main._rebuild_board()
+	_expect_true(main.layout.build_folded, "an 8x8 board on a short phone should fold the build readout")
+	main.run_mode.update_run_ui()
+	_expect_true(not main.run_mode.run_build.visible, "the readout should stay folded on a refresh")
+	_expect_true(main.layout._details_button.visible, "the Details button should stand in for it")
+	main.layout._show_details()
+	_expect_true(main.layout._details_dialog.dialog_text.contains("You score"), "Details should show the readout")
+	main.layout._details_dialog.hide()
+	root.size = before
+	main.layout.update()
+	main.layout.fit()
+	_expect_true(main.run_mode.run_build.visible, "the readout should come back on a desktop screen")
 	_free_main(root, main)
 
 # ---------------------------------------------------------------------------

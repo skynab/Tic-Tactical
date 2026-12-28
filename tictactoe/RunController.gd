@@ -37,7 +37,7 @@ var run_result_delay := 0.8
 var _run_token := 0
 # True while the result screen is up, so closing it moves the run on once.
 var _run_result_open := false
-var run_row: HBoxContainer
+var run_row: HFlowContainer
 var run_round_label: Label
 var run_hearts_label: Label
 var run_seed_label: Label
@@ -85,10 +85,10 @@ var run_you_label: Label
 var run_cpu_label: Label
 var run_relics_label: Label
 var run_terrain_label: Label
-var items_row: HBoxContainer
+var items_row: HFlowContainer
 var reward_dialog: AcceptDialog
 var reward_intro_label: Label
-var reward_cards: HBoxContainer
+var reward_cards: BoxContainer
 const PatternIconScript = preload("res://PatternIcon.gd")
 
 # ---- Terrain ----
@@ -344,6 +344,11 @@ func star_gain(player: int) -> int:
 # this spends: yours from First Strike or Double Move, or the Twins' second
 # mark (which comes next, at random).
 func use_extra_placement(player: int) -> bool:
+	# A full board has nowhere to put one.
+	if GameLogic.is_board_full(main.board, main.tiles):
+		_extra_placements = 0
+		_ai_extra = 0
+		return false
 	if _extra_placements > 0 and player == RunState.PLAYER and run != null:
 		_extra_placements -= 1
 		return true
@@ -398,6 +403,13 @@ func on_turn_passed() -> bool:
 			_close_in()
 			return true
 	return false
+
+# The side that was up has nothing to play on a full board, so the turn went
+# straight to the other one.
+func on_turn_skipped() -> void:
+	_extra_placements = 0
+	_ai_extra = 0
+	_cancel_targeting()
 
 # An arrow press by `player`. It cancels an item waiting for a target, and
 # leaves the Mirror no placement of yours to answer.
@@ -648,13 +660,13 @@ func _update_rule_label() -> void:
 
 func _on_run_button_pressed() -> void:
 	if run != null:
-		run_abandon_dialog.popup_centered()
+		main.layout.popup(run_abandon_dialog)
 		return
 	if main.multiplayer_enabled:
 		return
 	run_seed_edit.text = ""
 	_fill_start_dialog()
-	run_start_dialog.popup_centered()
+	main.layout.popup(run_start_dialog)
 
 # Fill the Start Run screen from the profile: the characters and tiers you've
 # unlocked, your record, and what's still to unlock.
@@ -809,6 +821,7 @@ func _start_run_round() -> void:
 	main._update_points_ui()
 	main._update_status()
 	update_run_ui()
+	main.layout.queue_fit()
 
 # Leave the run (finished or abandoned) and go back to free play with the
 # settings that were in force before it started.
@@ -843,6 +856,7 @@ func end_run() -> void:
 		main._apply_settings(restore)
 	update_run_ui()
 	main._update_mp_ui()
+	main.layout.queue_fit()
 
 # ---- Round results ----
 
@@ -924,7 +938,7 @@ func _show_run_result(token: int) -> void:
 	run_result_dialog.dialog_text = text
 	run_result_dialog.ok_button_text = ok
 	_run_result_open = true
-	run_result_dialog.popup_centered()
+	main.layout.popup(run_result_dialog)
 
 # The result screen was dismissed: on to the next round, a replay, or, if
 # the run is over, back to free play.
@@ -975,16 +989,19 @@ func _show_rewards(again: bool = false) -> void:
 	for child in reward_cards.get_children():
 		reward_cards.remove_child(child)
 		child.queue_free()
+	# Side by side, or stacked on a phone.
+	reward_cards.vertical = main.layout.compact
 	for i in range(run.offers.size()):
 		reward_cards.add_child(_make_reward_card(i, run.offers[i], next))
 	_reward_open = true
-	reward_dialog.popup_centered()
+	main.layout.popup(reward_dialog)
 
 # One reward card: a diagram for shape rewards, the headline, what it does,
-# and a Take button.
+# and a Take button. On a phone it's a row, with the button on the right.
 func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Control:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(180, 0)
+	var row: bool = main.layout.compact
+	panel.custom_minimum_size = Vector2(ScreenLayout.COMPACT_CONTENT if row else 180, 0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.17, 0.17, 0.22)
 	style.border_color = Color(0.36, 0.36, 0.46)
@@ -992,7 +1009,8 @@ func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Cont
 	style.set_corner_radius_all(10)
 	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
-	var box := VBoxContainer.new()
+	var box := BoxContainer.new()
+	box.vertical = not row
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 
@@ -1002,29 +1020,38 @@ func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Cont
 		icon.set_script(PatternIconScript)
 		icon.custom_minimum_size = Vector2(48, 48)
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		box.add_child(icon)
 		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
 
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation", 2 if row else 8)
+	box.add_child(words)
+
 	var title := Label.new()
 	title.text = RunState.reward_title(reward)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if row else HORIZONTAL_ALIGNMENT_CENTER
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.custom_minimum_size = Vector2(160, 0)
-	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_font_size_override("font_size", main.layout.text_px(15))
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
-	box.add_child(title)
+	words.add_child(title)
 
 	var desc := Label.new()
 	desc.text = run.reward_text(reward, next)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.custom_minimum_size = Vector2(160, 0)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc.add_theme_font_size_override("font_size", 13)
-	box.add_child(desc)
+	desc.add_theme_font_size_override("font_size", main.layout.text_px(13))
+	words.add_child(desc)
 
 	var take := Button.new()
 	take.text = "Take"
-	take.add_theme_font_size_override("font_size", 15)
+	take.add_theme_font_size_override("font_size", main.layout.text_px(15))
+	if row:
+		take.custom_minimum_size = Vector2(76, 0)
 	take.pressed.connect(_take_reward.bind(index))
 	box.add_child(take)
 	return panel
@@ -1092,7 +1119,7 @@ func _build_map_rows() -> void:
 		var layer: Dictionary = run.map[i]
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 10)
+		row.add_theme_constant_override("separation", 6 if main.layout.compact else 10)
 		if String(layer["kind"]) == "fight":
 			var k := int(layer["round"])
 			var label := "%d. %s" % [k + 1, RunState.ROUNDS[k]["name"]]
@@ -1116,13 +1143,15 @@ func _build_map_rows() -> void:
 func _map_chip(text: String, lit: bool, dim: bool, clickable: bool, on_press: Callable) -> Control:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(150, 34)
-	b.add_theme_font_size_override("font_size", 14)
+	b.custom_minimum_size = Vector2(152, ScreenLayout.TOUCH_HEIGHT) if main.layout.compact else Vector2(150, 34)
+	b.add_theme_font_size_override("font_size", 15 if main.layout.compact else 14)
 	b.disabled = not clickable
 	if clickable:
 		b.pressed.connect(on_press)
 	var style := StyleBoxFlat.new()
 	style.set_corner_radius_all(8)
+	style.content_margin_left = 5
+	style.content_margin_right = 5
 	style.set_border_width_all(2 if lit else 1)
 	style.bg_color = Color(0.2, 0.24, 0.32) if lit else Color(0.15, 0.15, 0.19)
 	style.border_color = Color(1.0, 0.85, 0.35) if lit else Color(0.32, 0.32, 0.4)
@@ -1174,7 +1203,7 @@ func _show_node() -> void:
 		node_dialog.reset_size()
 		node_dialog.move_to_center()
 	else:
-		node_dialog.popup_centered()
+		main.layout.popup(node_dialog)
 
 # One row on the stop screen: a headline, a line of detail, and a button.
 func _add_node_option(headline: String, detail: String, button_text: String, enabled: bool, on_press: Callable) -> void:
@@ -1184,15 +1213,15 @@ func _add_node_option(headline: String, detail: String, button_text: String, ena
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var head := Label.new()
 	head.text = headline
-	head.add_theme_font_size_override("font_size", 15)
+	head.add_theme_font_size_override("font_size", main.layout.text_px(15))
 	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
 	words.add_child(head)
 	if detail != "":
 		var body := Label.new()
 		body.text = detail
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(400, 0)
-		body.add_theme_font_size_override("font_size", 12)
+		body.custom_minimum_size = Vector2(340 if main.layout.compact else 400, 0)
+		body.add_theme_font_size_override("font_size", main.layout.text_px(12))
 		body.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 		words.add_child(body)
 	row.add_child(words)
@@ -1462,7 +1491,8 @@ func update_items_ui() -> void:
 	# The bar keeps its height for the whole run, even with nothing in it:
 	# hiding it when the last item is used would shift the board mid-round.
 	items_row.visible = run != null
-	items_row.custom_minimum_size = Vector2(0, ITEM_BUTTON_HEIGHT)
+	var height := ScreenLayout.TOUCH_HEIGHT if main.layout != null and main.layout.compact else ITEM_BUTTON_HEIGHT
+	items_row.custom_minimum_size = Vector2(0, height)
 	if run == null or run.items.is_empty():
 		return
 	var my_turn: bool = not main.game_over and main.current_player == RunState.PLAYER and not main._is_ai_turn()
@@ -1473,11 +1503,22 @@ func update_items_ui() -> void:
 		if _targeting_item == id:
 			b.text = "Cancel %s" % info["name"]
 		b.tooltip_text = String(info["text"])
-		b.custom_minimum_size = Vector2(0, ITEM_BUTTON_HEIGHT)
-		b.add_theme_font_size_override("font_size", 14)
+		b.custom_minimum_size = Vector2(0, height)
+		b.add_theme_font_size_override("font_size", main.layout.text_px(14))
 		b.disabled = not my_turn or not _item_usable(id)
 		b.pressed.connect(_on_item_pressed.bind(id))
 		items_row.add_child(b)
+
+# The screen changed between the phone and desktop layouts: rebuild what's
+# laid out in code.
+func relayout() -> void:
+	update_items_ui()
+	if run == null:
+		return
+	if map_overlay.visible:
+		_build_map_rows()
+	if reward_dialog.visible:
+		_show_rewards()
 
 # ---- The run bar ----
 
@@ -1487,7 +1528,9 @@ func update_run_ui() -> void:
 		return
 	var active := run != null
 	run_row.visible = active
-	run_build.visible = active
+	run_build.visible = active and not (main.layout != null and main.layout.build_folded)
+	if main.layout != null:
+		main.layout.sync_run()
 	if not active:
 		_update_rule_label()
 	update_items_ui()

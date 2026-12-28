@@ -62,7 +62,9 @@ func run_all() -> Array:
 	test_resolve_round_does_not_modify_inputs()
 	# Run additions: reward shapes, per-player shapes, Wraparound, Rotate
 	test_reward_shape_counts()
-	test_reward_shapes_pay_once_per_round()
+	test_overlapping_reward_shapes_pay_once()
+	test_separate_reward_shapes_each_pay()
+	test_full_board_plays_on_while_arrows_are_left()
 	test_build_patterns_includes_reward_shapes()
 	test_knight_shape()
 	test_player_tagged_patterns_only_complete_for_their_owner()
@@ -631,7 +633,7 @@ func test_knight_shape() -> void:
 				if (dr == 1 and dc == 2) or (dr == 2 and dc == 1):
 					jumps += 1
 		_expect_eq(jumps, 2, "%s should be two knight's jumps" % str(cells))
-	# It scores like the other reward shapes: once, for its points.
+	# It scores like the other reward shapes.
 	var patterns := GameLogic.build_patterns(3, 3, 3, {"knight": {"enabled": true, "points": 2}}, 1)
 	var board := [1, 0, 0, 0, 2, 1, 1, 2, 0]
 	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
@@ -639,7 +641,7 @@ func test_knight_shape() -> void:
 	_expect_eq(GameLogic.pattern_name(r["awarded"][0]["pattern"]), "Knight's move", "it should be named")
 
 # Overlapping L's on a crowded board are one achievement, not dozens.
-func test_reward_shapes_pay_once_per_round() -> void:
+func test_overlapping_reward_shapes_pay_once() -> void:
 	var patterns := GameLogic.reward_shape_patterns(GameLogic.KIND_L, 3, 3, 2)
 	for pattern in patterns:
 		_expect_eq(GameLogic.pattern_claim_key(pattern), GameLogic.KIND_L,
@@ -648,6 +650,49 @@ func test_reward_shapes_pay_once_per_round() -> void:
 	var board := [1, 0, 0, 1, 0, 0, 1, 1, 1]
 	var paid := GameLogic.collect_unclaimed(board, patterns, {1: {}, 2: {}})
 	_expect_eq(paid.size(), 1, "several L's completed at once should pay once")
+
+# A second L pays when it shares no cells with the first, whether they come one
+# after the other or together; one that overlaps a paid L doesn't.
+func test_separate_reward_shapes_each_pay() -> void:
+	for kind in GameLogic.SHAPE_OFFSETS:
+		_expect_true(GameLogic.reward_shape_patterns(kind, 3, 3, 2)[0]["separate"], "%s should pay per copy" % kind)
+	var patterns := GameLogic.reward_shape_patterns(GameLogic.KIND_L, 4, 4, 2)
+	var one := [
+		1, 0, 0, 0,
+		1, 0, 0, 0,
+		1, 1, 0, 0,
+		0, 0, 0, 0]
+	var first := GameLogic.resolve_round(one, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	_expect_eq(int(first["points"][1]), 2, "the first L should pay")
+	# Slid right one cell, it still covers a cell it was paid for.
+	var slid := GameLogic.shift_board(one, 4, 4, "right")
+	slid = GameLogic.shift_board(slid, 4, 4, "left")
+	_expect_eq(GameLogic.collect_unclaimed(slid, patterns, first["claimed"]).size(), 0, "the same L shouldn't pay twice")
+	var bigger := one.duplicate()
+	bigger[1] = 1
+	_expect_eq(GameLogic.collect_unclaimed(bigger, patterns, first["claimed"]).size(), 0, "an overlapping L shouldn't pay")
+	var two := one.duplicate()
+	for idx in [2, 3, 7, 11]:
+		two[idx] = 1
+	var second := GameLogic.resolve_round(two, patterns, first["claimed"], first["points"], true, 99, 1)
+	_expect_eq(int(second["points"][1]), 4, "a separate second L should pay too")
+	var both := GameLogic.resolve_round(two, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	_expect_eq(int(both["points"][1]), 4, "two separate L's at once should both pay")
+
+func test_full_board_plays_on_while_arrows_are_left() -> void:
+	var board := [1, 2, 1, 1, 2, 2, 2, 1, 1]
+	var turn := func(points: Dictionary, x_arrows: int, o_arrows: int, next: int) -> Array:
+		var r := GameLogic.resolve_round(board, [], _empty_claims(), points, true, 99, 1, [], {
+			"shifts_left": {1: x_arrows, 2: o_arrows}, "cols": 3, "rows": 3, "next": next})
+		return [int(r["winner"]), int(r["turn"])]
+	_expect_eq(turn.call({1: 3, 2: 0}, 0, 2, 2), [0, 2], "O is behind and has arrows: O plays on")
+	_expect_eq(turn.call({1: 3, 2: 0}, 2, 1, 1), [0, 2], "X is ahead, so it waits for O to use its arrows")
+	_expect_eq(turn.call({1: 3, 2: 0}, 2, 0, 1), [1, 0], "only the leader has arrows: the leader wins")
+	_expect_eq(turn.call({1: 1, 2: 1}, 1, 0, 2), [0, 1], "level, and only X has arrows: X plays on")
+	_expect_eq(turn.call({1: 1, 2: 1}, 0, 0, 2), [-1, 0], "level with no arrows left is a draw")
+	var stuck := GameLogic.resolve_round([1, 2], [], _empty_claims(), {1: 0, 2: 0}, true, 99, 1, ["bolt", "bolt"], {
+		"shifts_left": {1: 3, 2: 3}, "cols": 2, "rows": 1, "next": 2})
+	_expect_eq(int(stuck["winner"]), -1, "arrows that can't move anything don't keep the round going")
 
 func test_build_patterns_includes_reward_shapes() -> void:
 	var patterns := GameLogic.build_patterns(3, 3, 3, {

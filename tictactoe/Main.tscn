@@ -37,12 +37,12 @@ text = "Tic Tac Toe"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 36
 
-[node name="RunRow" type="HBoxContainer" parent="VBox"]
+[node name="RunRow" type="HFlowContainer" parent="VBox"]
 visible = false
 layout_mode = 2
-size_flags_horizontal = 4
 alignment = 1
-theme_override_constants/separation = 18
+theme_override_constants/h_separation = 18
+theme_override_constants/v_separation = 2
 
 [node name="RunRoundLabel" type="Label" parent="VBox/RunRow"]
 layout_mode = 2
@@ -211,12 +211,12 @@ text = "O points: 0 / 5"
 theme_override_font_sizes/font_size = 15
 theme_override_colors/font_color = Color(1.0, 0.6, 0.4, 1)
 
-[node name="ItemsRow" type="HBoxContainer" parent="VBox"]
+[node name="ItemsRow" type="HFlowContainer" parent="VBox"]
 visible = false
 layout_mode = 2
-size_flags_horizontal = 4
 alignment = 1
-theme_override_constants/separation = 10
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
 
 [node name="Spacer2b" type="Control" parent="VBox"]
 layout_mode = 2
@@ -475,10 +475,11 @@ text = "MNK (custom) dimensions — used only when Grid size = MNK:"
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.7, 0.7, 0.8, 1)
 
-[node name="MNKRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="MNKRow" type="HFlowContainer" parent="ConfigDialog/ConfigBox"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 8
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
 
 [node name="MLabel" type="Label" parent="ConfigDialog/ConfigBox/MNKRow"]
 layout_mode = 2
@@ -561,10 +562,11 @@ theme_override_font_sizes/font_size = 14
 layout_mode = 2
 custom_minimum_size = Vector2(130, 0)
 
-[node name="WinRuleRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="WinRuleRow" type="HFlowContainer" parent="ConfigDialog/ConfigBox"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 10
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 6
 
 [node name="WinModeLabel" type="Label" parent="ConfigDialog/ConfigBox/WinRuleRow"]
 layout_mode = 2
@@ -926,7 +928,7 @@ text = ""
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
 
-[node name="RewardCards" type="HBoxContainer" parent="RunMode/RewardDialog/RewardBox"]
+[node name="RewardCards" type="BoxContainer" parent="RunMode/RewardDialog/RewardBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 12

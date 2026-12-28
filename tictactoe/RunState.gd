@@ -1066,7 +1066,7 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 			if spec.get("shared", []).has(kind):
 				return "The next board gives you this anyway, but yours pays %d there, and you keep it on every board after." % (worth + SHARED_BONUS)
 			if GameLogic.SHAPE_OFFSETS.has(kind):
-				return "Score it from now on: %d points next round, once per round." % worth
+				return "Score it from now on: %d points next round for each separate one you make." % worth
 			return "Score it from now on: %d points each next round." % worth
 		"upgrade":
 			var kind := String(reward["kind"])

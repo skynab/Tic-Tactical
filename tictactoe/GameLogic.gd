@@ -34,9 +34,10 @@ const KIND_EDGES := "edges"
 const KIND_SQUARE := "square"
 const KIND_DIAMOND := "diamond"
 # Shapes earned as rewards in a run (see RunState). Each fits in a 3x3 area,
-# and each pays once per player per round, however many copies of it the
-# player ends up holding: they're achievements, like the side squares, so a
-# crowded board can't rack up dozens of overlapping L's.
+# and each pays for every separate copy a player makes in a round: one that
+# shares no cells with a copy they've been paid for. So a second L scores, but
+# a crowded board can't rack up dozens of overlapping ones, and sliding the
+# same L along by one cell earns nothing.
 const KIND_L := "l_shape"
 const KIND_T := "t_shape"
 const KIND_X := "x_cross"
@@ -398,12 +399,14 @@ static func _normalize_offsets(offsets: Array) -> Array:
 	return out
 
 # Every placement of a reward shape (one of SHAPE_OFFSETS' kinds),
-# each worth `points`. They all share one claim key per kind, so the shape
-# pays once per player per round.
+# each worth `points`. They all share one claim key per kind, and are marked
+# "separate": copies that don't overlap each pay (see `is_banked`).
 static func reward_shape_patterns(kind: String, cols: int, rows: int, points: int) -> Array:
 	var out: Array = []
 	for cells in shape_cells(cols, rows, SHAPE_OFFSETS.get(kind, [])):
-		out.append(make_pattern(kind, cells, points, kind))
+		var pattern := make_pattern(kind, cells, points, kind)
+		pattern["separate"] = true
+		out.append(pattern)
 	return out
 
 # Assemble the full pattern set for a board from a config Dictionary keyed by
@@ -514,12 +517,41 @@ static func pattern_name(pattern: Variant) -> String:
 	return "Line"
 
 # The key the claim bookkeeping uses for this pattern. Patterns sharing a key
-# pay out only once between them per player per round; by default each
-# pattern is its own key. See `make_pattern`.
+# pay out only once between them per player per round (or, for "separate"
+# ones, once per copy that doesn't overlap); by default each pattern is its
+# own key. See `make_pattern`.
 static func pattern_claim_key(pattern: Variant) -> String:
 	if typeof(pattern) == TYPE_DICTIONARY and pattern.has("claim"):
 		return String(pattern["claim"])
 	return pattern_id(pattern)
+
+static func _is_separate(pattern: Variant) -> bool:
+	return typeof(pattern) == TYPE_DICTIONARY and bool(pattern.get("separate", false))
+
+# True when `pattern` can't pay a player any more this round, given `owned`,
+# their claim record: its key is banked, or for a "separate" shape, it shares
+# a cell with a copy that is.
+static func is_banked(owned: Dictionary, pattern: Variant) -> bool:
+	var key := pattern_claim_key(pattern)
+	if not owned.has(key):
+		return false
+	if not _is_separate(pattern):
+		return true
+	for idx in pattern_cells(pattern):
+		if (owned[key] as Dictionary).has(int(idx)):
+			return true
+	return false
+
+# Record in `owned` that `pattern` has paid. A separate shape records the
+# cells it paid for; anything else just its key.
+static func bank(owned: Dictionary, pattern: Variant) -> void:
+	var key := pattern_claim_key(pattern)
+	if not _is_separate(pattern):
+		owned[key] = true
+		return
+	var paid: Dictionary = owned.get_or_add(key, {})
+	for idx in pattern_cells(pattern):
+		paid[int(idx)] = true
 
 # ---------------------------------------------------------------------------
 # Board inspection
@@ -626,8 +658,8 @@ static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 	return out
 
 # Completed patterns that the owning player hasn't banked yet. `claimed` maps
-# player mark -> Dictionary of claim-key -> true, and is NOT modified here —
-# the caller decides whether to bank what comes back (`resolve_round` does).
+# player mark -> that player's claim record (see `bank`), and is NOT modified
+# here — the caller decides whether to bank what comes back (`resolve_round` does).
 #
 # This is what stops a player from farming the same pattern over and over by
 # shifting pieces off it and back on: once banked, that claim key is worth
@@ -637,19 +669,24 @@ static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 # Results are deduplicated by (player, claim key), so a family of patterns
 # that share a key — the side-squares subsets — yields at most one entry even
 # when several of them complete on the same move. Where several patterns share
-# a key, the highest-value one is the one returned.
+# a key, the highest-value one is the one returned. "Separate" shapes yield an
+# entry per copy that overlaps no other, the most valuable copies first.
 static func collect_unclaimed(board: Array, win_patterns: Array, claimed: Dictionary) -> Array:
 	var out: Array = []
 	# Claim key -> index into `out`, so a later, better-paying pattern with the
 	# same key replaces the one already collected.
 	var seen: Dictionary = {}
+	var copies: Array = []
 	for pattern in win_patterns:
 		var owner := pattern_owner(board, pattern)
 		if owner == 0:
 			continue
 		var key: String = pattern_claim_key(pattern)
 		var owned: Variant = claimed.get(owner, {})
-		if typeof(owned) == TYPE_DICTIONARY and owned.has(key):
+		if typeof(owned) == TYPE_DICTIONARY and is_banked(owned, pattern):
+			continue
+		if _is_separate(pattern):
+			copies.append({"player": owner, "pattern": pattern, "order": copies.size()})
 			continue
 		var dedupe_key: String = "%d:%s" % [owner, key]
 		if seen.has(dedupe_key):
@@ -659,6 +696,17 @@ static func collect_unclaimed(board: Array, win_patterns: Array, claimed: Dictio
 			continue
 		seen[dedupe_key] = out.size()
 		out.append({"player": owner, "pattern": pattern})
+	copies.sort_custom(func(a, b):
+		var pa := pattern_points(a["pattern"])
+		var pb := pattern_points(b["pattern"])
+		return pa > pb or (pa == pb and int(a["order"]) < int(b["order"])))
+	var taken := {1: {}, 2: {}}
+	for copy in copies:
+		var player := int(copy["player"])
+		if is_banked(taken[player], copy["pattern"]):
+			continue
+		bank(taken[player], copy["pattern"])
+		out.append({"player": player, "pattern": copy["pattern"]})
 	return out
 
 # Total points a player would hold if every listed pattern were theirs.
@@ -679,13 +727,16 @@ static func total_points(entries: Array, player: int) -> int:
 # both use it, the computer can't misjudge a position the game would score
 # differently.
 #
-#   claimed      — player -> {claim key: true}, banked so far this round
+#   claimed      — player -> claim record (see `bank`), banked so far this round
 #   round_points — player -> points banked so far this round
 #   points_mode  — true for "first to `target` points", false for the classic
 #                  "first completed condition takes the round"
 #   mover        — the player who just moved; wins exact ties
 #   tiles        — the board's terrain, if any; only "is the board full?"
 #                  needs it (closed tiles never fill up)
+#   arrows       — what's needed to see who can still press an arrow on a full
+#                  board (see `full_board_turn`), counted after the move. Left
+#                  out, a full board ends the round.
 #
 # Returns a Dictionary:
 #   "winner"  — 0 while the round goes on, 1 or 2 for a winner, -1 for a draw
@@ -693,6 +744,8 @@ static func total_points(entries: Array, player: int) -> int:
 #               most valuable first
 #   "points"  — a fresh copy of round_points with those payouts added
 #   "claimed" — a fresh copy of claimed with those payouts banked
+#   "turn"    — on a full board that plays on, the side that has to press an
+#               arrow next; otherwise 0
 # The caller adopts "points" and "claimed" to apply the move; the AI just
 # reads them and throws them away.
 static func resolve_round(
@@ -703,7 +756,8 @@ static func resolve_round(
 		points_mode: bool,
 		target: int,
 		mover: int,
-		tiles: Array = []) -> Dictionary:
+		tiles: Array = [],
+		arrows: Dictionary = {}) -> Dictionary:
 	var points := {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))}
 	var new_claimed: Dictionary = claimed.duplicate(true)
 	for p in [1, 2]:
@@ -721,7 +775,7 @@ static func resolve_round(
 		for entry in awarded:
 			var player := int(entry["player"])
 			points[player] += pattern_points(entry["pattern"])
-			new_claimed[player][pattern_claim_key(entry["pattern"])] = true
+			bank(new_claimed[player], entry["pattern"])
 		winner = points_leader(points, target, mover)
 	else:
 		# Classic rule: the first completed condition takes the round outright,
@@ -737,8 +791,12 @@ static func resolve_round(
 			points[winner] += pattern_points(best["pattern"])
 			awarded = [best]
 
+	var turn := 0
 	if winner == 0 and is_board_full(board, tiles):
-		# Board full and nobody reached the target. In points mode the round
+		turn = full_board_turn(board, points if points_mode else {}, tiles, arrows)
+	if winner == 0 and turn == 0 and is_board_full(board, tiles):
+		# Board full, no arrows to play on with, and nobody reached the
+		# target. In points mode the round
 		# still has a result: whoever banked more takes it, and dead even is a
 		# draw. In classic mode a full board is simply a draw.
 		if points_mode and points[1] != points[2]:
@@ -746,7 +804,32 @@ static func resolve_round(
 		else:
 			winner = -1
 
-	return {"winner": winner, "awarded": awarded, "points": points, "claimed": new_claimed}
+	return {"winner": winner, "awarded": awarded, "points": points, "claimed": new_claimed, "turn": turn}
+
+# Who plays on once the board is full: a side with an arrow that would move
+# something, unless it's ahead (it would only be giving the lead away, so it
+# waits for the other side to run out). 0 means nobody can, and the round is
+# over. `arrows` holds:
+#   shifts_left — player -> arrow uses left
+#   cols, rows  — the board's size
+#   next        — the side whose turn it would be, asked first
+#   wrap        — (optional) players whose pieces wrap (see `shift_board`)
+static func full_board_turn(board: Array, points: Dictionary, tiles: Array, arrows: Dictionary) -> int:
+	if arrows.is_empty():
+		return 0
+	var movable := false
+	for direction in SHIFT_DIRECTIONS:
+		if shift_board(board, int(arrows["cols"]), int(arrows["rows"]), direction, arrows.get("wrap", []), tiles) != board:
+			movable = true
+			break
+	if not movable:
+		return 0
+	var next := int(arrows["next"])
+	for player in [next, 3 - next]:
+		var ahead: bool = int(points.get(player, 0)) > int(points.get(3 - player, 0))
+		if not ahead and int(arrows["shifts_left"].get(player, 0)) > 0:
+			return player
+	return 0
 
 # Which player, if any, has reached `target`. If both crossed it in the same
 # resolution the higher total takes the round, and a dead-even tie goes to

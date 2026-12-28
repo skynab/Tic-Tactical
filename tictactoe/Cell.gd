@@ -12,19 +12,36 @@ const COLOR_WIN_X := Color(0.2, 0.5, 0.8)
 const COLOR_WIN_O := Color(0.7, 0.35, 0.15)
 const COLOR_BONUS := Color(1.0, 0.85, 0.2)
 # The largest a mark is drawn. Marks scale with their cell (see
-# `mark_font_for`) so they fit small cells on big boards; the 3x3, 4x4 and
-# 5x5 boards all come out at this size.
-const MAX_MARK_FONT_SIZE := 56
-# This cell's mark size, set by Main.gd when it builds the board. BoardFX
+# `mark_font_for`), which ScreenLayout sizes to fill the screen.
+const MAX_MARK_FONT_SIZE := 110
+# This cell's mark size, set along with the cell's (set_size_px). BoardFX
 # draws its moving pieces at the same size, so they land exactly on the
 # cells' own marks.
 var mark_font_size: int = MAX_MARK_FONT_SIZE
 
-# The mark size for a `cell_px`-tall cell: about two thirds of the cell
-# (a 56px mark in an 85px cell is the tightest the original boards used),
+# The mark size for a `cell_px`-tall cell: about two thirds of the cell,
 # never more than MAX_MARK_FONT_SIZE.
 static func mark_font_for(cell_px: int) -> int:
 	return mini(MAX_MARK_FONT_SIZE, int(cell_px * 0.66))
+
+# Make this a `px` square, with its mark, ★ and tile tag to match.
+func set_size_px(px: int) -> void:
+	custom_minimum_size = Vector2(px, px)
+	mark_font_size = mark_font_for(px)
+	add_theme_font_size_override("font_size", mark_font_size)
+	_size_corners()
+
+func _size_corners() -> void:
+	var px := custom_minimum_size.y
+	if bonus_icon != null:
+		var star := clampi(int(px * 0.2), 12, 26)
+		bonus_icon.add_theme_font_size_override("font_size", star)
+		bonus_icon.offset_left = -star - 5.0
+		bonus_icon.offset_bottom = star + 6.0
+	if tile_label != null:
+		var tag := clampi(int(px * 0.15), 10, 18)
+		tile_label.add_theme_font_size_override("font_size", tag)
+		tile_label.offset_top = -tag - 8.0
 
 # A small yellow star shown in the top-right of the cell to mark a
 # "bonus corner" — placing on one of these grants the current player +1
@@ -199,7 +216,6 @@ func set_tile(kind: String, tooltip: String = "") -> void:
 		if tag == "":
 			return
 		tile_label = Label.new()
-		tile_label.add_theme_font_size_override("font_size", 12)
 		tile_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		# Bottom-left corner, clear of the ★ in the top-right.
 		tile_label.anchor_left = 0.0
@@ -211,6 +227,7 @@ func set_tile(kind: String, tooltip: String = "") -> void:
 		tile_label.offset_top = -20.0
 		tile_label.offset_bottom = -3.0
 		add_child(tile_label)
+		_size_corners()
 	tile_label.text = tag
 	tile_label.visible = tag != ""
 	if tag != "":
@@ -302,7 +319,6 @@ func set_bonus(enabled: bool) -> void:
 		bonus_icon = Label.new()
 		bonus_icon.text = "★"
 		bonus_icon.add_theme_color_override("font_color", COLOR_BONUS)
-		bonus_icon.add_theme_font_size_override("font_size", 18)
 		bonus_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		# Anchor the label to the button's top-right corner explicitly.
 		bonus_icon.anchor_left = 1.0
@@ -316,4 +332,5 @@ func set_bonus(enabled: bool) -> void:
 		bonus_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		bonus_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		add_child(bonus_icon)
+		_size_corners()
 	bonus_icon.visible = enabled
