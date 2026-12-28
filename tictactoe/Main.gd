@@ -251,6 +251,8 @@ var mp_lobby_edit: LineEdit
 var mp_copy_button: Button
 var mp_leave_button: Button
 var mp_status_label: Label
+# The chevron that opens and closes the online-play controls.
+var mp_toggle: Button
 
 func _ready() -> void:
 	_add_symbol_font()
@@ -416,6 +418,8 @@ func _ready() -> void:
 	mp_copy_button = $VBox/MPRow/CopyButton
 	mp_leave_button = $VBox/MPRow/LeaveButton
 	mp_status_label = $VBox/MPStatusLabel
+	mp_toggle = $VBox/MPToggle
+	mp_toggle.toggled.connect(func(_open: bool): _refresh_mp_section())
 	mp_host_button.pressed.connect(_on_host_pressed)
 	mp_join_button.pressed.connect(_on_join_pressed)
 	mp_copy_button.pressed.connect(_on_copy_pressed)
@@ -1624,12 +1628,15 @@ func _on_mp_disconnected(reason: String) -> void:
 	is_net_host = false
 	my_side = 0
 	mp_status_label.text = reason
+	# Don't let a dropped game go unexplained behind a closed chevron.
+	mp_toggle.button_pressed = true
 	_update_mp_ui()
 	_refresh_turn_indicator()
 	_update_shift_ui()
 
 func _on_mp_error(msg: String) -> void:
 	mp_status_label.text = msg
+	mp_toggle.button_pressed = true
 
 # Handle a message from the opponent. Each message describes one user
 # action; we re-apply it locally with `applying_remote=true` so the same
@@ -1706,6 +1713,15 @@ func _on_mp_message(data: Variant) -> void:
 	applying_remote = false
 
 # Update enabled/disabled state for every multiplayer-affected control.
+# Online play stays folded away behind its chevron until it's wanted.
+func _refresh_mp_section() -> void:
+	var run_active := run_mode.is_active()
+	var open := mp_toggle.button_pressed
+	mp_toggle.visible = not run_active
+	mp_toggle.text = ("▼" if open else "▶") + " Online play"
+	$VBox/MPRow.visible = open and not run_active
+	mp_status_label.visible = open and not run_active
+
 func _update_mp_ui() -> void:
 	if mp_host_button == null:
 		return
@@ -1714,8 +1730,7 @@ func _update_mp_ui() -> void:
 	var run_active := run_mode.is_active()
 	# Multiplayer is off-limits during a run, so its controls step aside and
 	# leave the room to the run bar.
-	for path in ["VBox/MPLabel", "VBox/MPRow", "VBox/MPStatusLabel"]:
-		get_node(path).visible = not run_active
+	_refresh_mp_section()
 	# A run is single-player, so hosting or joining waits until it's over.
 	mp_host_button.disabled = (not plugin_ok) or in_lobby or run_active
 	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active

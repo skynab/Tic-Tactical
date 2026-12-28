@@ -334,15 +334,18 @@ theme_override_colors/font_color = Color(1.0, 0.6, 0.4, 1)
 layout_mode = 2
 custom_minimum_size = Vector2(0, 12)
 
-[node name="MPLabel" type="Label" parent="VBox"]
+[node name="MPToggle" type="Button" parent="VBox"]
 layout_mode = 2
 size_flags_horizontal = 4
-text = "Multiplayer (WebSocket relay)"
-horizontal_alignment = 1
+custom_minimum_size = Vector2(150, 32)
+toggle_mode = true
+flat = true
+text = "▶ Online play"
 theme_override_font_sizes/font_size = 14
 theme_override_colors/font_color = Color(0.75, 0.75, 0.85, 1)
 
 [node name="MPRow" type="HBoxContainer" parent="VBox"]
+visible = false
 layout_mode = 2
 size_flags_horizontal = 4
 alignment = 1
@@ -379,6 +382,7 @@ theme_override_font_sizes/font_size = 14
 disabled = true
 
 [node name="MPStatusLabel" type="Label" parent="VBox"]
+visible = false
 layout_mode = 2
 size_flags_horizontal = 4
 text = "Not connected"

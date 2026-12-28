@@ -39,6 +39,7 @@ func run_all(root: Window) -> Array:
 	test_four_by_four_preset_reseeds_squares_and_diamonds(root)
 	test_config_dialog_fits_its_contents(root)
 	test_layout_fits_the_design_viewport(root)
+	test_online_play_folds_away(root)
 	test_stretch_settings_scale_the_ui(root)
 	test_web_build_uses_the_compatibility_renderer(root)
 	test_symbols_dont_need_system_fonts(root)
@@ -448,8 +449,27 @@ func test_config_dialog_fits_its_contents(root: Window) -> void:
 # every screen. That's exactly how the bottom row went missing once, so this
 # test fails if the layout outgrows the design size again (add a row, bump the
 # viewport height to match).
+func test_online_play_folds_away(root: Window) -> void:
+	var main := _make_main(root)
+	var row: Control = main.get_node("VBox/MPRow")
+	_expect_false(row.visible or main.mp_status_label.visible, "online play should start closed")
+	main.mp_toggle.button_pressed = true
+	_expect_true(row.visible and main.mp_status_label.visible, "the chevron should open it")
+	_expect_true(main.mp_toggle.text.begins_with("▼"), "and point down")
+	# An open section still steps aside for a run, and comes back open.
+	main.run_mode.start_run(1)
+	_expect_false(row.visible or main.mp_status_label.visible or main.mp_toggle.visible, "a run should hide all of it")
+	main.run_mode.end_run()
+	_expect_true(row.visible, "and it should come back as it was")
+	main.mp_toggle.button_pressed = false
+	_expect_false(row.visible or main.mp_status_label.visible, "the chevron should close it again")
+	main._on_mp_disconnected("Opponent left.")
+	_expect_true(main.mp_status_label.visible, "a dropped game should open it to say why")
+	_free_main(root, main)
+
 func test_layout_fits_the_design_viewport(root: Window) -> void:
 	var main := _make_main(root)
+	main.mp_toggle.button_pressed = true  # the tallest free play gets
 	var vbox: Control = main.get_node("VBox")
 	var needed: Vector2 = vbox.get_combined_minimum_size()
 	var design := _design_viewport()
@@ -947,6 +967,7 @@ func test_starting_a_run_sets_up_round_one(root: Window) -> void:
 	_expect_true(main.run_mode.run_round_label.text.contains(String(spec["name"])),
 		"the run bar should name the round, got: %s" % main.run_mode.run_round_label.text)
 	_expect_true(main.run_mode.run_seed_label.text.contains("12345"), "the run bar should show the seed")
+	_expect_false(main.mp_toggle.visible, "the online play chevron should hide during a run")
 	_expect_false(main.get_node("VBox/MPRow").visible, "multiplayer controls should hide during a run")
 	_expect_true(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game is locked during a run")
 	_expect_true(main.get_node("VBox/ButtonRow/ResetScoresButton").disabled, "Reset Scores is locked during a run")
@@ -999,7 +1020,7 @@ func test_losing_every_heart_returns_to_free_play(root: Window) -> void:
 	_expect_eq(main.win_mode, main.WinMode.FIRST, "the free-play round rule should be back")
 	_expect_eq(main.ai_level, main.Opponent.HUMAN, "the free-play opponent should be back")
 	_expect_false(main.run_mode.run_row.visible, "the run bar should hide after the run")
-	_expect_true(main.get_node("VBox/MPRow").visible, "multiplayer controls should come back")
+	_expect_true(main.mp_toggle.visible, "the online play chevron should come back")
 	_expect_false(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game should unlock")
 	_expect_eq(main.run_mode.run_button.text, "Start Run", "the run button should offer a new run")
 	_free_main(root, main)
