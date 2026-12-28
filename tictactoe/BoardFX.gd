@@ -40,6 +40,7 @@ const WALL_TIME := 0.45       # a Closing In wall rising
 const ROTATE_TIME := 0.45
 const SWAP_TIME := 0.42       # the Swap item's two marks trading places
 const PIN_TIME := 0.2         # a bolt going down under a mark (Pin, Anchor)
+const SCORE_TIME := 1.5       # a scored shape staying lit
 const COLOR_BOLT := Color(0.72, 0.76, 0.82)
 # Queued animation past this many seconds plays faster to catch up, and the
 # queue never holds more than MAX_QUEUE beats (the oldest waiting ones go).
@@ -78,6 +79,9 @@ const SOUNDS := {
 		{"wave": "sine", "f0": 500.0, "f1": 520.0, "dur": 0.07, "vol": 0.32},
 		{"wave": "sine", "f0": 760.0, "f1": 790.0, "dur": 0.09, "vol": 0.32, "delay": 0.11}],
 	"trap": [{"wave": "square", "f0": 190.0, "f1": 140.0, "dur": 0.2, "vol": 0.16}],
+	"score": [
+		{"wave": "sine", "f0": 660.0, "f1": 660.0, "dur": 0.12, "vol": 0.3},
+		{"wave": "sine", "f0": 990.0, "f1": 990.0, "dur": 0.2, "vol": 0.3, "delay": 0.1}],
 	"pin": [
 		{"wave": "square", "f0": 1250.0, "f1": 1180.0, "dur": 0.05, "vol": 0.1},
 		{"wave": "sine", "f0": 1900.0, "f1": 1850.0, "dur": 0.12, "vol": 0.22, "delay": 0.03}],
@@ -292,6 +296,20 @@ func play_trap(index: int, gainer: int) -> void:
 	beat["sounds"].append([0.0, "trap", 1.0])
 	_queue_beat(beat)
 
+# `piece` scored a shape on `shape_cells` for `points`: its cells light up and
+# the points float off the middle of it. It runs alongside whatever comes next,
+# so the computer's reply doesn't cut it short.
+func play_score(shape_cells: Array, piece: int, points: int) -> void:
+	var color: Color = CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O
+	var beat := _beat("score", main.board.duplicate(), main.board.duplicate())
+	beat["piece"] = piece
+	for index in shape_cells:
+		beat["effects"].append({"kind": "score", "cell": int(index), "color": color, "dur": SCORE_TIME})
+	beat["effects"].append({"kind": "float", "cell": int(shape_cells[shape_cells.size() / 2]),
+		"text": "+%d" % points, "color": Color.WHITE, "size": 34, "dur": SCORE_TIME})
+	beat["sounds"].append([0.0, "score", 1.0])
+	_queue_beat(beat)
+
 # The mark on `index` was rubbed out (the Eraser). `before` still has it.
 func play_erase(before: Array, index: int) -> void:
 	var after: Array = before.duplicate()
@@ -478,6 +496,10 @@ func _start_beat() -> void:
 			if _hidden(after, int(beat["index"]), int(beat["piece"])):
 				beat["dur"] = 0.0
 				beat["effects"] = []
+		"score":
+			# Don't point out marks the Fog is hiding.
+			beat["effects"] = beat["effects"].filter(
+				func(e): return not _hidden(after, int(e["cell"]), int(beat["piece"])))
 		"flip":
 			beat["to_hidden"] = _hidden(after, int(beat["index"]), int(beat["to_piece"]))
 			if bool(beat["to_hidden"]):
@@ -873,14 +895,21 @@ func _draw_effect(e: Dictionary, geo: Dictionary) -> void:
 			var box := _box(c, Color(0, 0, 0, 0))
 			box.set_border_width_all(0)
 			draw_style_box(box, rect)
+		"score":
+			var c: Color = e["color"]
+			var edge := c
+			edge.a = 1.0 - u * u
+			c.a = 0.4 * (1.0 - u)
+			draw_style_box(_box(c, edge), rect)
 		"float":
 			var c: Color = e["color"]
 			c.a = 1.0 - u * u
+			var fs := int(e.get("size", 24))
 			var font: Font = geo["font"]
 			var text := String(e["text"])
-			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			draw_string(font, center + Vector2(-width * 0.5, -u * cell_size.y * 0.6), text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c)
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
 		"dust":
 			var c := COLOR_DUST
 			c.a = 0.7 * (1.0 - u)

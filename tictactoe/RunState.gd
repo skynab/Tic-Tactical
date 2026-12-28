@@ -263,6 +263,9 @@ const CHARACTERS := {
 	},
 }
 const COIN_BONUS := 2
+# Extra points for a shape in your build on a board that shares it anyway, so
+# picking it up is never wasted.
+const SHARED_BONUS := 1
 
 # Difficulty tiers. Tier N adds its rule on top of every tier below it.
 const TIERS := [
@@ -282,6 +285,9 @@ const TIERS := [
 #                           what that shape is worth to you on this board if
 #                           you have it; shapes not listed are worth their
 #                           GameLogic.DEFAULT_POINTS to you.
+#   shared                — (optional) kinds from `shapes` that you score on
+#                           this board too, whether or not they're in your
+#                           build. Ones that are pay you SHARED_BONUS more.
 #   target                — points needed to take the round
 #   ai                    — AIPlayer.EASY / MEDIUM / HARD
 #   player_arrows         — your arrow uses for the round
@@ -309,8 +315,14 @@ const TIERS := [
 # strong one about three times in four; a poor build does far worse. Rounds
 # 1-2 are deliberately gentle while the build gets going.
 #
-# The terrain ramps up too: plain, then gold, ice with a pit, a board with a
-# hole in the middle, and walls, traps and a bolt for the boss.
+# The 4x4 rounds play by free play's 4x4 rules: 4 in a row, 2x2 squares and
+# diamonds, for both sides. Lines alone don't work there: one mark blocks a
+# whole line, so in simulation a lines-only build never won round 2. The
+# target is one line's worth, so completing a line takes the round. A pit cuts
+# up so much of a 4x4 that half of round 3's games ended 0-0, so it has none.
+#
+# The terrain ramps up too: plain, then gold, ice, a board with a hole in the
+# middle, and walls, traps and a bolt for the boss.
 const ROUNDS := [
 	{
 		"name": "Warm-up",
@@ -323,9 +335,10 @@ const ROUNDS := [
 	},
 	{
 		"name": "Open Ground",
-		"cols": 4, "rows": 4, "k": 3,
-		"shapes": {"line": 3, "square": 2},
-		"target": 6,
+		"cols": 4, "rows": 4, "k": 4,
+		"shapes": {"line": 4, "square": 2, "diamond": 2},
+		"shared": ["square", "diamond"],
+		"target": 4,
 		"ai": AIPlayer.MEDIUM,
 		"player_arrows": 3, "enemy_arrows": 2,
 		"bonus": "random",
@@ -334,13 +347,14 @@ const ROUNDS := [
 	},
 	{
 		"name": "Ice Rink",
-		"cols": 4, "rows": 4, "k": 3,
-		"shapes": {"line": 3, "square": 2, "diamond": 2},
-		"target": 8,
+		"cols": 4, "rows": 4, "k": 4,
+		"shapes": {"line": 4, "square": 2, "diamond": 2},
+		"shared": ["square", "diamond"],
+		"target": 4,
 		"ai": AIPlayer.HARD,
-		"player_arrows": 3, "enemy_arrows": 3,
+		"player_arrows": 3, "enemy_arrows": 2,
 		"bonus": "random",
-		"terrain": {"ice": 3, "pit": 1},
+		"terrain": {"ice": 3},
 		"rival": "random",
 	},
 	{
@@ -686,6 +700,11 @@ func describe(spec: Dictionary) -> String:
 		_shape_list(computer_shape_config(spec)),
 		player_arrows(spec), enemy_arrows(spec),
 	]
+	if spec.has("shared"):
+		var names: Array = []
+		for kind in spec["shared"]:
+			names.append(GameLogic.KIND_NAMES.get(kind, kind))
+		text += "\nYou score these here too: %s." % ", ".join(names)
 	var terrain := terrain_summary(spec)
 	if terrain != "":
 		text += "\nTerrain: %s." % terrain
@@ -783,11 +802,17 @@ static func base_points(spec: Dictionary, kind: String) -> int:
 	var spec_shapes: Dictionary = spec.get("shapes", {})
 	return int(spec_shapes.get(kind, GameLogic.DEFAULT_POINTS.get(kind, 1)))
 
-# The shapes you score in round `spec`, as a GameLogic.build_patterns config.
+# The shapes you score in round `spec`, as a GameLogic.build_patterns config:
+# your build, plus any the board shares with both sides.
 func player_shape_config(spec: Dictionary) -> Dictionary:
 	var config: Dictionary = {}
 	for kind in shapes:
 		config[kind] = {"enabled": true, "points": base_points(spec, kind) + int(shapes[kind])}
+	for kind in spec.get("shared", []):
+		if config.has(kind):
+			config[kind]["points"] += SHARED_BONUS
+		else:
+			config[kind] = {"enabled": true, "points": base_points(spec, kind)}
 	return config
 
 # The computer's shapes in round `spec`, as a GameLogic.build_patterns config.
@@ -1038,6 +1063,8 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 		"shape":
 			var kind := String(reward["kind"])
 			var worth := base_points(spec, kind)
+			if spec.get("shared", []).has(kind):
+				return "The next board gives you this anyway, but yours pays %d there, and you keep it on every board after." % (worth + SHARED_BONUS)
 			if GameLogic.SHAPE_OFFSETS.has(kind):
 				return "Score it from now on: %d points next round, once per round." % worth
 			return "Score it from now on: %d points each next round." % worth

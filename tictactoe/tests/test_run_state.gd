@@ -32,6 +32,7 @@ func run_all() -> Array:
 	test_quiver_adds_an_arrow()
 	test_items_are_spent()
 	test_every_reward_can_be_described()
+	test_four_by_four_rounds_use_the_four_by_four_rules()
 	test_every_reward_shape_has_a_card()
 	# Terrain
 	test_plain_rounds_have_no_terrain()
@@ -359,6 +360,32 @@ func test_every_reward_shape_has_a_card() -> void:
 				real = true
 		_expect_true(real, "%s's card draws %s, which isn't that shape" % [kind, str(drawn)])
 
+# A 4x4 round plays 4 in a row, and shares squares and diamonds with a build
+# that only has lines (which can hardly score there alone).
+func test_four_by_four_rounds_use_the_four_by_four_rules() -> void:
+	var seen := 0
+	for spec in RunState.ROUNDS:
+		if int(spec["cols"]) != 4 or int(spec["rows"]) != 4:
+			continue
+		seen += 1
+		var name := String(spec["name"])
+		_expect_eq(int(spec["k"]), 4, "%s: a line on a 4x4 is 4 in a row" % name)
+		var run := RunState.new(1)
+		var mine := run.player_shape_config(spec)
+		_expect_eq(mine.keys(), ["line", "square", "diamond"], "%s: what a new build scores" % name)
+		_expect_eq(int(mine["square"]["points"]), 2, "%s: a shared square pays the board's value" % name)
+		_expect_true(run.describe(spec).contains("You score these here too: 2x2 square, Diamond"),
+			"%s: the preview should say what's shared: %s" % [name, run.describe(spec)])
+		# Having the shape yourself still counts for something, upgrades included.
+		run.shapes["square"] = 1
+		_expect_eq(int(run.player_shape_config(spec)["square"]["points"]), 4,
+			"%s: a square of your own pays 2, +1 upgrade, +1 shared" % name)
+		_expect_true(run.reward_text({"type": "shape", "kind": "diamond"}, spec).contains("pays 3 there"),
+			"%s: the reward card should say so" % name)
+	_expect_eq(seen, 2, "the ladder has two 4x4 rounds")
+	var boss: Dictionary = RunState.ROUNDS[-1]
+	_expect_eq(RunState.new(1).player_shape_config(boss).keys(), ["line"], "other boards share nothing")
+
 func test_every_reward_can_be_described() -> void:
 	var run := RunState.new(1)
 	var spec: Dictionary = RunState.ROUNDS[1]
@@ -468,10 +495,10 @@ func test_twins_and_shifter_numbers() -> void:
 	var run := RunState.new(1)
 	var spec: Dictionary = RunState.ROUNDS[1]
 	run.rivals[1] = "twins"
-	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), 3, "the Twins' shapes pay in full")
+	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), int(spec["shapes"]["line"]), "the Twins' shapes pay in full")
 	run.rivals[1] = "shifter"
 	_expect_eq(run.enemy_arrows(spec), RunState.SHIFTER_ARROWS, "the Shifter carries extra arrows")
-	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), 3, "the Shifter's shapes pay in full")
+	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), int(spec["shapes"]["line"]), "the Shifter's shapes pay in full")
 
 func test_curses() -> void:
 	var run := RunState.new(1)

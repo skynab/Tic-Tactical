@@ -656,9 +656,15 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	_pending_notes.clear()
 	for entry in result["awarded"]:
 		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
+		board_fx.play_score(GameLogic.pattern_cells(entry["pattern"]), int(entry["player"]),
+			GameLogic.pattern_points(entry["pattern"]))
 	# What a run adds once the board is scored: the Banker's toll, Momentum
 	# handing back an arrow that scored.
 	notes.append_array(run_mode.after_scoring(mover, points_before, by_shift))
+	# The computer replies within half a second, so its move adds to the note
+	# rather than wiping what you just scored before you can read it.
+	if mover == AI_SIDE and ai_level != Opponent.HUMAN and not multiplayer_enabled and last_score_note != "":
+		notes.push_front(last_score_note)
 	last_score_note = ", ".join(notes)
 
 	var winner: int = int(result["winner"])

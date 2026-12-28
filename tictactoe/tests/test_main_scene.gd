@@ -58,6 +58,10 @@ func run_all(root: Window) -> Array:
 	test_preview_hides_fogged_marks(root)
 	test_rules_and_items_animate(root)
 	test_sound_button(root)
+	test_scoring_shows_on_the_board(root)
+	test_scoring_note_outlasts_the_computers_reply(root)
+	test_scoring_keeps_fogged_marks_hidden(root)
+	test_four_by_four_round_lines(root)
 	# Computer opponent
 	test_opponent_defaults_to_human(root)
 	test_computer_replies_to_your_move(root)
@@ -1136,22 +1140,24 @@ func test_first_strike_places_two(root: Window) -> void:
 	_expect_eq(main.board.count(2), before + 1, "later turns are one mark each")
 	_free_main(root, main)
 
-# Round 2's board (4x4, 3 in a row, target 6) so one line doesn't end it.
+# Round 2's board (4x4, 4 in a row), with the target raised so one line
+# doesn't end it.
 func test_momentum_refunds_a_scoring_arrow(root: Window) -> void:
 	var main := _make_round2_main(root)
 	main.run_mode.run.apply_reward({"type": "relic", "id": "momentum"})
 	main.ai_move_delay = 60.0
-	# X holds row 1, columns 0-2. Sliding it up lands it on a fresh line.
+	main.points_target = 99
+	# X holds row 1. Sliding it up lands it on a fresh line.
 	for i in range(main.board.size()):
 		main.board[i] = 0
-	main.board[4] = 1; main.board[5] = 1; main.board[6] = 1
+	main.board[4] = 1; main.board[5] = 1; main.board[6] = 1; main.board[7] = 1
 	main._refresh_cells()
 	var arrows: int = main.shifts_left[1]
 	main._on_shift("up")
-	_expect_eq(main.round_points[1], 3, "the slid line should score")
+	_expect_eq(main.round_points[1], 4, "the slid line should score")
 	_expect_eq(main.shifts_left[1], arrows, "Momentum should give back the arrow that scored")
 	# A shift that scores nothing costs the arrow as usual: sliding left pushes
-	# one of the three off, leaving no line.
+	# one of the four off, leaving no line.
 	main.current_player = 1
 	main._on_shift("left")
 	_expect_eq(main.shifts_left[1], arrows - 1, "an arrow that doesn't score is spent")
@@ -1663,7 +1669,7 @@ func test_curses_in_play(root: Window) -> void:
 	_expect_true(main.run_mode.run_relics_label.text.contains("Crooked Lines"), "the run bar should list curses")
 	_free_main(root, main)
 
-# A run on round 2 (4x4, 3 in a row, first to 6) on a neutral board: no
+# A run on round 2 (4x4, 4 in a row, first to 4) on a neutral board: no
 # terrain, no rival, nothing pre-placed. Tests about relics and terrain
 # shouldn't be thrown by a gold tile, the Hoarder's marks, or the Mirror
 # answering their moves.
@@ -1741,15 +1747,89 @@ func test_the_donut_has_a_hole(root: Window) -> void:
 		"the run bar should explain the gold, got: %s" % main.run_mode.run_terrain_label.text)
 	_free_main(root, main)
 
+# Every line of 4 takes a 4x4 round, whichever cell finishes it; no 3 does.
+func test_four_by_four_round_lines(root: Window) -> void:
+	var main := _make_round2_main(root)
+	main.ai_move_delay = 60.0
+	main.run_mode.run_result_delay = 60.0
+	for k in [3, 4]:
+		for line in GameLogic.generate_win_lines(4, 4, k, false):
+			for last in line:
+				for i in range(16):
+					main.board[i] = 1 if i != last and line.has(i) else 0
+				main.game_over = false
+				main.current_player = 1
+				main.round_points = {1: 0, 2: 0}
+				main.claimed_patterns = {1: {}, 2: {}}
+				main._refresh_cells()
+				main._on_cell_pressed(last)
+				_expect_eq(main.round_points[1], 4 if k == 4 else 0, "%s finished at %d" % [str(line), last])
+				_expect_eq(main.game_over, k == 4, "%s finished at %d ends the round only if it's 4 long" % [str(line), last])
+	_free_main(root, main)
+
+func _lit_cells(main: Node) -> Array:
+	var lit: Array = []
+	for e in main.board_fx._effects:
+		if String(e["kind"]) == "score":
+			lit.append(int(e["cell"]))
+	return lit
+
+# X finishes the top-left square on round 2's board, worth 2 of the 4 needed.
+func _score_a_square(main: Node) -> void:
+	for i in [0, 1, 4]:
+		main.board[i] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(5)
+
+func test_scoring_shows_on_the_board(root: Window) -> void:
+	var main := _make_round2_main(root)
+	main.ai_move_delay = 60.0
+	_finish_animations(main)
+	_score_a_square(main)
+	_expect_eq(main.round_points[1], 2, "the square should score")
+	_expect_false(main.game_over, "without ending the round")
+	_expect_true(main.board_fx.queued_kinds().has("score"), "and the board should show it: %s" % str(main.board_fx.queued_kinds()))
+	for i in range(20):
+		if not _lit_cells(main).is_empty():
+			break
+		main.board_fx._process(0.02)
+	_expect_eq(_lit_cells(main), [0, 1, 4, 5], "by lighting up the square's cells")
+	_free_main(root, main)
+
+func test_scoring_note_outlasts_the_computers_reply(root: Window) -> void:
+	var main := _make_round2_main(root)
+	main.ai_move_delay = 0.0
+	_score_a_square(main)
+	_expect_eq(main.current_player, 1, "the computer should have replied")
+	_expect_true(main.status_label.text.contains("X +2 2x2 square"),
+		"your score should still be on show, got: %s" % main.status_label.text)
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(main.board.rfind(0))
+	_expect_false(main.status_label.text.contains("X +2 2x2 square"), "until your next move")
+	_free_main(root, main)
+
+func test_scoring_keeps_fogged_marks_hidden(root: Window) -> void:
+	var main := _with_twist(root, "", "fog")
+	main.ai_move_delay = 60.0
+	_finish_animations(main)
+	for i in range(main.board.size()):
+		main.board[i] = 0
+	main.board[0] = 2
+	main._refresh_cells()
+	main.run_mode.sync_to_board()
+	main.board_fx.play_score([0], 2, 2)
+	_expect_true(main.board_fx._effects.is_empty(), "a hidden mark that scores shouldn't be pointed out")
+	_free_main(root, main)
+
 func test_gold_pays_extra(root: Window) -> void:
 	var main := _make_round2_main(root)
 	_lay_terrain(main, {0: GameLogic.TILE_GOLD})
 	main.ai_move_delay = 60.0
-	# X: 0, 1, 2 (the top row, through the gold cell).
-	main.board[1] = 1; main.board[2] = 1
+	# X: 0 to 3 (the top row, through the gold cell).
+	main.board[1] = 1; main.board[2] = 1; main.board[3] = 1
 	main._refresh_cells()
 	main._on_cell_pressed(0)
-	_expect_eq(main.round_points[1], 4, "a line through gold should pay 3 + 1")
+	_expect_eq(main.round_points[1], 5, "a line through gold should pay 4 + 1")
 	_expect_true(main.cells[0].tooltip_text.contains("worth 1 more"), "the gold cell should explain itself")
 	_free_main(root, main)
 
