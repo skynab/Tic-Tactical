@@ -2,8 +2,9 @@ name: Build
 
 # Exports the game for Windows, Linux, and the browser, and attaches each one
 # to the workflow run as a downloadable artifact. Nothing is published
-# publicly — artifacts are visible to people who can see the repo, and GitHub
-# expires them on the schedule set by `retention-days` below.
+# publicly from here (pages.yml does that) — artifacts are visible to people
+# who can see the repo, and GitHub expires them on the schedule set by
+# `retention-days` below.
 #
 # Builds run on pushes and pull requests against dev, and can be kicked off by
 # hand from the Actions tab.
@@ -25,7 +26,7 @@ env:
   # Must match the engine the project targets (config/features in
   # project.godot). The export templates are downloaded for this exact
   # version — Godot refuses templates whose version doesn't match, so bump
-  # both this and tests.yml together.
+  # this, tests.yml and pages.yml together.
   GODOT_VERSION: 4.6.2
 
 jobs:

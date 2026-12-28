@@ -131,6 +131,8 @@ var ai_level: int = Opponent.HUMAN
 # same frame as yours. The tests set this to 0, which makes it reply
 # synchronously.
 var ai_move_delay := 0.45
+
+const SYMBOL_FONT: Font = preload("res://fonts/DejaVuSans.ttf")
 # Bumped whenever a pending computer move should be dropped (New Game, a run
 # starting or ending), so a timer from the old board can't move on the new one.
 var _ai_token := 0
@@ -251,6 +253,7 @@ var mp_leave_button: Button
 var mp_status_label: Label
 
 func _ready() -> void:
+	_add_symbol_font()
 	_fit_window_to_screen()
 	rng.randomize()
 	ai_rng.randomize()
@@ -438,6 +441,18 @@ func _ready() -> void:
 	run_mode.update_run_ui()
 	_update_mp_ui()
 
+# Godot's built-in font has no arrows, stars, hearts or ticks. On a desktop it
+# borrows them from the system's fonts, but a browser has none to lend and
+# shows boxes instead, so the game brings its own.
+func _add_symbol_font() -> void:
+	var font := ThemeDB.get_default_theme().default_font
+	if font == null:
+		font = ThemeDB.fallback_font
+	if not font.fallbacks.has(SYMBOL_FONT):
+		var fallbacks := font.fallbacks.duplicate()
+		fallbacks.append(SYMBOL_FONT)
+		font.fallbacks = fallbacks
+
 # ---------------------------------------------------------------------------
 # Window sizing
 # ---------------------------------------------------------------------------
@@ -449,7 +464,12 @@ func _ready() -> void:
 # the bottom row of controls (New Game, Reset Scores) somewhere the user can't
 # reach them. Shrink to fit and re-center; the canvas_items stretch mode then
 # scales the whole UI down to suit, rather than clipping it.
+#
+# Not in a browser: there the page sizes the canvas, and resizing the window
+# as well leaves black strips and puts clicks in the wrong place.
 func _fit_window_to_screen() -> void:
+	if OS.has_feature("web"):
+		return
 	var window := get_window()
 	if window == null:
 		return

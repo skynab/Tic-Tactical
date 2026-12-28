@@ -41,6 +41,7 @@ func run_all(root: Window) -> Array:
 	test_layout_fits_the_design_viewport(root)
 	test_stretch_settings_scale_the_ui(root)
 	test_web_build_uses_the_compatibility_renderer(root)
+	test_symbols_dont_need_system_fonts(root)
 	test_clamped_window_size(root)
 	test_win_condition_diagrams(root)
 	test_diagrams_dim_when_condition_is_off(root)
@@ -571,6 +572,23 @@ func test_diagrams_dim_when_condition_is_off(root: Window) -> void:
 # a preset there would break the build with a confusing "no preset found"
 # error long after the change. Pin the names here so it fails in the test suite
 # instead, where the message says what happened.
+# A browser has no system fonts to fall back on, so every symbol in the game's
+# text has to be in a font the game ships.
+func test_symbols_dont_need_system_fonts(root: Window) -> void:
+	var main := _make_main(root)
+	var font: Font = main.cells[0].get_theme_font("font")
+	_expect_true(font.fallbacks.has(Main.SYMBOL_FONT), "the game's font should fall back to the bundled one")
+	var in_quotes := RegEx.create_from_string("\"[^\"]*\"")
+	var checked := {}
+	for file in ["Main.tscn", "Main.gd", "RunController.gd", "RunState.gd", "BoardFX.gd", "Cell.gd", "GameLogic.gd", "Profile.gd"]:
+		for found in in_quotes.search_all(FileAccess.get_file_as_string("res://" + file)):
+			for ch in found.get_string():
+				if ch.unicode_at(0) > 126 and not checked.has(ch):
+					checked[ch] = true
+					_expect_true(Main.SYMBOL_FONT.has_char(ch.unicode_at(0)), "%s uses %s, which the bundled font lacks" % [file, ch])
+	_expect_true(checked.has("▲") and checked.has("★") and checked.has("♥"), "the check should have found the symbols")
+	_free_main(root, main)
+
 func test_export_presets_match_the_build_workflow(_root: Window) -> void:
 	var cfg := ConfigFile.new()
 	var err := cfg.load("res://export_presets.cfg")

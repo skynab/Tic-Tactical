@@ -250,7 +250,7 @@ At the repo root:
 | `tictactoe-linux` | `TicTacToe.x86_64` — likewise; `chmod +x` it before running |
 | `tictactoe-web` | `index.html` plus the wasm/js/pck — serve the folder over HTTP |
 
-To get a build: open the **Actions** tab, click the run you want, and download the artifact from the bottom of the run summary. Nothing is published publicly — artifacts are visible to anyone who can see the repo, and GitHub deletes them after 14 days (`retention-days` in the workflow).
+To get a build: open the **Actions** tab, click the run you want, and download the artifact from the bottom of the run summary. This workflow publishes nothing publicly (the next section's does) — artifacts are visible to anyone who can see the repo, and GitHub deletes them after 14 days (`retention-days` in the workflow).
 
 Notes on how it's set up:
 
@@ -258,13 +258,23 @@ Notes on how it's set up:
 - **The web build has threads disabled** (`variant/thread_support=false`). A threaded web build only boots on a page served with cross-origin isolation headers (COOP/COEP), which static hosts — GitHub Pages included — don't send. The no-threads build runs on any static file server.
 - **The web build uses the Compatibility renderer.** The desktop default is Forward+, which needs Vulkan; browsers don't have it, so a web build on Forward+ would export but not start. Godot 4.6 already defaults web exports to Compatibility (`rendering/renderer/rendering_method.web`), so `project.godot` doesn't set it: the editor only saves settings that differ from the default, and removes the line if you add it. A test (`tests/test_main_scene.gd`) checks the setting still resolves to `gl_compatibility`, so a project override or a future engine default can't quietly break the web build.
 - **`export_presets.cfg` is committed.** That file is normally editor-generated and often gitignored, but CI needs it — `godot --export-release` takes a preset *name*, and without the file there's no preset to name. The build workflow refers to the presets as `Windows Desktop`, `Linux`, and `Web`; opening Project > Export in the editor may rewrite the file, so a test (`tests/test_main_scene.gd`) asserts those three names still exist rather than letting a rename surface as a confusing CI failure.
-- **The Godot version is pinned in three places** — `GODOT_VERSION` in both workflows and `config/features` in `project.godot` — and export templates are downloaded for that exact version, since Godot rejects mismatched templates. Bump them together. The engine download and templates (~1GB) are cached between runs.
+- **The game ships its own symbol font** (`fonts/DejaVuSans.ttf`, free to redistribute; its license is beside it). Godot's built-in font has no ▲ ★ ♥ ✓, and a browser has no system fonts to borrow them from. A test checks that the font covers every symbol the game's text uses.
+- **The Godot version is pinned in four places** — `GODOT_VERSION` in the three workflows and `config/features` in `project.godot` — and export templates are downloaded for that exact version, since Godot rejects mismatched templates. Bump them together. The engine download and templates (~1GB) are cached between runs.
 
 To export the same builds locally, install the matching export templates (Editor > Manage Export Templates) and run from the repo root:
 
 ```bash
 godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ```
+
+## Play in the Browser (GitHub Pages)
+`.github/workflows/pages.yml` publishes the web build at **https://skynab.github.io/Tic-Tactical/** on every push to `dev`, or on demand (**Actions** → **Deploy to GitHub Pages** → **Run workflow**). It runs the unit tests first, so a push that breaks them leaves the last good version up.
+
+**One-time setup:** in the repo's **Settings → Pages**, set **Source** to **GitHub Actions**. Until then the workflow fails at "Check Pages is turned on".
+
+- The page is public. Run progress is saved in each player's own browser, so clearing site data clears it.
+- The first visit downloads the Godot engine (about 38 MB before compression).
+- Online play needs a relay with a `wss://` address: browsers block plain `ws://` from an `https://` page. See `relay_server/README.md`.
 
 ## Running Tests
 Five suites run from the same headless runner:
