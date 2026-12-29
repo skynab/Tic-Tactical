@@ -28,6 +28,7 @@ func run_all(root: Window) -> Array:
 	test_points_mode_accumulates_without_ending(root)
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
+	test_paid_marks_stay_paid_however_they_move(root)
 	test_square_rebuilt_after_a_shift_pays(root)
 	test_shapes_built_off_a_four_in_a_row(root)
 	test_unscored_shapes_say_why(root)
@@ -282,30 +283,49 @@ func test_points_mode_wins_on_target(root: Window) -> void:
 	_expect_eq(main.scores[1], 1, "X should have taken the round on points")
 	_free_main(root, main)
 
-# The claim bookkeeping under shifting: a line that slides to a new position is
-# a different shape and pays again, but sliding it back to one already banked
-# pays nothing. Without this a player could farm one line forever.
+# A line that has paid can be slid wherever you like without paying again.
 func test_points_mode_claim_blocks_refarming(root: Window) -> void:
 	var main := _make_main(root)
 	# Arrows must not end the turn, so X can shift twice in a row.
 	main.arrows_end_turn_checkbox.button_pressed = false
 	_configure(main, main.WinMode.POINTS, 99, {"line": {"enabled": true, "points": 3}})
-	_expect_false(main.arrows_end_turn, "arrows should not end the turn in this test")
-
-	# Hand X the middle row directly, then score it.
-	main.board[3] = 1; main.board[4] = 1; main.board[5] = 1
+	main.board = [0, 0, 0, 1, 1, 1, 0, 0, 0]
 	main._refresh_cells()
 	main._resolve_board(false)
 	_expect_eq(main.round_points[1], 3, "middle row should bank 3 points")
-	_expect_eq(main.current_player, 1, "X should still be on turn")
+	for direction in ["up", "down", "down"]:
+		main._on_shift(direction)
+		_expect_eq(main.round_points[1], 3, "sliding the row %s should pay nothing" % direction)
+	_free_main(root, main)
 
-	# Shift up: the row lands on 0,1,2 — a different line, so it pays again.
-	main._on_shift("up")
-	_expect_eq(main.round_points[1], 6, "the line in a new position should pay again")
-
-	# Shift back down: 3,4,5 is already banked, so nothing more is owed.
-	main._on_shift("down")
-	_expect_eq(main.round_points[1], 6, "re-forming an already-banked line should pay nothing")
+# Everything in a run that moves marks takes what they've been paid for along.
+func test_paid_marks_stay_paid_however_they_move(root: Window) -> void:
+	var main := _shape_round(root, 1)
+	var run_mode: Node = main.run_mode
+	for id in ["rotate", "nudge", "swap"]:
+		run_mode.run.apply_reward({"type": "item", "id": id})
+	main.tiles = []
+	main.win_patterns = GameLogic.build_patterns(4, 4, 4, {"line": {"enabled": true, "points": 4}}, 1)
+	main.board = [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+	main._resolve_board(false)
+	_expect_eq(main.round_points[1], 4, "the row should pay")
+	run_mode._on_item_pressed("rotate")
+	_expect_eq(main.board, [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0], "the row should now be a column")
+	_expect_eq(main.round_points[1], 4, "turning it shouldn't pay again")
+	run_mode._quake_dir = "left"
+	run_mode._quake()
+	_expect_eq(main.round_points[1], 4, "nor should a quake")
+	# Swap a mark out of the column for one of O's, then nudge it back in line.
+	main.board[2] = 2
+	run_mode._on_item_pressed("swap")
+	main._on_cell_pressed(1)
+	main._on_cell_pressed(2)
+	_expect_eq([main.board[1], main.board[2]], [2, 1], "the marks should trade places")
+	run_mode._on_item_pressed("nudge")
+	main._on_cell_pressed(2)
+	main._on_shift("left")
+	_expect_eq(main.board[1], 1, "the nudge should bring it back")
+	_expect_eq(main.round_points[1], 4, "and the same four marks shouldn't pay again")
 	_free_main(root, main)
 
 # Your square pays, the opponent slides it away, and you build a new one in the

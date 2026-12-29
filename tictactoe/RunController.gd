@@ -338,11 +338,7 @@ func take_shift(direction: String) -> bool:
 	_nudge_cell = -1
 	if run.use_item("nudge"):
 		_last_placement = -1
-		var before: Array = main.board.duplicate()
-		main.board = GameLogic.shift_board(main.board, main.grid_cols, main.grid_rows, direction,
-			wrap_players(), main.tiles, cell)
-		main._refresh_cells()
-		main.animate_shift(before, direction, false, cell)
+		main.slide_board(direction, false, cell)
 	else:
 		main._refresh_cells()
 	main._refresh_bonus_icons()
@@ -572,14 +568,11 @@ func _random_placement() -> Dictionary:
 # The Quake boss rule: the board lurches the announced way, no arrow spent.
 # Called from on_turn_passed as the turn changes hands.
 func _quake() -> void:
-	var before: Array = main.board.duplicate()
 	var lurch := _quake_dir
-	main.board = GameLogic.shift_board(main.board, main.grid_cols, main.grid_rows, lurch, wrap_players(), main.tiles)
 	main._pending_notes.append("Quake! The board lurched %s" % DIRECTION_ARROWS.get(lurch, lurch))
 	_quake_countdown = RunState.QUAKE_EVERY
 	_quake_dir = _roll_quake_dir()
-	main._refresh_cells()
-	main.animate_shift(before, lurch, true)
+	main.slide_board(lurch, true)
 	main._refresh_bonus_icons()
 	main._resolve_board(false)
 
@@ -1468,8 +1461,10 @@ func _on_item_pressed(id: String) -> void:
 		"rotate":
 			var before: Array = main.board.duplicate()
 			main.board = GameLogic.rotate_board(main.board, main.grid_cols, main.tiles)
+			var trips := BoardMotion.rotate_moves(before, main.grid_cols, main.tiles)
+			main.carry_claims(BoardMotion.moved_cells(trips))
 			main._refresh_cells()
-			main.board_fx.play_rotate(before, BoardMotion.rotate_moves(before, main.grid_cols, main.tiles), main.grid_cols)
+			main.board_fx.play_rotate(before, trips, main.grid_cols)
 			main._refresh_bonus_icons()
 			# The turn carries on, but a rotation can complete shapes.
 			main._resolve_board(false)
@@ -1516,6 +1511,7 @@ func _use_targeted_item(index: int) -> void:
 			"swap":
 				main.board[from] = Main.AI_SIDE
 				main.board[index] = RunState.PLAYER
+				main.carry_claims({from: index, index: from})
 	main._refresh_cells()
 	if used:
 		match id:

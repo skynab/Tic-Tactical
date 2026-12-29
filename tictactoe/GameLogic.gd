@@ -16,10 +16,9 @@ class_name GameLogic
 #   {"kind": "corners", "cells": [0, 2, 6, 8], "points": 2,
 #    "id": "corners:0,2,6,8", "name": "Four corners"}
 #
-# `id` is stable for a given board size + pattern kind, which is what lets
-# Main.gd remember that a player has already banked a pattern (see
-# `collect_unclaimed`) so re-forming it by shifting pieces around doesn't
-# pay out twice.
+# `id` is stable for a given board size + pattern kind. What stops a shape
+# from paying twice is the record of which marks have been spent on it (see
+# `is_banked`).
 #
 # Several helpers below accept "patterns" that are either these
 # Dictionaries or bare Arrays of indices (the older, point-free shape).
@@ -527,47 +526,106 @@ static func pattern_claim_key(pattern: Variant) -> String:
 static func _is_separate(pattern: Variant) -> bool:
 	return typeof(pattern) == TYPE_DICTIONARY and bool(pattern.get("separate", false))
 
-# True when `pattern` can't pay a player any more this round, given `owned`,
-# their claim record: a copy with its key has paid (for a "separate" shape, a
-# copy it shares a cell with).
+# A player's claim record says which of their marks have already been paid for:
 #
-# A paid copy that has since been broken up only blocks shapes that slide into
-# place. One finished by a new mark, on cell `placed`, is a new shape and pays
-# again: the player spent marks on it, so arrows alone can't farm it.
-static func is_banked(owned: Dictionary, pattern: Variant, placed: int = -1) -> bool:
-	var key := pattern_claim_key(pattern)
-	if not owned.has(key):
+#   {kind: {"marks": {cell: true}, "copies": [[cell, ...], ...]}}
+#
+# "marks" are the cells holding marks spent on a shape of that kind. "copies"
+# lists the paid shapes still standing, for the kinds that share a claim key.
+# When marks move the record moves with them (see `carry_claims`), so a shape
+# can't be paid for again by sliding it somewhere new.
+
+# True when `pattern`, completed, wouldn't pay a player whose claim record is
+# `owned`. It needs at least one mark that hasn't been spent on its kind yet
+# (an empty cell counts: it would take a new mark). Kinds that share a claim key
+# also don't pay while a paid copy stands: any copy for the side squares, one
+# it shares a cell with for the "separate" shapes.
+static func is_banked(owned: Dictionary, pattern: Variant) -> bool:
+	var record: Dictionary = owned.get(_claim_kind(pattern), {})
+	if record.is_empty():
 		return false
-	if typeof(owned[key]) != TYPE_DICTIONARY:
-		return true
+	# Plain loops: the computer asks this for every shape on every move it weighs.
 	var cells := pattern_cells(pattern)
-	var rebuilt := placed >= 0 and cells.has(placed)
-	for id in owned[key]:
-		var copy: Dictionary = owned[key][id]
-		if rebuilt and not bool(copy["held"]):
-			continue
+	for copy in record.get("copies", []):
 		if not _is_separate(pattern):
 			return true
 		for idx in cells:
-			if (copy["cells"] as Array).has(idx):
+			if copy.has(idx):
 				return true
-	return false
+	var spent: Dictionary = record.get("marks", {})
+	for idx in cells:
+		if not spent.has(idx):
+			return false
+	return true
 
-# Record in `owned` that `pattern` has paid: claim key -> pattern id -> its
-# cells, and whether the player still holds them all (see `refresh_claims`).
+# Record in `owned` that `pattern` has paid.
 static func bank(owned: Dictionary, pattern: Variant) -> void:
-	var copies: Dictionary = owned.get_or_add(pattern_claim_key(pattern), {})
-	copies[pattern_id(pattern)] = {"cells": pattern_cells(pattern), "held": true}
+	var record: Dictionary = owned.get_or_add(_claim_kind(pattern), {})
+	_spend(record, pattern)
+	if _shares_claim(pattern):
+		record.get_or_add("copies", []).append(pattern_cells(pattern).duplicate())
 
-# Bring every paid copy's "held" up to date with the board.
-static func refresh_claims(claimed: Dictionary, board: Array) -> void:
+static func _spend(record: Dictionary, pattern: Variant) -> void:
+	var spent: Dictionary = record.get_or_add("marks", {})
+	for idx in pattern_cells(pattern):
+		spent[int(idx)] = true
+
+static func _claim_kind(pattern: Variant) -> String:
+	return String(pattern.get("kind", KIND_LINE)) if typeof(pattern) == TYPE_DICTIONARY else KIND_LINE
+
+static func _shares_claim(pattern: Variant) -> bool:
+	return pattern_claim_key(pattern) != pattern_id(pattern)
+
+# Bring the claim records up to date with the board: forget marks that are
+# gone and copies that no longer stand. A finished shape that went unpaid (it
+# overlapped a paid one) has its marks spent too, so it can't start paying by
+# itself once the paid one is broken up. `completed` is what completed_patterns
+# finds on `board`.
+static func refresh_claims(claimed: Dictionary, board: Array, completed: Array) -> void:
 	for player in claimed:
-		for key in claimed[player]:
-			if typeof(claimed[player][key]) != TYPE_DICTIONARY:
-				continue
-			for id in claimed[player][key]:
-				var copy: Dictionary = claimed[player][key][id]
-				copy["held"] = copy["cells"].all(func(idx): return int(board[idx]) == int(player))
+		for kind in claimed[player]:
+			var spent: Dictionary = claimed[player][kind].get("marks", {})
+			for idx in spent.keys():
+				if int(board[idx]) != int(player):
+					spent.erase(idx)
+	var standing := {1: {}, 2: {}}
+	for entry in completed:
+		var pattern: Variant = entry["pattern"]
+		var owner := int(entry["player"])
+		var kind := _claim_kind(pattern)
+		if not _shares_claim(pattern) or not claimed[owner].has(kind):
+			continue
+		_spend(claimed[owner][kind], pattern)
+		standing[owner].get_or_add(kind, {})[pattern_cells(pattern)] = true
+	for player in standing:
+		for kind in claimed[player]:
+			var record: Dictionary = claimed[player][kind]
+			if record.has("copies"):
+				var whole: Dictionary = standing[player].get(kind, {})
+				record["copies"] = record["copies"].filter(func(copy): return whole.has(copy))
+
+# The claim records after marks have moved: `moved` maps each cell whose mark
+# left it to the cell it went to, or -1 when it was lost (see
+# BoardMotion.moved_cells). Returns a new Dictionary.
+static func carry_claims(claimed: Dictionary, moved: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for player in claimed:
+		out[player] = {}
+		for kind in claimed[player]:
+			var record: Dictionary = claimed[player][kind]
+			var spent: Dictionary = {}
+			for idx in record.get("marks", {}):
+				var to := int(moved.get(idx, idx))
+				if to >= 0:
+					spent[to] = true
+			var copies: Array = []
+			for copy in record.get("copies", []):
+				var cells: Array = copy.map(func(idx): return int(moved.get(idx, idx)))
+				if not cells.has(-1):
+					cells.sort()
+					copies.append(cells)
+			out[player][kind] = {"marks": spent, "copies": copies}
+	return out
 
 # ---------------------------------------------------------------------------
 # Board inspection
@@ -712,28 +770,30 @@ static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 # here — the caller decides whether to bank what comes back (`resolve_round` does).
 #
 # This is what stops a player from farming the same pattern over and over by
-# shifting pieces off it and back on: once banked, that claim key only pays
-# that player again if they rebuild it with a new mark, on cell `placed` (see
-# `is_banked`). The other player can still score it.
+# shifting it about: a shape only pays if it has a mark in it that hasn't been
+# spent on that kind of shape already (see `is_banked`). The other player can
+# still score it.
 #
 # Results are deduplicated by (player, claim key), so a family of patterns
 # that share a key — the side-squares subsets — yields at most one entry even
 # when several of them complete on the same move. Where several patterns share
 # a key, the highest-value one is the one returned. "Separate" shapes yield an
 # entry per copy that overlaps no other, the most valuable copies first.
-static func collect_unclaimed(board: Array, win_patterns: Array, claimed: Dictionary, placed: int = -1) -> Array:
+static func collect_unclaimed(board: Array, win_patterns: Array, claimed: Dictionary) -> Array:
+	return _unclaimed(completed_patterns(board, win_patterns), claimed)
+
+static func _unclaimed(completed: Array, claimed: Dictionary) -> Array:
 	var out: Array = []
 	# Claim key -> index into `out`, so a later, better-paying pattern with the
 	# same key replaces the one already collected.
 	var seen: Dictionary = {}
 	var copies: Array = []
-	for pattern in win_patterns:
-		var owner := pattern_owner(board, pattern)
-		if owner == 0:
-			continue
+	for entry in completed:
+		var pattern: Variant = entry["pattern"]
+		var owner := int(entry["player"])
 		var key: String = pattern_claim_key(pattern)
 		var owned: Variant = claimed.get(owner, {})
-		if typeof(owned) == TYPE_DICTIONARY and is_banked(owned, pattern, placed):
+		if typeof(owned) == TYPE_DICTIONARY and is_banked(owned, pattern):
 			continue
 		if _is_separate(pattern):
 			copies.append({"player": owner, "pattern": pattern, "order": copies.size()})
@@ -777,7 +837,9 @@ static func total_points(entries: Array, player: int) -> int:
 # both use it, the computer can't misjudge a position the game would score
 # differently.
 #
-#   claimed      — player -> claim record (see `bank`), banked so far this round
+#   claimed      — player -> claim record (see `is_banked`), banked so far this
+#                  round, and already moved along with the marks if this move
+#                  slid any (see `carry_claims`)
 #   round_points — player -> points banked so far this round
 #   points_mode  — true for "first to `target` points", false for the classic
 #                  "first completed condition takes the round"
@@ -787,8 +849,6 @@ static func total_points(entries: Array, player: int) -> int:
 #   arrows       — what's needed to see who can still press an arrow on a full
 #                  board (see `full_board_turn`), counted after the move. Left
 #                  out, a full board ends the round.
-#   placed       — the cell that just got a new mark, or -1 when the move only
-#                  slid pieces about
 #
 # Returns a Dictionary:
 #   "winner"  — 0 while the round goes on, 1 or 2 for a winner, -1 for a draw
@@ -809,27 +869,27 @@ static func resolve_round(
 		target: int,
 		mover: int,
 		tiles: Array = [],
-		arrows: Dictionary = {},
-		placed: int = -1) -> Dictionary:
+		arrows: Dictionary = {}) -> Dictionary:
 	var points := {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))}
 	var new_claimed: Dictionary = claimed.duplicate(true)
 	for p in [1, 2]:
 		if typeof(new_claimed.get(p, null)) != TYPE_DICTIONARY:
 			new_claimed[p] = {}
 
+	var completed := completed_patterns(board, patterns)
 	var awarded: Array = []
 	var winner := 0
 	if points_mode:
 		# Bank every newly completed condition. A single shift can complete
 		# several at once, and each one pays. Then see if anyone hit the target.
-		awarded = collect_unclaimed(board, patterns, new_claimed, placed)
+		awarded = _unclaimed(completed, new_claimed)
 		awarded.sort_custom(func(a, b):
 			return pattern_points(a["pattern"]) > pattern_points(b["pattern"]))
 		for entry in awarded:
 			var player := int(entry["player"])
 			points[player] += pattern_points(entry["pattern"])
 			bank(new_claimed[player], entry["pattern"])
-		refresh_claims(new_claimed, board)
+		refresh_claims(new_claimed, board, completed)
 		winner = points_leader(points, target, mover)
 	else:
 		# Classic rule: the first completed condition takes the round outright,
@@ -837,7 +897,7 @@ static func resolve_round(
 		# possible after a shift), the most valuable one is credited, with ties
 		# going to the player who just moved.
 		var best: Variant = null
-		for entry in completed_patterns(board, patterns):
+		for entry in completed:
 			if best == null or _outranks(entry, best, mover):
 				best = entry
 		if best != null:

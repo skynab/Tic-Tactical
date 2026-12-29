@@ -65,6 +65,9 @@ func run_all() -> Array:
 	test_overlapping_reward_shapes_pay_once()
 	test_separate_reward_shapes_each_pay()
 	test_rebuilt_shapes_pay_again()
+	test_sliding_a_paid_shape_pays_nothing()
+	test_sliding_into_a_new_shape_pays()
+	test_leftover_marks_dont_pay_on_their_own()
 	test_full_board_plays_on_while_arrows_are_left()
 	test_build_patterns_includes_reward_shapes()
 	test_knight_shape()
@@ -444,7 +447,8 @@ func test_collect_unclaimed_skips_already_claimed() -> void:
 	})
 	var board := _empty_3x3()
 	board[1] = 1; board[3] = 1; board[5] = 1
-	var claimed := {1: {GameLogic.KIND_EDGES: true}, 2: {}}
+	var claimed := _empty_claims()
+	GameLogic.bank(claimed[1], patterns[0])
 	_expect_eq(GameLogic.collect_unclaimed(board, patterns, claimed).size(), 0,
 		"a banked claim key should not pay again")
 
@@ -455,7 +459,8 @@ func test_collect_unclaimed_is_per_player() -> void:
 	})
 	var board := _empty_3x3()
 	board[1] = 2; board[3] = 2; board[5] = 2
-	var claimed := {1: {GameLogic.KIND_EDGES: true}, 2: {}}
+	var claimed := _empty_claims()
+	GameLogic.bank(claimed[1], patterns[0])
 	var unclaimed := GameLogic.collect_unclaimed(board, patterns, claimed)
 	_expect_eq(unclaimed.size(), 1, "X's claim should not block O")
 	_expect_eq(int(unclaimed[0]["player"]), 2, "the unclaimed entry should belong to O")
@@ -682,7 +687,7 @@ func test_separate_reward_shapes_each_pay() -> void:
 	_expect_eq(int(both["points"][1]), 4, "two separate L's at once should both pay")
 
 # A shape that paid and was then broken up pays again when a new mark finishes
-# it in the same place, but not when it only slides back, and not while held.
+# it in the same place, but not while held.
 func test_rebuilt_shapes_pay_again() -> void:
 	for kind in ["square", "l_shape"]:
 		var patterns := GameLogic.build_patterns(4, 4, 4, {kind: {"enabled": true, "points": 2}}, 1)
@@ -693,17 +698,63 @@ func test_rebuilt_shapes_pay_again() -> void:
 			0, 0, 0, 0]
 		var broken := whole.duplicate()
 		broken[1] = 0
-		var paid := GameLogic.resolve_round(whole, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1, [], {}, 1)
+		var paid := GameLogic.resolve_round(whole, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
 		_expect_eq(int(paid["points"][1]), 2, "%s should pay" % kind)
-		var again := GameLogic.resolve_round(whole, patterns, paid["claimed"], paid["points"], true, 99, 1, [], {}, 1)
+		var again := GameLogic.resolve_round(whole, patterns, paid["claimed"], paid["points"], true, 99, 1)
 		_expect_eq(int(again["points"][1]), 2, "%s still held shouldn't pay again" % kind)
 		var gone := GameLogic.resolve_round(broken, patterns, paid["claimed"], paid["points"], true, 99, 2)
 		_expect_eq(int(AIPlayer.threat_cells(broken, patterns, gone["claimed"], 1).get(1, 0)), 2,
 			"the computer should see that rebuilding the %s would pay" % kind)
-		var slid := GameLogic.resolve_round(whole, patterns, gone["claimed"], gone["points"], true, 99, 1)
-		_expect_eq(int(slid["points"][1]), 2, "%s that slides back shouldn't pay again" % kind)
-		var rebuilt := GameLogic.resolve_round(whole, patterns, gone["claimed"], gone["points"], true, 99, 1, [], {}, 1)
+		var rebuilt := GameLogic.resolve_round(whole, patterns, gone["claimed"], gone["points"], true, 99, 1)
 		_expect_eq(int(rebuilt["points"][1]), 4, "%s rebuilt with a new mark should pay again" % kind)
+
+# Slide `board` each way in turn, resolving after each, and return the points X
+# has after every step.
+func _slide_and_score(board: Array, size: int, patterns: Array, directions: Array, tiles: Array = []) -> Array:
+	var r := GameLogic.resolve_round(board, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1, tiles)
+	var out := [int(r["points"][1])]
+	for direction in directions:
+		var trips := BoardMotion.shift_moves(board, size, size, direction, [], tiles)
+		board = BoardMotion.board_after(trips, board.size())
+		r = GameLogic.resolve_round(board, patterns, GameLogic.carry_claims(r["claimed"], BoardMotion.moved_cells(trips)),
+			r["points"], true, 99, 1, tiles)
+		out.append(int(r["points"][1]))
+	return out
+
+# However far a paid shape slides, the same marks never pay for it twice.
+func test_sliding_a_paid_shape_pays_nothing() -> void:
+	var boards := {
+		"line": [0, 1, 2, 3], "square": [0, 1, 6, 7], "diamond": [1, 6, 8, 13], "l_shape": [0, 6, 12, 13], "ring": [0, 1, 2, 6, 8, 12, 13, 14],
+	}
+	for kind in boards:
+		var patterns := GameLogic.build_patterns(6, 6, 4, {kind: {"enabled": true, "points": 2}})
+		var board: Array = []
+		board.resize(36)
+		board.fill(0)
+		for idx in boards[kind]:
+			board[idx] = 1
+		_expect_eq(_slide_and_score(board, 6, patterns, ["down", "down", "down", "right", "up", "left"]), [2, 2, 2, 2, 2, 2, 2],
+			"%s should pay once" % kind)
+
+func test_sliding_into_a_new_shape_pays() -> void:
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+	_expect_eq(_slide_and_score([1, 0, 0, 0, 1, 1, 0, 0, 0], 3, patterns, ["up"], ["bolt", "", "", "", "", "", "", "", ""]), [0, 3],
+		"marks an arrow brings together for the first time should pay")
+	# Two of the marks have paid as part of the row; the third hasn't.
+	var paid := _empty_claims()
+	GameLogic.bank(paid[1], GameLogic.make_pattern("line", [0, 1, 2], 3))
+	_expect_eq(GameLogic.collect_unclaimed([1, 1, 1, 1, 0, 0, 1, 0, 0], patterns, paid).size(), 1,
+		"a line crossing a paid one has new marks in it")
+
+# The fourth side held was part of an unpaid finished shape: breaking up the
+# paid one mustn't make it pay without a new mark.
+func test_leftover_marks_dont_pay_on_their_own() -> void:
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"edges": {"enabled": true, "points": 1, "count": 3}})
+	var r := GameLogic.resolve_round([0, 1, 0, 1, 0, 1, 0, 1, 0], patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	r = GameLogic.resolve_round([0, 0, 0, 1, 0, 1, 0, 1, 0], patterns, r["claimed"], r["points"], true, 99, 2)
+	_expect_eq(int(r["points"][1]), 1, "losing a side shouldn't pay")
+	r = GameLogic.resolve_round([0, 1, 0, 1, 0, 1, 0, 1, 0], patterns, r["claimed"], r["points"], true, 99, 1)
+	_expect_eq(int(r["points"][1]), 2, "but winning it back with a new mark should")
 
 func test_full_board_plays_on_while_arrows_are_left() -> void:
 	var board := [1, 2, 1, 1, 2, 2, 2, 1, 1]

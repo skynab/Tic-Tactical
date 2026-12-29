@@ -23,6 +23,21 @@ const LIST := [
 		"shapes": {"line": 3},
 	},
 	{
+		"name": "Classic 4x4",
+		"text": "Four in a row, a 2x2 square or a diamond: the first one made wins.",
+		"rows": 4, "cols": 4, "k": 4,
+		"arrows": 3, "stars": "corners", "target": 0,
+		"shapes": {"line": 3, "square": 2, "diamond": 2},
+	},
+	{
+		"name": "Cornered",
+		"text": "All four corners pay as much as a line. Bolts pin whatever lands on them, so arrows won't always save you.",
+		"rows": 4, "cols": 4, "k": 4,
+		"arrows": 2, "stars": "off", "target": 6,
+		"shapes": {"line": 4, "corners": 4, "l_shape": 2},
+		"tiles": {"bolt": 3},
+	},
+	{
 		"name": "Ice Rink",
 		"text": "Plenty of arrows and a slippery floor. Pieces slide until something stops them.",
 		"rows": 5, "cols": 5, "k": 4,

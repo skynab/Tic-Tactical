@@ -203,6 +203,8 @@ separate small Node.js service used only for online play.
   | Preset | Board | What's different |
   | --- | --- | --- |
   | **Classic** | 3x3, 3 in a row | The default game. |
+  | **Classic 4x4** | 4x4, 4 in a row | 2x2 squares and diamonds count too; the first one made wins. |
+  | **Cornered** | 4x4, 4 in a row | Four corners pays as much as a line, L shapes count, 3 bolts and 2 arrows each; first to 6. |
   | **Ice Rink** | 5x5, 4 in a row | 7 ice, 2 walls and 6 arrows each; first to 8 points. |
   | **Gold Rush** | 5x5, 4 in a row | 6 gold tiles; L and T shapes count too; first to 12. |
   | **Minefield** | 6x6, 4 in a row | 9 traps and 3 bolts; first to 10. |
@@ -235,7 +237,7 @@ separate small Node.js service used only for online play.
   - **The last five shapes pay once per separate copy.** An L that shares a cell with one you've already been paid for earns nothing, and the status line says so.
   - **Side squares pays once however many sides you hold.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
   - **A longer run pays per K-window.** With K=3, a 5-in-a-row contains three distinct 3-windows and pays for each. Extending a line is rewarded rather than ignored.
-  - **The same shape doesn't pay twice, but a rebuilt one does.** Sliding a line off its cells and back on with the arrows earns nothing the second time; sliding it to a *new* position is a different shape and does pay. Once a shape that paid has been broken up (your opponent slid it away, say), finishing it again in the same place with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.
+  - **The same shape doesn't pay twice, but a rebuilt one does.** A shape only pays if at least one of its marks hasn't already been paid for in that kind of shape, so sliding, turning or swapping a finished one about earns nothing, wherever it ends up. Sliding marks together into a shape for the first time does pay, and once a shape that paid has been broken up, finishing it again with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.
   - **A full board plays on while arrows are left.** The round isn't over until no one can change the result: a side that isn't ahead and still has arrows has to press one, and a side that has none, or is ahead, is skipped. When those arrows are gone, the higher score wins (points mode) or it's a draw.
   - Picking a **grid size** re-seeds the shape checkboxes to that preset's classic rule set: **4x4** switches 2x2 squares and diamonds on, **3x3** and **MNK** switch them off. You're free to tick anything back on afterwards.
   - Untick everything and **K in a row** is switched back on — an unwinnable board isn't a useful option. Same if the only ticked shape can't exist on the board (e.g. "any 5 side squares" on a 3x3, which only has four). The dialog shows an amber note whenever that's about to happen.

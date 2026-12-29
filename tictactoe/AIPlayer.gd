@@ -78,7 +78,7 @@ const DEEP_WORK_LIMIT := 40000
 # Pick a move. `state` holds:
 #   board, cols, rows   — the board, row-major, 0 = empty
 #   patterns            — the round's win conditions (GameLogic patterns)
-#   claimed             — player -> claim record (GameLogic.bank), this round
+#   claimed             — player -> claim record (GameLogic.is_banked), this round
 #   round_points        — player -> points banked this round
 #   points_mode, target — the round rule, as GameLogic.resolve_round takes it
 #   player              — the side the AI plays (1 or 2)
@@ -188,10 +188,10 @@ static func score_move(
 	elif is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		left[me] = int(left.get(me, 0)) + 1
 	var result: Dictionary = GameLogic.resolve_round(
-		after, patterns, state["claimed"], points_in,
-		bool(state["points_mode"]), int(state["target"]), me, _tiles(state),
-		_arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp),
-		-1 if is_shift else int(move["index"]))
+		after, patterns,
+		_shifted_claims(state, state["board"], state["claimed"], String(move["dir"])) if is_shift else state["claimed"],
+		points_in, bool(state["points_mode"]), int(state["target"]), me, _tiles(state),
+		_arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp))
 	var winner := int(result["winner"])
 	if winner == me:
 		return WIN_SCORE
@@ -249,6 +249,11 @@ static func apply_move(state: Dictionary, move: Dictionary) -> Array:
 	after[int(move["index"])] = int(state["player"])
 	return after
 
+# The claim records once `board` has shifted: they follow the marks.
+static func _shifted_claims(state: Dictionary, board: Array, claimed: Dictionary, direction: String) -> Dictionary:
+	return GameLogic.carry_claims(claimed, BoardMotion.moved_cells(BoardMotion.shift_moves(
+		board, int(state["cols"]), int(state["rows"]), direction, _wraps(state), _tiles(state))))
+
 # The opponent's best answer to `board`, where `points` and `claimed` are the
 # round state after the AI's move. Returns {"gain": int, "wins": bool}: the
 # most points one reply could bank them, and whether any reply wins the round.
@@ -291,7 +296,7 @@ static func best_reply(
 		last[int(open_empty[0])] = opp
 		var r: Dictionary = GameLogic.resolve_round(
 			last, patterns, claimed, points, points_mode, target, opp, tiles,
-			_arrows(state, state.get("shifts_left", {}), me), int(open_empty[0]))
+			_arrows(state, state.get("shifts_left", {}), me))
 		wins = int(r["winner"]) == opp
 
 	var shifts_left: Dictionary = state.get("shifts_left", {})
@@ -303,7 +308,8 @@ static func best_reply(
 			if shifted == board:
 				continue
 			var r: Dictionary = GameLogic.resolve_round(
-				shifted, patterns, claimed, points, points_mode, target, opp, tiles,
+				shifted, patterns, _shifted_claims(state, board, claimed, direction),
+				points, points_mode, target, opp, tiles,
 				_arrows(state, {me: int(shifts_left.get(me, 0)), opp: int(shifts_left.get(opp, 0)) - 1}, me))
 			if int(r["winner"]) == opp:
 				wins = true
@@ -338,7 +344,7 @@ static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, pla
 		if not open or empty_cell == -1:
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
-		if GameLogic.is_banked(owned, pattern, empty_cell):
+		if GameLogic.is_banked(owned, pattern):
 			continue
 		var bucket: Dictionary = per_cell.get_or_add(empty_cell, {})
 		bucket[key] = maxi(int(bucket.get(key, 0)), GameLogic.pattern_points(pattern))
@@ -382,10 +388,10 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
 		var pts := float(GameLogic.pattern_points(pattern))
-		if mine > 0 and _scores_for(pattern, me) and not GameLogic.is_banked(mine_claimed, pattern, int(cells[0])):
+		if mine > 0 and _scores_for(pattern, me) and not GameLogic.is_banked(mine_claimed, pattern):
 			var value := pts * pow(float(mine) / size, 2)
 			best_mine[key] = maxf(float(best_mine.get(key, 0.0)), value)
-		elif theirs > 0 and _scores_for(pattern, opp) and not GameLogic.is_banked(theirs_claimed, pattern, int(cells[0])):
+		elif theirs > 0 and _scores_for(pattern, opp) and not GameLogic.is_banked(theirs_claimed, pattern):
 			var value := pts * pow(float(theirs) / size, 2)
 			best_theirs[key] = maxf(float(best_theirs.get(key, 0.0)), value)
 	var total := 0.0

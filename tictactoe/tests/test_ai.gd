@@ -18,6 +18,7 @@ func run_all() -> Array:
 	test_win_beats_block()
 	test_blocks_in_classic_mode_too()
 	test_uses_an_arrow_when_only_an_arrow_wins()
+	test_paid_marks_earn_nothing_by_sliding()
 	test_no_arrow_moves_without_uses()
 	test_no_arrow_moves_that_change_nothing()
 	test_only_empty_cells_are_offered()
@@ -83,20 +84,26 @@ func test_blocks_in_classic_mode_too() -> void:
 		_expect_no_winning_reply(state, AIPlayer.choose_move(state, _rng(s)),
 			"seed %d should block in classic mode" % s)
 
-# O has already banked the middle row (3 points of 6). No placement completes
-# anything, but sliding the row up or down lands it on a line O hasn't been
-# paid for, which reaches the target.
+# O's corner is bolted down. No placement completes anything, but sliding the
+# other two up next to it does.
 func test_uses_an_arrow_when_only_an_arrow_wins() -> void:
-	var board := [0, 0, 0, 2, 2, 2, 1, 0, 1]
-	var state := _state(board, AIPlayer.MEDIUM)
+	var state := _state([2, 0, 0, 1, 2, 2, 0, 0, 1], AIPlayer.MEDIUM)
+	state["tiles"] = ["bolt", "", "", "", "", "", "", "", ""]
+	state["target"] = 3
+	for s in SEEDS:
+		_expect_eq(AIPlayer.choose_move(state, _rng(s)), {"type": "shift", "dir": "up"}, "seed %d should press up" % s)
+
+# A row that has paid is worth nothing slid somewhere else, and the computer
+# knows it, for its own arrows and for yours.
+func test_paid_marks_earn_nothing_by_sliding() -> void:
+	var state := _state([0, 0, 0, 2, 2, 2, 1, 0, 1], AIPlayer.MEDIUM)
 	state["target"] = 6
 	state["round_points"] = {1: 0, 2: 3}
-	state["claimed"] = {1: {}, 2: {"line:3,4,5": true}}
-	for s in SEEDS:
-		var move := AIPlayer.choose_move(state, _rng(s))
-		_expect_eq(String(move.get("type", "")), "shift", "seed %d should press an arrow" % s)
-		_expect_true(String(move.get("dir", "")) in ["up", "down"],
-			"seed %d should slide the row onto a fresh line, got %s" % [s, str(move)])
+	state["claimed"] = {1: {}, 2: {"line": {"marks": {3: true, 4: true, 5: true}}}}
+	var up := AIPlayer.score_move(state, {"type": "shift", "dir": "up"}, AIPlayer.PROFILES[AIPlayer.HARD])
+	_expect_true(up < AIPlayer.WIN_SCORE, "sliding the paid row shouldn't look like a win")
+	var reply := AIPlayer.best_reply(state, state["board"], state["claimed"], state["round_points"], 2, true)
+	_expect_false(bool(reply["wins"]), "nor like a threat")
 
 func test_no_arrow_moves_without_uses() -> void:
 	var state := _state([1, 0, 0, 0, 2, 0, 0, 0, 0], AIPlayer.HARD)
@@ -137,9 +144,9 @@ func test_threat_cells() -> void:
 	_expect_eq(threats.get(2, 0), 3, "2 should complete X's top row")
 	_expect_eq(threats.get(6, 0), 3, "6 should complete X's left column")
 	_expect_eq(threats.size(), 2, "X should have exactly two winning cells")
-	# Once the top row is banked it's no longer a threat.
-	var banked := AIPlayer.threat_cells(board, _lines_3x3(), {1: {"line:0,1,2": true}, 2: {}}, 1)
-	_expect_false(banked.has(2), "a banked line shouldn't count as a threat")
+	# Marks that have paid still threaten a line a new mark would finish.
+	var paid := AIPlayer.threat_cells(board, _lines_3x3(), {1: {"line": {"marks": {0: true, 1: true}}}, 2: {}}, 1)
+	_expect_eq(paid.get(2, 0), 3, "rebuilding a paid row with a new mark is a threat again")
 
 # On a 12x12 board the AI only looks near the marks, not at all 143 cells.
 func test_big_board_prunes_far_cells() -> void:
@@ -362,15 +369,15 @@ func _play_out(cols: int, rows: int, patterns: Array, target: int,
 			"arrows_end_turn": true,
 			"difficulty": x_level if mover == 1 else o_level,
 		}, rng)
-		var placed := -1
 		if String(move["type"]) == "shift":
 			shifts[mover] -= 1
-			board = GameLogic.shift_board(board, cols, rows, String(move["dir"]))
+			var trips := BoardMotion.shift_moves(board, cols, rows, String(move["dir"]))
+			board = BoardMotion.board_after(trips, board.size())
+			claimed = GameLogic.carry_claims(claimed, BoardMotion.moved_cells(trips))
 		else:
-			placed = int(move["index"])
-			board[placed] = mover
+			board[int(move["index"])] = mover
 		var r := GameLogic.resolve_round(board, patterns, claimed, points, true, target, mover, [],
-			{"shifts_left": shifts, "cols": cols, "rows": rows, "next": 3 - mover}, placed)
+			{"shifts_left": shifts, "cols": cols, "rows": rows, "next": 3 - mover})
 		points = r["points"]
 		claimed = r["claimed"]
 		if int(r["winner"]) != 0:

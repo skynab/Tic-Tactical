@@ -93,10 +93,10 @@ var pattern_config: Dictionary = {
 var win_mode: int = WinMode.FIRST
 var points_target := 5
 
-# Points banked this round, and the set of pattern ids each player has
-# already been paid for. Claiming is what stops a player from farming one
-# shape by shifting pieces off it and back on — see
-# GameLogic.collect_unclaimed. Both reset on New Game.
+# Points banked this round, and which marks each player has already been paid
+# for. That's what stops a player from farming one shape by shifting it about
+# (see GameLogic.is_banked), so whatever moves marks has to go through
+# `slide_board` or `carry_claims`. Both reset on New Game.
 var round_points := {1: 0, 2: 0}
 var claimed_patterns := {1: {}, 2: {}}
 
@@ -719,7 +719,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
 			"next": 3 - current_player if advance_turn else current_player,
 			"wrap": run_mode.wrap_players(),
-		}, placed_cell)
+		})
 	var placed := placed_cell
 	placed_cell = -1
 	round_points = result["points"]
@@ -848,10 +848,7 @@ func _on_shift(direction: String) -> void:
 
 	# The slide itself is pure board math, shared with the computer opponent.
 	# Wraparound pieces come back in on the far edge instead of falling off.
-	var before: Array = board.duplicate()
-	board = GameLogic.shift_board(board, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles)
-	_refresh_cells()
-	animate_shift(before, direction)
+	slide_board(direction)
 	# After pieces move, update the bonus icons — they should show only on
 	# empty, still-armed corner cells.
 	_refresh_bonus_icons()
@@ -861,12 +858,21 @@ func _on_shift(direction: String) -> void:
 	_resolve_board(arrows_end_turn, true)
 	_save_online_game()
 
-# Show the board's shift `direction` from `before` (an arrow press, or a
-# Quake when `quake`). The trips are worked out with the same wrap and
-# terrain arguments the shift itself used; `only_cell` for a Nudge's one line.
-func animate_shift(before: Array, direction: String, quake: bool = false, only_cell: int = -1) -> void:
-	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, run_mode.wrap_players(), tiles, only_cell)
+# Slide the marks one cell in `direction` and show it: an arrow press, a Quake
+# when `quake`, or a Nudge's one row or column through `only_cell`.
+func slide_board(direction: String, quake: bool = false, only_cell: int = -1) -> void:
+	var before: Array = board.duplicate()
+	var wraps := run_mode.wrap_players()
+	board = GameLogic.shift_board(before, grid_cols, grid_rows, direction, wraps, tiles, only_cell)
+	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, wraps, tiles, only_cell)
+	carry_claims(BoardMotion.moved_cells(trips))
+	_refresh_cells()
 	board_fx.play_shift(before, trips, direction, quake)
+
+# Marks have moved (cell -> cell, or -1 when lost): what they've been paid for
+# goes with them.
+func carry_claims(moved: Dictionary) -> void:
+	claimed_patterns = GameLogic.carry_claims(claimed_patterns, moved)
 
 # ---------------------------------------------------------------------------
 # Arrow preview
@@ -1566,9 +1572,14 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 			"points": int(preset["shapes"].get(kind, GameLogic.DEFAULT_POINTS[kind])),
 		}
 	config[GameLogic.KIND_EDGES]["count"] = 3
-	var classic: bool = preset["rows"] == 3 and preset["cols"] == 3 and preset["k"] == 3
+	var mode := GridMode.MNK
+	match [preset["rows"], preset["cols"], preset["k"]]:
+		[3, 3, 3]:
+			mode = GridMode.THREE
+		[4, 4, 4]:
+			mode = GridMode.FOUR
 	return {
-		"grid_mode": GridMode.THREE if classic else GridMode.MNK,
+		"grid_mode": mode,
 		"rows": preset["rows"],
 		"cols": preset["cols"],
 		"k": preset["k"],

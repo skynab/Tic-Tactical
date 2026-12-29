@@ -109,6 +109,15 @@ static func shift_moves(
 				trip["to"] = far
 	return trips
 
+# Where `trips` took the marks that moved, as cell -> cell (-1 when lost), for
+# GameLogic.carry_claims.
+static func moved_cells(trips: Array) -> Dictionary:
+	var moved: Dictionary = {}
+	for trip in trips:
+		if int(trip["to"]) != int(trip["from"]):
+			moved[int(trip["from"])] = int(trip["to"])
+	return moved
+
 # The board after `trips` (from shift_moves or rotate_moves) on a board of
 # `size` cells: each piece where its trip ends.
 static func board_after(trips: Array, size: int) -> Array:
