@@ -205,7 +205,7 @@ func _place_rows() -> void:
 			_vbox().move_child(_rows[i], i)
 		return
 	run.run_build.reparent(_side_scroll, false)
-	var above := [main.get_node("%Title"), main.get_node("%ScoreContainer"), run.run_row, run.items_row]
+	var above := [main.get_node("%Title"), main.get_node("%ScoreContainer"), run.run_row, run.threat_panel, run.items_row]
 	var below := [main.mp_toggle, main.get_node("%MPRow"), main.mp_status_label, main.get_node("%ButtonRow")]
 	for node in above + below:
 		node.reparent(_side, false)

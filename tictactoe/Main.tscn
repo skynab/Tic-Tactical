@@ -122,6 +122,27 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 15
 theme_override_colors/font_color = Color(0.72, 0.72, 0.8, 1)
 
+[node name="RunThreat" type="PanelContainer" parent="VBox"]
+visible = false
+layout_mode = 2
+
+[node name="ThreatBox" type="VBoxContainer" parent="VBox/RunThreat"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ThreatTitle" type="Label" parent="VBox/RunThreat/ThreatBox"]
+layout_mode = 2
+text = "The computer also scores"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(1, 0.6, 0.4, 1)
+
+[node name="ThreatShapes" type="HFlowContainer" parent="VBox/RunThreat/ThreatBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 6
+
 [node name="Spacer1" type="Control" parent="VBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 8)
@@ -1094,6 +1115,29 @@ ok_button_text = "Abandon"
 cancel_button_text = "Keep playing"
 dialog_text = "Abandon this run? Your progress in it will be lost."
 dialog_autowrap = true
+
+[node name="ThreatDialog" type="AcceptDialog" parent="RunMode"]
+title = "Watch out!"
+size = Vector2i(560, 260)
+ok_button_text = "Got it"
+
+[node name="ThreatDialogBox" type="VBoxContainer" parent="RunMode/ThreatDialog"]
+custom_minimum_size = Vector2(520, 0)
+theme_override_constants/separation = 16
+
+[node name="ThreatDialogText" type="Label" parent="RunMode/ThreatDialog/ThreatDialogBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(520, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 20
+
+[node name="ThreatDialogShapes" type="HFlowContainer" parent="RunMode/ThreatDialog/ThreatDialogBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 14
 
 [node name="RewardDialog" type="AcceptDialog" parent="RunMode"]
 title = "Round won! Choose a reward"

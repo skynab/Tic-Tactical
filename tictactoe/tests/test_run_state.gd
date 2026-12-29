@@ -63,6 +63,7 @@ func run_all() -> Array:
 	test_score()
 	test_daily_seed()
 	test_new_rivals_and_boss_rules()
+	test_computer_extra_shapes()
 	return failures
 
 func test_new_run_starts_fresh() -> void:
@@ -847,6 +848,17 @@ func test_daily_seed() -> void:
 	_expect_true(a >= 100000 and a <= 999999, "six digits")
 	_expect_true(a != RunState.daily_seed("2026-12-26"), "another day, another seed")
 	_expect_true(RunState.today_key().length() == 10, "today's key is a YYYY-MM-DD date: %s" % RunState.today_key())
+
+func test_computer_extra_shapes() -> void:
+	var run := RunState.new(1)
+	run.rivals.clear()
+	_expect_eq(run.computer_extra_shapes(RunState.ROUNDS[0]), {"corners": 2}, "round 1 has the corners extra")
+	_expect_eq(run.computer_extra_shapes(RunState.ROUNDS[1]), {}, "shared shapes aren't extra")
+	run.apply_reward({"type": "shape", "kind": "corners"})
+	_expect_eq(run.computer_extra_shapes(RunState.ROUNDS[0]), {}, "a shape you score too isn't extra")
+	run.apply_reward({"type": "shape", "kind": "l_shape"})
+	run.rivals[1] = "copycat"
+	_expect_eq(run.computer_extra_shapes(RunState.ROUNDS[1]).keys(), ["l_shape"], "the Copycat's copy is extra, though you score it")
 
 func test_new_rivals_and_boss_rules() -> void:
 	for id in ["copycat", "banker"]:

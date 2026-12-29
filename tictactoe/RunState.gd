@@ -707,11 +707,9 @@ func describe(spec: Dictionary) -> String:
 		text += "\nYou score these here too: %s." % ", ".join(names)
 	# Squares and diamonds count for you on the shared boards and then stop, so
 	# say so.
-	var mine := player_shape_config(spec)
 	var theirs: Array = []
-	for kind in computer_shape_config(spec):
-		if not mine.has(kind):
-			theirs.append(GameLogic.KIND_NAMES.get(kind, kind))
+	for kind in computer_only_shapes(spec):
+		theirs.append(GameLogic.KIND_NAMES.get(kind, kind))
 	if not theirs.is_empty():
 		text += "\nOnly the computer scores: %s." % ", ".join(theirs)
 	var terrain := terrain_summary(spec)
@@ -838,11 +836,37 @@ static func enemy_shape_config(spec: Dictionary) -> Dictionary:
 # strong once your build grew; the newest one alone puts it with the Twins.
 func computer_shape_config(spec: Dictionary) -> Dictionary:
 	var config := enemy_shape_config(spec)
-	if rival_for(spec) == "copycat" and not shapes.is_empty():
-		var newest: String = shapes.keys()[-1]
-		if not config.has(newest):
-			config[newest] = {"enabled": true, "points": base_points(spec, newest)}
+	var copied := copied_shape(spec)
+	if copied != "":
+		config[copied] = {"enabled": true, "points": base_points(spec, copied)}
 	return config
+
+# The shape the Copycat takes from you in round `spec`, or "" when there's no
+# Copycat or the round already scores it.
+func copied_shape(spec: Dictionary) -> String:
+	if rival_for(spec) != "copycat" or shapes.is_empty():
+		return ""
+	var newest: String = shapes.keys()[-1]
+	return "" if enemy_shape_config(spec).has(newest) else newest
+
+# The shapes the computer scores in round `spec` and you don't: kind -> points.
+func computer_only_shapes(spec: Dictionary) -> Dictionary:
+	var mine := player_shape_config(spec)
+	var theirs := computer_shape_config(spec)
+	var only: Dictionary = {}
+	for kind in theirs:
+		if not mine.has(kind):
+			only[kind] = int(theirs[kind]["points"])
+	return only
+
+# The computer's extra ways to score in round `spec`, to warn you about:
+# shapes only it scores, and one the Copycat took from you. kind -> points.
+func computer_extra_shapes(spec: Dictionary) -> Dictionary:
+	var extra := computer_only_shapes(spec)
+	var copied := copied_shape(spec)
+	if copied != "":
+		extra[copied] = base_points(spec, copied)
+	return extra
 
 # Your arrow uses in round `spec`: +1 for the Quiver, -1 for Short Quiver.
 func player_arrows(spec: Dictionary) -> int:

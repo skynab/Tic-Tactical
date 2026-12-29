@@ -58,6 +58,7 @@ separate small Node.js service used only for online play.
     Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), and its look-ahead slides pieces the way the terrain does. Free play is plain unless you add **Special tiles** in the New Game dialog.
 
   - **Rivals and boss rules**: rounds 2–4 each face a **rival**, a computer with a twist of its own, and the boss round brings a **boss rule** that changes the whole round. Which ones a run gets is dealt from its seed (no two rounds share a rival), so every run plays differently but a seed always deals the same. The run bar names the current one.
+  - **The computer's extra shapes**: when the computer can score a shape you can't, or the Copycat has taken one of yours, a warning screen shows it with a diagram as the round starts, and an orange panel keeps it in view while you play.
 
     | Rival | Twist |
     | --- | --- |

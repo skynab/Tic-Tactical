@@ -91,6 +91,16 @@ var reward_intro_label: Label
 var reward_cards: BoxContainer
 const PatternIconScript = preload("res://PatternIcon.gd")
 
+# ---- The computer's extra shapes ----
+# Its extra ways to score (see RunState.computer_extra_shapes), drawn as
+# diagrams: a panel that stays up all round, and a warning screen when the
+# round first starts.
+var threat_panel: PanelContainer
+var threat_shapes: HFlowContainer
+var threat_dialog: AcceptDialog
+var threat_dialog_text: Label
+var threat_dialog_shapes: HFlowContainer
+
 # ---- Terrain ----
 # The terrain the next New Game should lay down, rolled for each run round.
 # Empty outside a run. Main asks for it through terrain_for().
@@ -193,6 +203,18 @@ func setup(board_owner: Main) -> void:
 	run_relics_label = main.get_node("VBox/RunBuild/RunRelicsLabel")
 	run_terrain_label = main.get_node("VBox/RunBuild/RunTerrainLabel")
 	run_rule_label = main.get_node("VBox/RunBuild/RunRuleLabel")
+	threat_panel = main.get_node("VBox/RunThreat")
+	threat_shapes = main.get_node("VBox/RunThreat/ThreatBox/ThreatShapes")
+	var threat_style := StyleBoxFlat.new()
+	threat_style.bg_color = Color(0.24, 0.15, 0.13)
+	threat_style.border_color = PatternIconScript.COLOR_CPU
+	threat_style.set_border_width_all(2)
+	threat_style.set_corner_radius_all(10)
+	threat_style.set_content_margin_all(8)
+	threat_panel.add_theme_stylebox_override("panel", threat_style)
+	threat_dialog = $ThreatDialog
+	threat_dialog_text = $ThreatDialog/ThreatDialogBox/ThreatDialogText
+	threat_dialog_shapes = $ThreatDialog/ThreatDialogBox/ThreatDialogShapes
 	items_row = main.get_node("VBox/ItemsRow")
 	reward_dialog = $RewardDialog
 	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
@@ -857,6 +879,9 @@ func _start_run_round() -> void:
 	main._update_status()
 	update_run_ui()
 	main.layout.queue_fit()
+	# A replay is the same fight, so it isn't announced again.
+	if run.attempt == 0 or run.in_elite:
+		_show_threats()
 
 # Leave the run (finished or abandoned) and go back to free play with the
 # settings that were in force before it started.
@@ -871,6 +896,8 @@ func end_run() -> void:
 		run_result_dialog.hide()
 	if reward_dialog != null and reward_dialog.visible:
 		reward_dialog.hide()
+	if threat_dialog != null and threat_dialog.visible:
+		threat_dialog.hide()
 	_choosing = false
 	_node_open = false
 	if map_overlay != null:
@@ -919,6 +946,7 @@ func on_round_over(winner: int) -> void:
 func _show_run_result(token: int) -> void:
 	if token != _run_token or run == null:
 		return
+	threat_dialog.hide()
 	# A round or elite won mid-run goes straight to choosing a reward.
 	if run.last_outcome in [RunState.ROUND_WON, RunState.ELITE_WON] and not run.offers.is_empty():
 		_show_rewards()
@@ -1554,8 +1582,11 @@ func relayout() -> void:
 		return
 	if map_overlay.visible:
 		_build_map_rows()
+	_update_threat_panel()
 	if reward_dialog.visible:
 		_show_rewards()
+	if threat_dialog.visible:
+		_show_threats()
 
 # ---- The run bar ----
 
@@ -1570,6 +1601,7 @@ func update_run_ui() -> void:
 		main.layout.sync_run()
 	if not active:
 		_update_rule_label()
+	_update_threat_panel()
 	update_items_ui()
 	if not active:
 		return
@@ -1605,6 +1637,56 @@ func update_run_ui() -> void:
 	_update_rule_label()
 	run_terrain_label.text = _terrain_legend()
 	run_terrain_label.visible = run_terrain_label.text != ""
+
+# ---- The computer's extra shapes ----
+
+func _update_threat_panel() -> void:
+	var extra: Dictionary = run.computer_extra_shapes(run.current_round()) if run != null else {}
+	threat_panel.visible = not extra.is_empty()
+	_fill_threats(threat_shapes, extra, 28 if main.layout != null and main.layout.compact else 44, 17, false)
+
+# One diagram, name and value per shape in `extra` (kind -> points). `notes`
+# adds a line under each saying whose shape it is.
+func _fill_threats(into: Container, extra: Dictionary, icon_px: int, text_size: int, notes: bool) -> void:
+	for child in into.get_children():
+		into.remove_child(child)
+		child.queue_free()
+	var copied: String = run.copied_shape(run.current_round()) if run != null else ""
+	for kind in extra:
+		var entry := HBoxContainer.new()
+		entry.add_theme_constant_override("separation", 8)
+		var icon := Control.new()
+		icon.set_script(PatternIconScript)
+		icon.custom_minimum_size = Vector2(icon_px, icon_px)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon.for_cpu = true
+		entry.add_child(icon)
+		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
+		var label := Label.new()
+		label.text = "%s +%d" % [GameLogic.KIND_NAMES[kind], int(extra[kind])]
+		if notes:
+			label.text += "\nCopied from you" if kind == copied else "\nOnly the computer"
+		label.add_theme_font_size_override("font_size", main.layout.text_px(text_size) if main.layout != null else text_size)
+		entry.add_child(label)
+		into.add_child(entry)
+
+# The warning as a round starts: the computer's extra ways to score, and what
+# scoring them gets it. Nothing to say when it has none.
+func _show_threats() -> void:
+	var spec: Dictionary = run.current_round()
+	var extra: Dictionary = run.computer_extra_shapes(spec)
+	if extra.is_empty():
+		return
+	var text := "The computer has %s to score this round." % (
+		"an extra way" if extra.size() == 1 else "%d extra ways" % extra.size())
+	if boss_rule == "sudden_death":
+		text += "\nSudden Death: the first shape completed wins!"
+	else:
+		text += "\nFirst to %d points wins, so block %s too." % [
+			int(spec["target"]), "it" if extra.size() == 1 else "them"]
+	threat_dialog_text.text = text
+	_fill_threats(threat_dialog_shapes, extra, 72, 18, true)
+	main.layout.popup(threat_dialog)
 
 # "Ice — A piece slid onto ice keeps sliding.   ·   Gold — ..." for each kind
 # of tile on the board, or "" for a plain board. Gaps are left out: they're just

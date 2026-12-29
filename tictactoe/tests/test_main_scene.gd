@@ -149,6 +149,8 @@ func run_all(root: Window) -> Array:
 	test_quake_boss_rule(root)
 	test_curses_in_play(root)
 	test_copycat_rival(root)
+	test_extra_shapes_are_announced(root)
+	test_threat_warning_fits_the_boss(root)
 	test_banker_rival(root)
 	test_closing_in_boss_rule(root)
 	test_sudden_death_boss_rule(root)
@@ -2086,6 +2088,45 @@ func test_copycat_rival(root: Window) -> void:
 	_expect_true(main.run_mode.run_cpu_label.text.contains("L shape"), "and the run bar should say so")
 	_free_main(root, main)
 
+func test_extra_shapes_are_announced(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_false(main.run_mode.threat_panel.visible, "free play has no warning panel")
+	main.run_mode.run_result_delay = 0.0
+	main.run_mode.start_run(1)
+	_expect_true(main.run_mode.threat_dialog.visible, "round 1 should announce the computer's corners")
+	_expect_true(main.run_mode.threat_panel.visible, "and keep them on screen")
+	_expect_eq(main.run_mode.threat_shapes.get_child_count(), 1, "one diagram per extra shape")
+	main._end_round(RunState.COMPUTER)
+	main.run_mode._on_run_result_closed()
+	_expect_false(main.run_mode.threat_dialog.visible, "a replay isn't announced again")
+	_expect_true(main.run_mode.threat_panel.visible, "but the panel stays")
+	main.run_mode.end_run()
+	_expect_false(main.run_mode.threat_panel.visible, "the panel goes with the run")
+	_free_main(root, main)
+
+# The boss has the most extra shapes; the warning and panel have to fit both
+# layouts, with the board still easy to tap.
+func test_threat_warning_fits_the_boss(root: Window) -> void:
+	var before := root.size
+	var main := _make_run_main(root, 1)
+	main.run_mode.run.round_index = RunState.ROUNDS.size() - 1
+	main.run_mode._start_run_round()
+	_expect_eq(main.run_mode.threat_shapes.get_child_count(), 5, "every boss shape but lines is extra")
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		main.layout.fit()
+		var room := Vector2(ScreenLayout.COMPACT_SIZE) if main.layout.compact else _design_viewport()
+		var needed: Vector2 = main.run_mode.threat_dialog.get_contents_minimum_size()
+		_expect_true(needed.x <= room.x and needed.y <= room.y, "the warning needs %s of %s" % [needed, room])
+		var column: Control = main.get_node("VBox") if main.layout.compact else main.layout._side
+		_expect_true(column.get_combined_minimum_size().y + 16.0 <= room.y, "the panel's column should fit")
+		_expect_true(main.cells[0].custom_minimum_size.x >= ScreenLayout.MIN_TOUCH_CELL,
+			"the boss board's cells are only %d" % int(main.cells[0].custom_minimum_size.x))
+	root.size = before
+	main.layout.update()
+	_free_main(root, main)
+
 func test_banker_rival(root: Window) -> void:
 	var main := _with_twist(root, "banker")
 	main.ai_move_delay = 60.0
@@ -2851,6 +2892,7 @@ func _make_run_main(root: Window, seed_value: int) -> Node:
 	var main := _make_main(root)
 	main.run_mode.run_result_delay = 0.0
 	main.run_mode.start_run(seed_value)
+	main.run_mode.threat_dialog.hide()
 	return main
 
 # Choose an opponent in the dialog and start a game with it, as a player would.
@@ -2896,6 +2938,8 @@ func _make_main(root: Window) -> Node:
 	return main
 
 func _free_main(root: Window, main: Node) -> void:
+	# Freeing the scene with this open leaves the engine a call to a freed window.
+	main.run_mode.threat_dialog.hide()
 	root.remove_child(main)
 	main.free()
 
