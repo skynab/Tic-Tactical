@@ -89,12 +89,12 @@ const SHAPE_OFFSETS := {
 }
 
 # ---------------------------------------------------------------------------
-# Terrain tiles (runs)
+# Terrain tiles
 # ---------------------------------------------------------------------------
 # A run board can carry a terrain tile on each cell: a `tiles` Array parallel
 # to the board, "" for plain ground. An empty `tiles` Array means the whole
-# board is plain, which is what free play always uses, and every function that
-# takes `tiles` treats a missing entry as plain too.
+# board is plain, and every function that takes `tiles` treats a missing entry
+# as plain too. Free play can scatter them as well (see `scatter_tiles`).
 const TILE_WALL := "wall"
 const TILE_PIT := "pit"
 const TILE_VOID := "void"
@@ -428,8 +428,7 @@ static func reward_shape_patterns(kind: String, cols: int, rows: int, points: in
 # points.
 #
 # The reward shapes (KIND_L, KIND_T, KIND_X, KIND_RING, KIND_KNIGHT) are
-# configured the same way. Free play's New Game dialog doesn't offer them;
-# runs do.
+# configured the same way.
 #
 # `player` makes the whole set belong to one side: each pattern is tagged
 # with it, and a tagged pattern only completes when that player fills it (see
@@ -618,6 +617,40 @@ static func tile_at(tiles: Array, index: int) -> String:
 # True when a piece can sit on cell `index` (it isn't a wall, pit or gap).
 static func is_open(tiles: Array, index: int) -> bool:
 	return not CLOSED_TILES.has(tile_at(tiles, index))
+
+# The most walls, pits and gaps `scatter_tiles` puts on a board of `total`
+# cells, so there's always a game left to play.
+static func max_closed_tiles(total: int) -> int:
+	return total / 3
+
+# A tiles Array for free play: `counts` (tile kind -> how many) scattered at
+# random over `total` cells. What doesn't fit is left out. Empty when nothing
+# is asked for, and then `rng` isn't touched.
+static func scatter_tiles(total: int, counts: Dictionary, rng: RandomNumberGenerator) -> Array:
+	var closed: Array = []
+	var open: Array = []
+	for kind in TILE_NAMES:
+		for n in range(int(counts.get(kind, 0))):
+			(closed if CLOSED_TILES.has(kind) else open).append(kind)
+	if closed.is_empty() and open.is_empty():
+		return []
+	# Shuffled, so that whatever gets left out is left out evenly.
+	_shuffle(closed, rng)
+	_shuffle(open, rng)
+	var tiles: Array = closed.slice(0, max_closed_tiles(total)) + open
+	tiles.resize(total)
+	for i in range(total):
+		if tiles[i] == null:
+			tiles[i] = ""
+	_shuffle(tiles, rng)
+	return tiles
+
+static func _shuffle(list: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(list.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: Variant = list[i]
+		list[i] = list[j]
+		list[j] = swap
 
 # Fit a pattern set to the board's terrain: drop every pattern that runs
 # through a closed tile (it could never be completed), and add 1 point for

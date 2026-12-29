@@ -473,4 +473,5 @@ static func _candidate_cells(state: Dictionary) -> Array:
 	for i in empties:
 		if keep.has(i):
 			out.append(i)
-	return out
+	# Everything near the marks can be walls and holes; then look further.
+	return empties if out.is_empty() else out

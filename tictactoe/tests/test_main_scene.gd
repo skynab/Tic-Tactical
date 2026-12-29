@@ -119,6 +119,15 @@ func run_all(root: Window) -> Array:
 	test_layout_fits_with_a_full_build(root)
 	# Terrain
 	test_free_play_has_no_terrain(root)
+	test_free_play_scatters_tiles(root)
+	test_scattered_tiles_leave_a_game(root)
+	test_tile_warnings(root)
+	test_free_play_tiles_sit_out_a_run(root)
+	test_online_games_share_their_tiles(root)
+	test_reward_shapes_in_free_play(root)
+	test_presets_set_up_their_games(root)
+	test_preset_follows_the_controls(root)
+	test_presets_play_to_a_finish(root)
 	test_the_donut_has_a_hole(root)
 	test_gold_pays_extra(root)
 	test_traps_go_off_once(root)
@@ -172,7 +181,7 @@ func test_scene_wiring(root: Window) -> void:
 	_expect_true(main.points_target_spin != null, "PointsTargetSpinBox should be wired")
 	_expect_true(main.points_row != null, "PointsRow should be wired")
 	_expect_true(main.pattern_warn_label != null, "PatternWarnLabel should be wired")
-	_expect_eq(main.pattern_controls.size(), 5, "every pattern kind should have dialog controls")
+	_expect_eq(main.pattern_controls.size(), GameLogic.KIND_NAMES.size(), "every pattern kind should have dialog controls")
 	for kind in main.pattern_controls:
 		var controls: Dictionary = main.pattern_controls[kind]
 		_expect_true(controls.get("check") != null, "%s check box missing" % kind)
@@ -576,7 +585,13 @@ func test_config_dialog_fits_its_contents(root: Window) -> void:
 	# Measure it as the user sees it. popup_centered grows the window to its
 	# contents minimum, so checking beforehand would test the scene's stored
 	# size rather than the size actually shown.
-	dialog.popup_centered()
+	main.layout.popup(dialog)
+	# It scrolls when it has to, but on the design viewport it shouldn't.
+	var scroll: ScrollContainer = dialog.get_node("ConfigScroll")
+	var box: Control = scroll.get_node("ConfigBox")
+	_expect_true(scroll.custom_minimum_size.y >= box.get_combined_minimum_size().y,
+		"the config dialog needs %dpx for its controls but shows %d" % [
+			int(box.get_combined_minimum_size().y), int(scroll.custom_minimum_size.y)])
 	var needed: Vector2 = dialog.get_contents_minimum_size()
 	_expect_true(float(dialog.size.x) >= needed.x,
 		"config dialog is %dpx wide but needs %d" % [dialog.size.x, int(needed.x)])
@@ -716,7 +731,7 @@ func test_win_condition_diagrams(root: Window) -> void:
 		_expect_false(seen.has(signature),
 			"%s draws the same shape as %s" % [kind, str(seen.get(signature, ""))])
 		seen[signature] = kind
-	_expect_eq(seen.size(), 5, "all five conditions should draw a distinct shape")
+	_expect_eq(seen.size(), GameLogic.KIND_NAMES.size(), "all the conditions should draw a distinct shape")
 	_free_main(root, main)
 
 # An unticked condition's diagram is faded, so the grid can be read at a
@@ -2144,6 +2159,180 @@ func test_free_play_has_no_terrain(root: Window) -> void:
 	var main := _make_main(root)
 	_expect_eq(main.tiles.size(), 0, "free play should have a plain board")
 	_expect_false(main.run_mode.run_build.visible, "no terrain legend outside a run")
+	_free_main(root, main)
+
+func _pick_preset(main: Node, preset_name: String) -> void:
+	for i in range(main.preset_option.item_count):
+		if main.preset_option.get_item_text(i) == preset_name:
+			main.preset_option.select(i)
+			main._on_preset_selected(i)
+
+func test_free_play_scatters_tiles(root: Window) -> void:
+	var main := _make_main(root)
+	_select_mnk(main, 6, 6, 4)
+	var asked := {"ice": 4, "gold": 3, "wall": 2, "pit": 1, "void": 1, "trap": 2, "bolt": 1}
+	for kind in asked:
+		main.tile_controls[kind].value = asked[kind]
+	main._on_restart_pressed()
+	for kind in asked:
+		_expect_eq(main.tiles.count(kind), asked[kind], "the board should have the %s tiles asked for" % kind)
+	for i in range(main.cells.size()):
+		_expect_eq(main.cells[i].tile, main.tiles[i], "each cell should show its tile")
+	for pattern in main.win_patterns:
+		for idx in GameLogic.pattern_cells(pattern):
+			_expect_true(GameLogic.is_open(main.tiles, idx), "no shape should run through a closed tile")
+	var first: Array = main.tiles.duplicate()
+	main._on_restart_pressed()
+	_expect_true(main.tiles != first, "a new game should scatter them afresh")
+	for kind in asked:
+		main.tile_controls[kind].value = 0
+	main._on_restart_pressed()
+	_expect_eq(main.tiles.size(), 0, "with none asked for, the board is plain again")
+	_free_main(root, main)
+
+func test_scattered_tiles_leave_a_game(root: Window) -> void:
+	var main := _make_main(root)
+	for kind in ["wall", "pit", "void"]:
+		main.tile_controls[kind].value = 40
+	for n in range(30):
+		main._on_restart_pressed()
+		_expect_false(main.win_patterns.is_empty(), "there should always be a way to win")
+	# The corners are the only way to win, and most rolls block one.
+	_configure(main, main.WinMode.FIRST, 5, {"corners": {"enabled": true, "points": 2}})
+	_expect_eq(main.win_patterns.size(), 1, "the one win condition should be kept possible")
+	_free_main(root, main)
+
+func test_tile_warnings(root: Window) -> void:
+	var main := _make_main(root)
+	main.tile_controls["wall"].value = 4
+	_expect_true(main.pattern_warn_label.text.contains("room for 3"), "too many walls for a 3x3 should warn")
+	main.tile_controls["wall"].value = 3
+	_expect_eq(main.pattern_warn_label.text, "", "three walls fit")
+	main.tile_controls["ice"].value = 7
+	_expect_true(main.pattern_warn_label.text.contains("9 squares"), "more tiles than squares should warn")
+	main.tile_controls["ice"].value = 0
+	main.tile_controls["gold"].value = 1
+	_expect_true(main.pattern_warn_label.text.contains("Points target"), "gold does nothing without points")
+	_free_main(root, main)
+
+func test_free_play_tiles_sit_out_a_run(root: Window) -> void:
+	var main := _make_main(root)
+	main.tile_controls["ice"].value = 2
+	main._on_restart_pressed()
+	main.run_mode.start_run(1)
+	_expect_eq(main.tiles.count("ice"), 0, "a run's first round is plain whatever free play had")
+	main.run_mode.end_run()
+	_expect_eq(main.tiles.count("ice"), 2, "free play should get its ice back")
+	_free_main(root, main)
+
+func test_online_games_share_their_tiles(root: Window) -> void:
+	var host := _host_mid_game(root)
+	host.tile_controls["ice"].value = 2
+	host.tile_controls["trap"].value = 2
+	host.pattern_controls["l_shape"]["check"].button_pressed = true
+	host._on_restart_pressed()
+	var trap: int = host.tiles.find("trap")
+	host._on_cell_pressed(trap)
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	guest._on_mp_message(_by_wire(host._snapshot()), true)
+	for field in ["tiles", "tile_counts", "win_patterns", "round_points"]:
+		_expect_eq(guest.get(field), host.get(field), "a guest catching up should have the host's %s" % field)
+	# The next game goes out as a message of its own.
+	guest._on_mp_message(_by_wire({
+		"t": "new_game", "g": 5, "tile_counts": {"gold": 1}, "tiles": ["gold", "", "", "", "junk", 3, "", "", ""],
+		"pattern_config": host.pattern_config,
+	}), true)
+	_expect_eq(guest.tiles, ["gold", "", "", "", "", "", "", "", ""], "a guest should lay the host's tiles, less any junk")
+	_expect_false(guest.tile_controls["gold"].editable, "a guest can't change the tiles")
+	guest._on_mp_message({"t": "new_game", "g": 6, "tiles": ["gold"]}, true)
+	_expect_eq(guest.tiles, [], "tiles for some other board should be ignored")
+	_disconnect(guest)
+	_free_main(root, guest)
+	_free_main(root, host)
+
+func test_reward_shapes_in_free_play(root: Window) -> void:
+	var main := _make_main(root)
+	_select_mnk(main, 5, 5, 4)
+	_configure(main, main.WinMode.POINTS, 20, {"l_shape": {"enabled": true, "points": 2}})
+	_play(main, [0, 4, 5, 9, 10, 14, 11])
+	_expect_eq(main.round_points[1], 2, "an L should pay in free play")
+	_play(main, [24, 1])
+	_expect_eq(main.round_points[1], 2, "an overlapping one shouldn't")
+	_expect_true(main.status_label.text.contains("touches one already paid"),
+		"and the status should say why, got: %s" % main.status_label.text)
+	_free_main(root, main)
+
+func test_presets_set_up_their_games(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic",
+		"the game starts out as the Classic preset")
+	_select_opponent(main, main.Opponent.MEDIUM)
+	for preset in GamePresets.LIST:
+		_pick_preset(main, preset["name"])
+		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), preset["name"],
+			"the dropdown should show the preset picked")
+		_expect_eq(main._win_rule_warning(), "", "%s shouldn't warn about anything" % preset["name"])
+		_expect_eq(main.preset_text.text, preset["text"], "and say what it is")
+		main._on_restart_pressed()
+		_expect_eq(Vector3i(main.grid_rows, main.grid_cols, main.win_length),
+			Vector3i(preset["rows"], preset["cols"], preset["k"]), "%s's board" % preset["name"])
+		_expect_eq(main.shifts_left[1], preset["arrows"], "%s's arrows" % preset["name"])
+		for kind in main.pattern_config:
+			_expect_eq(main.pattern_config[kind]["enabled"], preset["shapes"].has(kind),
+				"%s's %s" % [preset["name"], kind])
+		for kind in preset.get("tiles", {}):
+			_expect_eq(main.tiles.count(kind), preset["tiles"][kind], "%s's %s tiles" % [preset["name"], kind])
+		_expect_eq(main.ai_level, main.Opponent.MEDIUM, "a preset leaves the opponent alone")
+		# Reopening the dialog still shows it.
+		main._sync_ui_to_applied_state()
+		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), preset["name"],
+			"%s should still show once it's being played" % preset["name"])
+	_free_main(root, main)
+
+func test_preset_follows_the_controls(root: Window) -> void:
+	var main := _make_main(root)
+	var changes := {
+		"arrows": func(): main.shift_limit_spin.value += 1,
+		"a tile": func(): main.tile_controls["bolt"].value += 1,
+		"the target": func(): main.points_target_spin.value += 1,
+		"a shape": func(): main.pattern_controls["ring"]["check"].button_pressed = true,
+		"points": func(): main.pattern_controls["line"]["points"].value += 1,
+		"the board": func(): main.mnk_n_spin.value += 1,
+	}
+	for what in changes:
+		_pick_preset(main, "Ice Rink")
+		changes[what].call()
+		_expect_eq(main.preset_option.selected, 0, "changing %s makes it a custom game" % what)
+	main.tiles = []
+	_pick_preset(main, "Ice Rink")
+	main.config_dialog.canceled.emit()
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic",
+		"cancelling goes back to the game being played")
+	_free_main(root, main)
+
+# Two computers play each preset out: every one has to reach a result.
+func test_presets_play_to_a_finish(root: Window) -> void:
+	var main := _make_main(root)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for preset in GamePresets.LIST:
+		_pick_preset(main, preset["name"])
+		main._on_restart_pressed()
+		var turns := 0
+		while not main.game_over and turns < 200:
+			turns += 1
+			var state: Dictionary = main._ai_state([])
+			state["player"] = main.current_player
+			state["difficulty"] = AIPlayer.EASY
+			var move := AIPlayer.choose_move(state, rng)
+			if move.is_empty():
+				break
+			if move["type"] == "shift":
+				main._on_shift(move["dir"])
+			else:
+				main._on_cell_pressed(move["index"])
+		_expect_true(main.game_over, "%s should play to a finish" % preset["name"])
 	_free_main(root, main)
 
 # Round 4 has a gap in the middle: not drawn, not playable, no shape through it.

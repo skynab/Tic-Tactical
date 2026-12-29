@@ -55,7 +55,7 @@ separate small Node.js service used only for online play.
     | Trap | red, "trap" | Placing a mark here gives your opponent 1 point, once; then it's plain ground. |
     | Bolt | steel, "bolt" | A piece on it never moves when the board shifts, and blocks the pieces behind it. |
 
-    Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), and its look-ahead slides pieces the way the terrain does. Free play stays plain.
+    Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), and its look-ahead slides pieces the way the terrain does. Free play is plain unless you add **Special tiles** in the New Game dialog.
 
   - **Rivals and boss rules**: rounds 2–4 each face a **rival**, a computer with a twist of its own, and the boss round brings a **boss rule** that changes the whole round. Which ones a run gets is dealt from its seed (no two rounds share a rival), so every run plays differently but a seed always deals the same. The run bar names the current one.
 
@@ -197,6 +197,18 @@ separate small Node.js service used only for online play.
   - **Dropped connections:** the game pauses, says who it's waiting for, and reconnects by itself. Reloading the page puts you back in your seat too. The host's seat is kept for five minutes and the guest's for one; after that the next person to open the link plays O. If the host leaves or doesn't come back, the game ends.
   - Browsers pause a page that isn't on screen, so someone joining waits until the host's tab is in front again.
   - It needs a relay server: until `RELAY_URL` in `Multiplayer.gd` points at one, Host and Join are disabled. `relay_server/README.md` covers deploying one on a free tier.
+- **Presets** *(in the New Game dialog)*: the **Preset** dropdown at the top fills in the whole dialog with a ready-made game. Change anything you like afterwards; the dropdown then reads **Custom**. A preset never changes the opponent. They live in `GamePresets.gd`, one dictionary each.
+
+  | Preset | Board | What's different |
+  | --- | --- | --- |
+  | **Classic** | 3x3, 3 in a row | The default game. |
+  | **Ice Rink** | 5x5, 4 in a row | 7 ice, 2 walls and 6 arrows each; first to 8 points. |
+  | **Gold Rush** | 5x5, 4 in a row | 6 gold tiles; L and T shapes count too; first to 12. |
+  | **Minefield** | 6x6, 4 in a row | 9 traps and 3 bolts; first to 10. |
+  | **Swiss Cheese** | 6x6, 4 in a row | 4 gaps and 4 pits to push pieces into; first to 8. |
+  | **Shape Hunt** | 5x5 | Lines don't count, only the L, T, X cross, ring and knight's move; first to 10. |
+  | **Five in a Row** | 12x12, 5 in a row | Gomoku: no arrows, first line wins. |
+- **Special tiles** *(in the New Game dialog)*: set how many of each of the run's terrain tiles (wall, pit, gap, ice, gold, trap, bolt; see **Terrain** above) to scatter over the board. They land somewhere new every game, and online the host's roll is shared with everyone. Walls, pits and gaps together stop at a third of the board, and the scatter always leaves at least one win condition possible; the dialog's amber note says when some won't fit. Gold and traps only change points, so they need a **Points target** round.
 - **Selectable grid size** *(in the New Game dialog)*: an OptionButton lets you choose between **3x3**, **4x4**, and **MNK (custom)**.
   - 3x3 wins: rows, columns, and the two main diagonals (classic).
   - 4x4 wins: rows (4-in-a-row), columns, the two main diagonals, **any 2x2 square** of four matching marks, and **diamonds** — four matching marks in the cells directly above, below, left, and right of any single center cell. (The center cell itself is not part of the diamond — only the four surrounding cells must match.)
@@ -211,9 +223,15 @@ separate small Node.js service used only for online play.
   | **Side squares** | 1 | Any **N** of the non-corner border cells (N is set next to the checkbox, default 3). On a 3x3 that's any 3 of the four edge midpoints. |
   | **2x2 square** | 2 | Any 2x2 block of four matching marks. |
   | **Diamond** | 2 | Four matching marks directly above, below, left, and right of a single center cell (the center itself isn't part of it). |
+  | **L shape** | 2 | Three in a line with a fourth turning the corner, in any rotation or mirror image. |
+  | **T shape** | 2 | Three in a line and the cell beside the middle one, any way round. |
+  | **X cross** | 3 | A cell and its four diagonal neighbors. |
+  | **Ring** | 4 | The eight cells around a center. |
+  | **Knight's move** | 3 | Three marks, each a chess knight's jump from the last. |
 
   Notes on how they score:
   - **In a run, a finished shape that pays nothing says why** in the status line: it isn't one of your shapes this round (2x2 squares and diamonds count for you on the two 4x4 boards, and after that only if you've picked them up), it touches a copy that has already paid, or the Crooked Lines curse rules it out. The preview of the next round lists the shapes only the computer scores.
+  - **The last five shapes pay once per separate copy.** An L that shares a cell with one you've already been paid for earns nothing, and the status line says so.
   - **Side squares pays once however many sides you hold.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
   - **A longer run pays per K-window.** With K=3, a 5-in-a-row contains three distinct 3-windows and pays for each. Extending a line is rewarded rather than ignored.
   - **The same shape doesn't pay twice, but a rebuilt one does.** Sliding a line off its cells and back on with the arrows earns nothing the second time; sliding it to a *new* position is a different shape and does pay. Once a shape that paid has been broken up (your opponent slid it away, say), finishing it again in the same place with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.
@@ -244,6 +262,7 @@ Inside `tictactoe/`:
 - `Cell.gd` — Individual board cell button behavior, including how each terrain tile is drawn (`set_tile`), and the cover the animations lay over a cell's mark while they draw the piece moving (`set_covered`, which changes nothing else about the cell)
 - `BoardFX.gd` — The board's animations, the arrow preview and the sounds: a layer over the board that plays each change after the game has already made it. Every change is a *beat* holding the board from just before it; while beats play, the marks are drawn here and the cells' own marks are covered, then the covers come off. Purely visual: it never changes the game.
 - `BoardMotion.gd` — Pure and static like `GameLogic.gd`: each piece's trip when the board shifts (cell by cell, with how it ends: stays, moves, falls into a hole, goes off the edge, or wraps), a Gravity drop's fall, and Rotate's turn. It follows `GameLogic`'s rules one piece at a time so the animations and preview can draw each trip; the tests check it always ends where `GameLogic` puts the pieces.
+- `GamePresets.gd` — The New Game dialog's presets, as a table (`LIST`).
 - `PatternIcon.gd` — Draws the small win-condition diagrams in the New Game dialog (a miniature board with the shape's cells lit). Pure `_draw()`, no child nodes.
 - `SessionLink.gd` — links to online games: finding the room code in one, the page's address, and what a browser tab keeps across a reload.
 - `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive, and reconnecting). Edit `RELAY_URL` at the top to point at your deployed relay.

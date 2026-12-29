@@ -92,6 +92,7 @@ func run_all() -> Array:
 	test_board_motion_wraparound()
 	test_drop_path_matches_drop_cell()
 	test_rotate_moves_match_rotate_board()
+	test_scatter_tiles()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -1083,3 +1084,26 @@ func _array_equal(a: Array, b: Array) -> bool:
 		if a[i] != b[i]:
 			return false
 	return true
+
+# ---------------------------------------------------------------------------
+# Scattered tiles (free play)
+# ---------------------------------------------------------------------------
+
+func test_scatter_tiles() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var before := rng.state
+	if not GameLogic.scatter_tiles(9, {"ice": 0}, rng).is_empty() or rng.state != before:
+		failures.append("asking for no tiles should give a plain board and roll nothing")
+	var tiles := GameLogic.scatter_tiles(25, {"ice": 3, "wall": 2}, rng)
+	if tiles.size() != 25 or tiles.count("ice") != 3 or tiles.count("wall") != 2 or tiles.count("") != 20:
+		failures.append("the scatter should hold what was asked for, got %s" % [tiles])
+	# Closed tiles stop at a third of the board; the rest stop when it's full.
+	tiles = GameLogic.scatter_tiles(9, {"pit": 40, "void": 40, "gold": 40}, rng)
+	if tiles.size() != 9 or tiles.count("pit") + tiles.count("void") != 3 or tiles.count("gold") != 6:
+		failures.append("too many tiles should be cut to fit, got %s" % [tiles])
+	rng.seed = 9
+	var once := GameLogic.scatter_tiles(16, {"trap": 4}, rng)
+	rng.seed = 9
+	if GameLogic.scatter_tiles(16, {"trap": 4}, rng) != once:
+		failures.append("the same seed should scatter the same tiles")

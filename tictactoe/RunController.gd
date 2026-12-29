@@ -380,7 +380,9 @@ func after_scoring(mover: int, before: Dictionary, by_shift: bool) -> Array:
 # or "" when there's nothing to explain. Without it, a shape the computer
 # scores and you don't, or an L touching one that has paid, looks like a bug.
 func unscored_note(mover: int, placed: int, awarded: Array) -> String:
-	if run == null or mover != RunState.PLAYER or placed < 0:
+	if placed < 0 or (run != null and mover != RunState.PLAYER):
+		return ""
+	if run == null and main.win_mode != Main.WinMode.POINTS:
 		return ""
 	var paid: Dictionary = {}
 	for entry in awarded:
@@ -395,6 +397,11 @@ func unscored_note(mover: int, placed: int, awarded: Array) -> String:
 		if not cells.all(func(idx): return int(main.board[idx]) == mover):
 			continue
 		var shape := GameLogic.pattern_name(pattern)
+		if run == null:
+			# Both sides score everything here; only an overlap goes unpaid.
+			if pattern.get("separate", false):
+				return "%s: touches one already paid" % shape
+			continue
 		if GameLogic.pattern_player(pattern) == mover:
 			return "%s: touches one already paid" % shape
 		if not mine.has(kind):

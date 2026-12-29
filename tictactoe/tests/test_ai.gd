@@ -31,6 +31,7 @@ func run_all() -> Array:
 	test_simulates_wraparound()
 	# Terrain
 	test_never_plays_on_closed_cells()
+	test_never_stuck_among_closed_cells()
 	test_avoids_a_trap_that_loses()
 	test_avoids_traps_without_a_reason()
 	test_simulates_terrain_in_slides()
@@ -210,6 +211,26 @@ func test_never_plays_on_closed_cells() -> void:
 		if String(move["type"]) == "place":
 			_expect_true(int(move["index"]) not in [0, 2, 6],
 				"cell %d is closed and shouldn't be offered" % int(move["index"]))
+
+# On a big board only cells near a mark are considered. If those are all walls,
+# it has to look further rather than have no move.
+func test_never_stuck_among_closed_cells() -> void:
+	var board := []
+	board.resize(144)
+	board.fill(0)
+	board[0] = 1
+	var tiles := []
+	tiles.resize(144)
+	tiles.fill("")
+	for r in range(3):
+		for c in range(3):
+			if r + c > 0:
+				tiles[r * 12 + c] = "wall"
+	var state := _state(board, AIPlayer.MEDIUM)
+	state.merge({"cols": 12, "rows": 12, "tiles": tiles, "shifts_left": {1: 0, 2: 0},
+		"patterns": GameLogic.build_patterns(12, 12, 5, {"line": {"enabled": true, "points": 3}})}, true)
+	if AIPlayer.choose_move(state, _rng(1)).is_empty():
+		failures.append("the AI should find a move past the walls")
 
 # X is one point from the target. Every free cell but one is a trap, and
 # stepping on a trap would hand X the round.

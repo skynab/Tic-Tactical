@@ -22,6 +22,8 @@ const COMPACT_CONTENT := 480
 const COMPACT_TEXT := 3
 const TOUCH_HEIGHT := 44
 const GAP := 8
+# Height a dialog needs besides its contents: title bar, buttons, margins.
+const DIALOG_FRAME := 130
 const MIN_CELL := 28
 const MAX_CELL := 170
 # On a phone, a run's build readout folds behind a Details button rather than
@@ -146,9 +148,11 @@ func _apply(on: bool) -> void:
 	main.mp_toggle.custom_minimum_size.y = TOUCH_HEIGHT if on else 32
 	# Tight enough that each number box stays on the line with its label.
 	main.mnk_row.add_theme_constant_override("h_separation", 3 if on else 8)
-	main.get_node("ConfigDialog/ConfigBox/WinRuleRow").add_theme_constant_override("h_separation", 3 if on else 10)
+	main.get_node("ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow").add_theme_constant_override("h_separation", 3 if on else 10)
 	main.win_mode_option.custom_minimum_size.x = 165 if on else 190
-	main.get_node("ConfigDialog/ConfigBox/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
+	main.get_node("ConfigDialog/ConfigScroll/ConfigBox/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
+	# Two tiles to a line, or one on a phone.
+	main.get_node("ConfigDialog/ConfigScroll/ConfigBox/TileGrid").columns = 4 if on else 8
 	main.run_mode.run_map_button.custom_minimum_size = Vector2(72, 40) if on else Vector2(56, 26)
 	sync_run()
 	main.run_mode.relayout()
@@ -270,12 +274,21 @@ func popup(dialog: AcceptDialog) -> void:
 		dialog.remove_theme_constant_override("buttons_min_height")
 		dialog.remove_theme_constant_override("buttons_min_width")
 	var wide: Vector2i = dialog.get_meta("wide_size")
+	_fit_scroll(dialog)
 	dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else wide
 	dialog.popup_centered()
-	if not compact:
+	if not compact and dialog.find_children("*", "ScrollContainer", false, false).is_empty():
 		return
 	# Wrapped text has its real height now; close up around it.
 	await get_tree().process_frame
 	if is_instance_valid(dialog) and dialog.visible:
-		dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0)
+		_fit_scroll(dialog)
+		dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else wide
 		dialog.move_to_center()
+
+# Contents in a scroll box are shown whole if the screen has the room, and
+# scroll if it doesn't (the New Game dialog on a phone).
+func _fit_scroll(dialog: AcceptDialog) -> void:
+	for scroll in dialog.find_children("*", "ScrollContainer", false, false):
+		var room := main.get_viewport_rect().size.y - DIALOG_FRAME
+		scroll.custom_minimum_size.y = minf(scroll.get_child(0).get_combined_minimum_size().y, room)

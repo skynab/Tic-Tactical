@@ -431,64 +431,92 @@ theme_override_font_sizes/font_size = 18
 
 [node name="ConfigDialog" type="ConfirmationDialog" parent="."]
 title = "New Game Settings"
-size = Vector2i(620, 660)
+size = Vector2i(660, 660)
 ok_button_text = "Start Game"
 cancel_button_text = "Cancel"
 
-[node name="ConfigBox" type="VBoxContainer" parent="ConfigDialog"]
-custom_minimum_size = Vector2(560, 0)
-theme_override_constants/separation = 10
+[node name="ConfigScroll" type="ScrollContainer" parent="ConfigDialog"]
+horizontal_scroll_mode = 0
 
-[node name="OpponentRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="ConfigBox" type="VBoxContainer" parent="ConfigDialog/ConfigScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(560, 0)
+theme_override_constants/separation = 7
+
+[node name="PresetRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="OpponentLabel" type="Label" parent="ConfigDialog/ConfigBox/OpponentRow"]
+[node name="PresetLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PresetRow"]
+layout_mode = 2
+text = "Preset:"
+theme_override_font_sizes/font_size = 14
+
+[node name="PresetOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/PresetRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(190, 0)
+
+[node name="PresetText" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(560, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.7, 0.7, 0.8, 1)
+
+[node name="OpponentRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="OpponentLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/OpponentRow"]
 layout_mode = 2
 text = "Opponent (plays O):"
 theme_override_font_sizes/font_size = 14
 
-[node name="OpponentOption" type="OptionButton" parent="ConfigDialog/ConfigBox/OpponentRow"]
+[node name="OpponentOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/OpponentRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
 
-[node name="GridSizeRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="GridSizeRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="GridSizeLabel" type="Label" parent="ConfigDialog/ConfigBox/GridSizeRow"]
+[node name="GridSizeLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/GridSizeRow"]
 layout_mode = 2
 text = "Grid size:"
 theme_override_font_sizes/font_size = 14
 
-[node name="GridSizeOption" type="OptionButton" parent="ConfigDialog/ConfigBox/GridSizeRow"]
+[node name="GridSizeOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/GridSizeRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(150, 0)
 
-[node name="MNKLabelRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="MNKLabelRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 
-[node name="MNKHeaderLabel" type="Label" parent="ConfigDialog/ConfigBox/MNKLabelRow"]
+[node name="MNKHeaderLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKLabelRow"]
 layout_mode = 2
 text = "MNK (custom) dimensions — used only when Grid size = MNK:"
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.7, 0.7, 0.8, 1)
 
-[node name="MNKRow" type="HFlowContainer" parent="ConfigDialog/ConfigBox"]
+[node name="MNKRow" type="HFlowContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 6
 
-[node name="MLabel" type="Label" parent="ConfigDialog/ConfigBox/MNKRow"]
+[node name="MLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKRow"]
 layout_mode = 2
 text = "M (rows):"
 theme_override_font_sizes/font_size = 14
 
-[node name="MSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/MNKRow"]
+[node name="MSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKRow"]
 layout_mode = 2
 min_value = 3.0
 max_value = 12.0
@@ -496,12 +524,12 @@ step = 1.0
 value = 5.0
 custom_minimum_size = Vector2(60, 0)
 
-[node name="NLabel" type="Label" parent="ConfigDialog/ConfigBox/MNKRow"]
+[node name="NLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKRow"]
 layout_mode = 2
 text = "N (cols):"
 theme_override_font_sizes/font_size = 14
 
-[node name="NSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/MNKRow"]
+[node name="NSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKRow"]
 layout_mode = 2
 min_value = 3.0
 max_value = 12.0
@@ -509,12 +537,12 @@ step = 1.0
 value = 5.0
 custom_minimum_size = Vector2(60, 0)
 
-[node name="KLabel" type="Label" parent="ConfigDialog/ConfigBox/MNKRow"]
+[node name="KLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKRow"]
 layout_mode = 2
 text = "K (in a row):"
 theme_override_font_sizes/font_size = 14
 
-[node name="KSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/MNKRow"]
+[node name="KSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/MNKRow"]
 layout_mode = 2
 min_value = 3.0
 max_value = 10.0
@@ -522,17 +550,17 @@ step = 1.0
 value = 4.0
 custom_minimum_size = Vector2(60, 0)
 
-[node name="ShiftLimitRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="ShiftLimitRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="ShiftLimitLabel" type="Label" parent="ConfigDialog/ConfigBox/ShiftLimitRow"]
+[node name="ShiftLimitLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/ShiftLimitRow"]
 layout_mode = 2
 text = "Arrow uses per player:"
 theme_override_font_sizes/font_size = 14
 
-[node name="ShiftLimitSpinBox" type="SpinBox" parent="ConfigDialog/ConfigBox/ShiftLimitRow"]
+[node name="ShiftLimitSpinBox" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/ShiftLimitRow"]
 layout_mode = 2
 min_value = 0.0
 max_value = 99.0
@@ -540,51 +568,51 @@ step = 1.0
 value = 3.0
 custom_minimum_size = Vector2(70, 0)
 
-[node name="ArrowsEndTurnRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="ArrowsEndTurnRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 
-[node name="ArrowsEndTurnCheckBox" type="CheckBox" parent="ConfigDialog/ConfigBox/ArrowsEndTurnRow"]
+[node name="ArrowsEndTurnCheckBox" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/ArrowsEndTurnRow"]
 layout_mode = 2
 button_pressed = true
 text = "Arrows end turn"
 theme_override_font_sizes/font_size = 14
 
-[node name="BonusRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="BonusRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="BonusLabel" type="Label" parent="ConfigDialog/ConfigBox/BonusRow"]
+[node name="BonusLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/BonusRow"]
 layout_mode = 2
 text = "Arrow Bonus (+1 arrow on ★ squares):"
 theme_override_font_sizes/font_size = 14
 
-[node name="BonusOption" type="OptionButton" parent="ConfigDialog/ConfigBox/BonusRow"]
+[node name="BonusOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/BonusRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(130, 0)
 
-[node name="WinRuleRow" type="HFlowContainer" parent="ConfigDialog/ConfigBox"]
+[node name="WinRuleRow" type="HFlowContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 6
 
-[node name="WinModeLabel" type="Label" parent="ConfigDialog/ConfigBox/WinRuleRow"]
+[node name="WinModeLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow"]
 layout_mode = 2
 text = "Round ends on:"
 theme_override_font_sizes/font_size = 14
 
-[node name="WinModeOption" type="OptionButton" parent="ConfigDialog/ConfigBox/WinRuleRow"]
+[node name="WinModeOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
 
-[node name="PointsTargetLabel" type="Label" parent="ConfigDialog/ConfigBox/WinRuleRow"]
+[node name="PointsTargetLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow"]
 layout_mode = 2
 text = "Points to win:"
 theme_override_font_sizes/font_size = 14
 
-[node name="PointsTargetSpinBox" type="SpinBox" parent="ConfigDialog/ConfigBox/WinRuleRow"]
+[node name="PointsTargetSpinBox" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow"]
 layout_mode = 2
 min_value = 1.0
 max_value = 99.0
@@ -592,38 +620,38 @@ step = 1.0
 value = 5.0
 custom_minimum_size = Vector2(70, 0)
 
-[node name="PatternHeaderRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="PatternHeaderRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 
-[node name="PatternHeaderLabel" type="Label" parent="ConfigDialog/ConfigBox/PatternHeaderRow"]
+[node name="PatternHeaderLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternHeaderRow"]
 layout_mode = 2
 text = "Win conditions — tick the shapes that count, and what each is worth:"
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.7, 0.7, 0.8, 1)
 
-[node name="PatternGrid" type="GridContainer" parent="ConfigDialog/ConfigBox"]
+[node name="PatternGrid" type="GridContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 size_flags_horizontal = 4
 columns = 4
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 6
 
-[node name="HeaderIcon" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="HeaderIcon" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(42, 0)
 text = ""
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="HeaderShape" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="HeaderShape" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(150, 0)
 text = "Shape"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="HeaderPoints" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="HeaderPoints" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(80, 0)
 text = "Points"
@@ -631,25 +659,25 @@ horizontal_alignment = 1
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="HeaderExtra" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="HeaderExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
 text = ""
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="LineIcon" type="Control" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="LineIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(42, 42)
 script = ExtResource("3")
 
-[node name="LineCheck" type="CheckBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="LineCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 button_pressed = true
 text = "K in a row"
 theme_override_font_sizes/font_size = 14
 
-[node name="LinePointsSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="LinePointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 min_value = 1.0
 max_value = 99.0
@@ -657,23 +685,23 @@ step = 1.0
 value = 3.0
 custom_minimum_size = Vector2(80, 0)
 
-[node name="LineExtra" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="LineExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "rows, columns, diagonals"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="CornersIcon" type="Control" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="CornersIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(42, 42)
 script = ExtResource("3")
 
-[node name="CornersCheck" type="CheckBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="CornersCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "Four corners"
 theme_override_font_sizes/font_size = 14
 
-[node name="CornersPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="CornersPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 min_value = 1.0
 max_value = 99.0
@@ -681,23 +709,23 @@ step = 1.0
 value = 2.0
 custom_minimum_size = Vector2(80, 0)
 
-[node name="CornersExtra" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="CornersExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "all four corner squares"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="EdgesIcon" type="Control" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="EdgesIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(42, 42)
 script = ExtResource("3")
 
-[node name="EdgesCheck" type="CheckBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="EdgesCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "Side squares"
 theme_override_font_sizes/font_size = 14
 
-[node name="EdgesPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="EdgesPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 min_value = 1.0
 max_value = 99.0
@@ -705,17 +733,17 @@ step = 1.0
 value = 1.0
 custom_minimum_size = Vector2(80, 0)
 
-[node name="EdgesExtra" type="HBoxContainer" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="EdgesExtra" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="EdgeCountLabel" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid/EdgesExtra"]
+[node name="EdgeCountLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid/EdgesExtra"]
 layout_mode = 2
 text = "any"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="EdgeCountSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/PatternGrid/EdgesExtra"]
+[node name="EdgeCountSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid/EdgesExtra"]
 layout_mode = 2
 min_value = 2.0
 max_value = 8.0
@@ -723,23 +751,23 @@ step = 1.0
 value = 3.0
 custom_minimum_size = Vector2(64, 0)
 
-[node name="EdgeCountSuffix" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid/EdgesExtra"]
+[node name="EdgeCountSuffix" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid/EdgesExtra"]
 layout_mode = 2
 text = "edge cells"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="SquareIcon" type="Control" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="SquareIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(42, 42)
 script = ExtResource("3")
 
-[node name="SquareCheck" type="CheckBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="SquareCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "2x2 square"
 theme_override_font_sizes/font_size = 14
 
-[node name="SquarePointsSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="SquarePointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 min_value = 1.0
 max_value = 99.0
@@ -747,23 +775,23 @@ step = 1.0
 value = 2.0
 custom_minimum_size = Vector2(80, 0)
 
-[node name="SquareExtra" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="SquareExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "any 2x2 block"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
-[node name="DiamondIcon" type="Control" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="DiamondIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 custom_minimum_size = Vector2(42, 42)
 script = ExtResource("3")
 
-[node name="DiamondCheck" type="CheckBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="DiamondCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "Diamond"
 theme_override_font_sizes/font_size = 14
 
-[node name="DiamondPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="DiamondPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 min_value = 1.0
 max_value = 99.0
@@ -771,18 +799,151 @@ step = 1.0
 value = 2.0
 custom_minimum_size = Vector2(80, 0)
 
-[node name="DiamondExtra" type="Label" parent="ConfigDialog/ConfigBox/PatternGrid"]
+[node name="DiamondExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
 layout_mode = 2
 text = "4 cells around a center"
 theme_override_font_sizes/font_size = 12
 theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
 
+[node name="LIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+custom_minimum_size = Vector2(42, 42)
+script = ExtResource("3")
 
-[node name="PatternWarnRow" type="HBoxContainer" parent="ConfigDialog/ConfigBox"]
+[node name="LCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "L shape"
+theme_override_font_sizes/font_size = 14
+
+[node name="LPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+min_value = 1.0
+max_value = 99.0
+step = 1.0
+value = 2.0
+custom_minimum_size = Vector2(80, 0)
+
+[node name="LExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "any way round"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
+
+[node name="TIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+custom_minimum_size = Vector2(42, 42)
+script = ExtResource("3")
+
+[node name="TCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "T shape"
+theme_override_font_sizes/font_size = 14
+
+[node name="TPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+min_value = 1.0
+max_value = 99.0
+step = 1.0
+value = 2.0
+custom_minimum_size = Vector2(80, 0)
+
+[node name="TExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "any way round"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
+
+[node name="XIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+custom_minimum_size = Vector2(42, 42)
+script = ExtResource("3")
+
+[node name="XCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "X cross"
+theme_override_font_sizes/font_size = 14
+
+[node name="XPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+min_value = 1.0
+max_value = 99.0
+step = 1.0
+value = 3.0
+custom_minimum_size = Vector2(80, 0)
+
+[node name="XExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "a center and its corners"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
+
+[node name="RingIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+custom_minimum_size = Vector2(42, 42)
+script = ExtResource("3")
+
+[node name="RingCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "Ring"
+theme_override_font_sizes/font_size = 14
+
+[node name="RingPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+min_value = 1.0
+max_value = 99.0
+step = 1.0
+value = 4.0
+custom_minimum_size = Vector2(80, 0)
+
+[node name="RingExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "8 cells around a center"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
+
+[node name="KnightIcon" type="Control" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+custom_minimum_size = Vector2(42, 42)
+script = ExtResource("3")
+
+[node name="KnightCheck" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "Knight's move"
+theme_override_font_sizes/font_size = 14
+
+[node name="KnightPointsSpin" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+min_value = 1.0
+max_value = 99.0
+step = 1.0
+value = 3.0
+custom_minimum_size = Vector2(80, 0)
+
+[node name="KnightExtra" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternGrid"]
+layout_mode = 2
+text = "two chess knight's jumps"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.6, 0.6, 0.7, 1)
+
+[node name="TileHeaderLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+text = "Special tiles — how many of each to scatter at random:"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.7, 0.7, 0.8, 1)
+
+[node name="TileGrid" type="GridContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+columns = 8
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+
+[node name="PatternWarnRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 alignment = 1
 
-[node name="PatternWarnLabel" type="Label" parent="ConfigDialog/ConfigBox/PatternWarnRow"]
+[node name="PatternWarnLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PatternWarnRow"]
 layout_mode = 2
 text = ""
 horizontal_alignment = 1

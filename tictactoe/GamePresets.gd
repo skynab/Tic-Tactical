@@ -1,0 +1,71 @@
+extends RefCounted
+class_name GamePresets
+
+# The ready-made games in the New Game dialog's Preset dropdown. Picking one
+# fills in the dialog's controls (see Main._on_preset_selected), and the player
+# can change anything from there. The opponent is never touched.
+#
+# Each entry:
+#   name, text      — what the dropdown and the line under it say
+#   rows, cols, k   — the board, and how many in a row make a line
+#   arrows          — arrow uses each
+#   arrows_end_turn — (optional, default true)
+#   stars           — where ★ cells go: "off", "corners" or "random"
+#   target          — points needed to win, or 0 for "first win condition"
+#   shapes          — the win conditions that count: kind -> points
+#   tiles           — (optional) special tiles to scatter: kind -> how many
+const LIST := [
+	{
+		"name": "Classic",
+		"text": "Three in a row on a 3x3 board, with arrows to shake it up.",
+		"rows": 3, "cols": 3, "k": 3,
+		"arrows": 3, "stars": "corners", "target": 0,
+		"shapes": {"line": 3},
+	},
+	{
+		"name": "Ice Rink",
+		"text": "Plenty of arrows and a slippery floor. Pieces slide until something stops them.",
+		"rows": 5, "cols": 5, "k": 4,
+		"arrows": 6, "stars": "random", "target": 8,
+		"shapes": {"line": 4, "square": 2, "diamond": 2},
+		"tiles": {"ice": 7, "wall": 2},
+	},
+	{
+		"name": "Gold Rush",
+		"text": "Every shape through a gold tile pays extra. Fight over the rich ground.",
+		"rows": 5, "cols": 5, "k": 4,
+		"arrows": 3, "stars": "corners", "target": 12,
+		"shapes": {"line": 4, "square": 2, "l_shape": 2, "t_shape": 2},
+		"tiles": {"gold": 6},
+	},
+	{
+		"name": "Minefield",
+		"text": "Watch your step: each trap you place on gives your opponent a point.",
+		"rows": 6, "cols": 6, "k": 4,
+		"arrows": 3, "stars": "random", "target": 10,
+		"shapes": {"line": 4, "square": 2, "diamond": 2},
+		"tiles": {"trap": 9, "bolt": 3},
+	},
+	{
+		"name": "Swiss Cheese",
+		"text": "A board full of holes. Shove your opponent's pieces into them.",
+		"rows": 6, "cols": 6, "k": 4,
+		"arrows": 5, "stars": "off", "target": 8,
+		"shapes": {"line": 4, "square": 2, "l_shape": 2},
+		"tiles": {"void": 4, "pit": 4},
+	},
+	{
+		"name": "Shape Hunt",
+		"text": "Lines don't count. Build L's, T's, crosses, rings and knight's moves instead.",
+		"rows": 5, "cols": 5, "k": 4,
+		"arrows": 3, "stars": "corners", "target": 10,
+		"shapes": {"l_shape": 2, "t_shape": 2, "x_cross": 3, "ring": 4, "knight": 3},
+	},
+	{
+		"name": "Five in a Row",
+		"text": "Gomoku: a big open board, no arrows, and the first five in a row wins.",
+		"rows": 12, "cols": 12, "k": 5,
+		"arrows": 0, "stars": "off", "target": 0,
+		"shapes": {"line": 3},
+	},
+]

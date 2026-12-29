@@ -12,7 +12,7 @@ extends Control
 #
 # Those are what each mode *seeds*, not a fixed rule set. Win conditions are
 # configurable shapes carrying point values — k-in-a-row, four corners, any N
-# side squares, 2x2 squares, diamonds — built by GameLogic.build_patterns from
+# side squares, 2x2 squares, diamonds, and the run's reward shapes — built by GameLogic.build_patterns from
 # `pattern_config`. Two round rules use them (see the WinMode enum): classic
 # "first completed condition wins", or "first to N points wins", where each
 # completed condition banks its points and play continues.
@@ -82,6 +82,11 @@ var pattern_config: Dictionary = {
 	GameLogic.KIND_EDGES: {"enabled": false, "points": 1, "count": 3},
 	GameLogic.KIND_SQUARE: {"enabled": false, "points": 2},
 	GameLogic.KIND_DIAMOND: {"enabled": false, "points": 2},
+	GameLogic.KIND_L: {"enabled": false, "points": 2},
+	GameLogic.KIND_T: {"enabled": false, "points": 2},
+	GameLogic.KIND_X: {"enabled": false, "points": 3},
+	GameLogic.KIND_RING: {"enabled": false, "points": 4},
+	GameLogic.KIND_KNIGHT: {"enabled": false, "points": 3},
 }
 
 # Round-decision rule and, for WinMode.POINTS, the score needed to take it.
@@ -154,9 +159,14 @@ var ai_rng := RandomNumberGenerator.new()
 
 # ---- Terrain ----
 # The board's terrain tiles (GameLogic.TILE_*), one per cell, "" for plain
-# ground. Empty in free play, which always has a plain board; a run lays down
-# its round's terrain at each New Game (see RunController.terrain_for).
+# ground, and empty for a plain board. Laid down at each New Game: a run's
+# round brings its own (see RunController.terrain_for), and free play scatters
+# `tile_counts` (tile kind -> how many) at random.
 var tiles: Array = []
+var tile_counts: Dictionary = {}
+# The host's terrain, for the New Game an online message starts. Like the ★
+# cells, it's rolled once, by the host.
+var _remote_tiles: Variant = null
 # Notes from things that happen outside scoring (a trap going off, a run's
 # rival or boss rule acting) that the next _resolve_board should add to the
 # status line.
@@ -215,6 +225,13 @@ var pattern_warn_label: Label
 # {"check": CheckBox, "points": SpinBox, "icon": PatternIcon} plus, for the
 # edges kind, "count".
 var pattern_controls: Dictionary = {}
+# Tile kind -> the SpinBox for how many to scatter.
+var tile_controls: Dictionary = {}
+var preset_option: OptionButton
+var preset_text: Label
+# True while code is filling in the dialog, which then checks once at the end
+# which preset it shows rather than at every control.
+var _filling_dialog := false
 
 # Cells to light up in each win condition's little diagram. All drawn on a 3x3
 # so the shapes sit side by side and compare directly — they illustrate the
@@ -225,7 +242,7 @@ const PATTERN_DIAGRAMS := {
 	GameLogic.KIND_EDGES: [1, 3, 5],       # three of the four side squares
 	GameLogic.KIND_SQUARE: [0, 1, 3, 4],   # a 2x2 block
 	GameLogic.KIND_DIAMOND: [1, 3, 5, 7],  # the four cells around the center
-	# The run's reward shapes, drawn on their cards.
+	# The run's reward shapes, drawn on their cards too.
 	GameLogic.KIND_L: [0, 3, 6, 7],
 	GameLogic.KIND_T: [0, 1, 2, 4],
 	GameLogic.KIND_X: [0, 2, 4, 6, 8],
@@ -320,20 +337,20 @@ func _ready() -> void:
 	sound_button.toggled.connect(_on_sound_toggled)
 	_on_sound_toggled(sound_button.button_pressed)
 
-	# Config-dialog controls all live under ConfigDialog/ConfigBox in the scene.
+	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
 	config_dialog.confirmed.connect(_on_restart_pressed)
 	# If the user cancels (X button, Escape, or Cancel), re-sync the dialog's
 	# controls to the currently-applied state so stray edits don't leak.
 	config_dialog.canceled.connect(_sync_ui_to_applied_state)
 
-	shift_limit_spin = $ConfigDialog/ConfigBox/ShiftLimitRow/ShiftLimitSpinBox
+	shift_limit_spin = $ConfigDialog/ConfigScroll/ConfigBox/ShiftLimitRow/ShiftLimitSpinBox
 	shift_remaining_x = $VBox/ShiftRemainingRow/ShiftRemainingX
 	shift_remaining_o = $VBox/ShiftRemainingRow/ShiftRemainingO
 	max_shifts = int(shift_limit_spin.value)
 	shifts_left = {1: max_shifts, 2: max_shifts}
 
-	grid_size_option = $ConfigDialog/ConfigBox/GridSizeRow/GridSizeOption
+	grid_size_option = $ConfigDialog/ConfigScroll/ConfigBox/GridSizeRow/GridSizeOption
 	grid_size_option.clear()
 	grid_size_option.add_item("3x3", GridMode.THREE)
 	grid_size_option.add_item("4x4", GridMode.FOUR)
@@ -342,23 +359,23 @@ func _ready() -> void:
 	grid_size_option.select(grid_size_option.get_item_index(grid_mode))
 	grid_size_option.item_selected.connect(_on_grid_size_selected)
 
-	mnk_row = $ConfigDialog/ConfigBox/MNKRow
-	mnk_m_spin = $ConfigDialog/ConfigBox/MNKRow/MSpin
-	mnk_n_spin = $ConfigDialog/ConfigBox/MNKRow/NSpin
-	mnk_k_spin = $ConfigDialog/ConfigBox/MNKRow/KSpin
+	mnk_row = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow
+	mnk_m_spin = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow/MSpin
+	mnk_n_spin = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow/NSpin
+	mnk_k_spin = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow/KSpin
 	_refresh_mnk_row_visibility()
 
-	bonus_option = $ConfigDialog/ConfigBox/BonusRow/BonusOption
+	bonus_option = $ConfigDialog/ConfigScroll/ConfigBox/BonusRow/BonusOption
 	bonus_option.clear()
 	bonus_option.add_item("Off", BonusMode.OFF)
 	bonus_option.add_item("Corners", BonusMode.CORNERS)
 	bonus_option.add_item("Random", BonusMode.RANDOM)
 	bonus_option.select(bonus_option.get_item_index(bonus_mode))
 
-	arrows_end_turn_checkbox = $ConfigDialog/ConfigBox/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
+	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
 	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
 
-	opponent_option = $ConfigDialog/ConfigBox/OpponentRow/OpponentOption
+	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/OpponentRow/OpponentOption
 	opponent_option.clear()
 	opponent_option.add_item("Human (hot-seat)", Opponent.HUMAN)
 	opponent_option.add_item("Computer: Easy", Opponent.EASY)
@@ -371,18 +388,18 @@ func _ready() -> void:
 	points_label_o = $VBox/PointsRow/PointsO
 
 	# Win-condition / scoring controls.
-	win_mode_option = $ConfigDialog/ConfigBox/WinRuleRow/WinModeOption
+	win_mode_option = $ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow/WinModeOption
 	win_mode_option.clear()
 	win_mode_option.add_item("First win condition", WinMode.FIRST)
 	win_mode_option.add_item("Points target", WinMode.POINTS)
 	win_mode_option.select(win_mode_option.get_item_index(win_mode))
 	win_mode_option.item_selected.connect(_on_win_mode_selected)
-	points_target_label = $ConfigDialog/ConfigBox/WinRuleRow/PointsTargetLabel
-	points_target_spin = $ConfigDialog/ConfigBox/WinRuleRow/PointsTargetSpinBox
+	points_target_label = $ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow/PointsTargetLabel
+	points_target_spin = $ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow/PointsTargetSpinBox
 	points_target_spin.value = float(points_target)
-	pattern_warn_label = $ConfigDialog/ConfigBox/PatternWarnRow/PatternWarnLabel
+	pattern_warn_label = $ConfigDialog/ConfigScroll/ConfigBox/PatternWarnRow/PatternWarnLabel
 
-	var grid := $ConfigDialog/ConfigBox/PatternGrid
+	var grid := $ConfigDialog/ConfigScroll/ConfigBox/PatternGrid
 	pattern_controls = {
 		GameLogic.KIND_LINE: {
 			"check": grid.get_node("LineCheck"),
@@ -411,6 +428,16 @@ func _ready() -> void:
 			"icon": grid.get_node("DiamondIcon"),
 		},
 	}
+	var reward_rows := {
+		GameLogic.KIND_L: "L", GameLogic.KIND_T: "T", GameLogic.KIND_X: "X",
+		GameLogic.KIND_RING: "Ring", GameLogic.KIND_KNIGHT: "Knight",
+	}
+	for kind in reward_rows:
+		pattern_controls[kind] = {
+			"check": grid.get_node(reward_rows[kind] + "Check"),
+			"points": grid.get_node(reward_rows[kind] + "PointsSpin"),
+			"icon": grid.get_node(reward_rows[kind] + "Icon"),
+		}
 	# Draw each condition's diagram once; the cells never change afterwards.
 	for kind in pattern_controls:
 		pattern_controls[kind]["icon"].setup(3, 3, PATTERN_DIAGRAMS.get(kind, []))
@@ -421,7 +448,9 @@ func _ready() -> void:
 		controls["check"].toggled.connect(_on_pattern_control_changed.unbind(1))
 		if controls.has("count"):
 			controls["count"].value_changed.connect(_on_pattern_control_changed.unbind(1))
-	_sync_pattern_controls_to_config()
+	_build_tile_controls()
+	_setup_presets()
+	_sync_ui_to_applied_state()
 
 	turn_x_box = $VBox/TurnIndicatorRow/TurnXBox
 	turn_o_box = $VBox/TurnIndicatorRow/TurnOBox
@@ -997,6 +1026,7 @@ func _capture_settings() -> Dictionary:
 		"win_mode": win_mode,
 		"points_target": points_target,
 		"pattern_config": pattern_config.duplicate(true),
+		"tiles": tile_counts.duplicate(),
 		"ai_level": ai_level,
 	}
 
@@ -1004,8 +1034,16 @@ func _capture_settings() -> Dictionary:
 # them. Going through the controls means the game starts by exactly the path
 # a player's Start Game click takes.
 func _apply_settings(settings: Dictionary) -> void:
+	pattern_config = (settings["pattern_config"] as Dictionary).duplicate(true)
+	_fill_dialog(settings)
+	_on_restart_pressed()
+
+# Show `settings` on the dialog's controls, without starting anything. The
+# opponent stays as it is if they don't name one.
+func _fill_dialog(settings: Dictionary) -> void:
+	_filling_dialog = true
 	grid_size_option.select(grid_size_option.get_item_index(int(settings["grid_mode"])))
-	# M = rows, N = columns, as in _on_restart_pressed.
+	# M = rows, N = columns, as in _dialog_dims.
 	mnk_m_spin.value = float(int(settings["rows"]))
 	mnk_n_spin.value = float(int(settings["cols"]))
 	mnk_k_spin.value = float(int(settings["k"]))
@@ -1014,11 +1052,14 @@ func _apply_settings(settings: Dictionary) -> void:
 	arrows_end_turn_checkbox.button_pressed = bool(settings["arrows_end_turn"])
 	win_mode_option.select(win_mode_option.get_item_index(int(settings["win_mode"])))
 	points_target_spin.value = float(int(settings["points_target"]))
-	pattern_config = (settings["pattern_config"] as Dictionary).duplicate(true)
-	_sync_pattern_controls_to_config()
-	opponent_option.select(opponent_option.get_item_index(int(settings["ai_level"])))
+	_show_pattern_config(settings["pattern_config"])
+	# A run's rounds don't list any: their terrain comes from the round.
+	_show_tile_counts(settings.get("tiles", {}))
+	if settings.has("ai_level"):
+		opponent_option.select(opponent_option.get_item_index(int(settings["ai_level"])))
 	_refresh_mnk_row_visibility()
-	_on_restart_pressed()
+	_filling_dialog = false
+	_refresh_win_rule_visibility()
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1098,22 +1139,10 @@ func _on_restart_pressed() -> void:
 	# resolved BEFORE we compute bonus indices, because RANDOM mode rolls
 	# against the new cell count, not the previous board's.
 	var selected_mode := int(grid_size_option.get_selected_id())
-	var new_cols: int
-	var new_rows: int
-	var new_k: int
-	match selected_mode:
-		GridMode.THREE:
-			new_cols = 3; new_rows = 3; new_k = 3
-		GridMode.FOUR:
-			new_cols = 4; new_rows = 4; new_k = 4
-		GridMode.MNK, _:
-			# M = rows, N = columns (matches the m,n,k-game convention on
-			# Wikipedia: "played on an m-by-n board").
-			new_rows = int(mnk_m_spin.value)
-			new_cols = int(mnk_n_spin.value)
-			new_k = int(mnk_k_spin.value)
-			# K can't exceed the longest dimension or there'd be no possible win.
-			new_k = mini(new_k, maxi(new_cols, new_rows))
+	var dims := _dialog_dims()
+	var new_cols := dims.x
+	var new_rows := dims.y
+	var new_k := dims.z
 	var dimensions_changed: bool = (
 		selected_mode != grid_mode
 		or new_cols != grid_cols
@@ -1124,14 +1153,20 @@ func _on_restart_pressed() -> void:
 	grid_cols = new_cols
 	grid_rows = new_rows
 	win_length = new_k
-	# Terrain comes before the patterns are built (they skip closed cells and
-	# pay extra for gold). Only a run supplies any; free play stays plain.
-	tiles = run_mode.terrain_for(grid_cols * grid_rows)
 	_pending_notes.clear()
 
 	# Read the win-condition settings before (re)generating patterns, since
 	# both the dimensions and the enabled shapes feed into them.
 	_read_win_rule_settings()
+	# Terrain comes before the patterns are built: they skip closed cells and
+	# pay extra for gold.
+	tile_counts = _dialog_tile_counts()
+	if run_mode.is_active():
+		tiles = run_mode.terrain_for(grid_cols * grid_rows)
+	elif applying_remote:
+		tiles = _clean_tiles(_remote_tiles, grid_cols * grid_rows)
+	else:
+		tiles = _roll_tiles()
 
 	if dimensions_changed:
 		_rebuild_board()
@@ -1186,6 +1221,8 @@ func _on_restart_pressed() -> void:
 			"win_mode": win_mode,
 			"points_target": points_target,
 			"pattern_config": pattern_config,
+			"tile_counts": tile_counts,
+			"tiles": tiles,
 		})
 
 	_init_bonuses(new_bonus_indices)
@@ -1217,6 +1254,20 @@ func _on_restart_pressed() -> void:
 	_update_mp_ui()
 	_save_online_game()
 	_maybe_schedule_ai()
+
+# The board the dialog is set to, as (columns, rows, in a row).
+func _dialog_dims() -> Vector3i:
+	match int(grid_size_option.get_selected_id()):
+		GridMode.THREE:
+			return Vector3i(3, 3, 3)
+		GridMode.FOUR:
+			return Vector3i(4, 4, 4)
+	# M = rows, N = columns (matches the m,n,k-game convention on Wikipedia:
+	# "played on an m-by-n board").
+	var rows := int(mnk_m_spin.value)
+	var cols := int(mnk_n_spin.value)
+	# K can't exceed the longest dimension or there'd be no possible win.
+	return Vector3i(cols, rows, mini(int(mnk_k_spin.value), maxi(cols, rows)))
 
 func _apply_cell_styles() -> void:
 	for cell in cells:
@@ -1267,9 +1318,12 @@ func _any_pattern_enabled() -> bool:
 
 # Push the applied pattern config back onto the dialog controls.
 func _sync_pattern_controls_to_config() -> void:
+	_show_pattern_config(pattern_config)
+
+func _show_pattern_config(config: Dictionary) -> void:
 	for kind in pattern_controls:
 		var controls: Dictionary = pattern_controls[kind]
-		var entry: Dictionary = pattern_config.get(kind, {})
+		var entry: Dictionary = config.get(kind, {})
 		controls["check"].button_pressed = bool(entry.get("enabled", false))
 		controls["points"].value = float(int(entry.get("points", 1)))
 		if controls.has("count"):
@@ -1285,8 +1339,9 @@ func _on_pattern_control_changed() -> void:
 # Grey out the points target when it doesn't apply, and surface any warning
 # about the shapes the user has ticked. Runs live as the dialog is edited.
 func _refresh_win_rule_visibility() -> void:
-	if win_mode_option == null:
+	if win_mode_option == null or _filling_dialog:
 		return
+	_refresh_preset()
 	var points_active: bool = int(win_mode_option.get_selected_id()) == WinMode.POINTS
 	if points_target_spin != null:
 		# Only editable when it applies, and never by a connected client —
@@ -1314,9 +1369,7 @@ func _is_client_locked() -> bool:
 # don't know about. Unlisted kinds fall back to disabled.
 func _sanitize_pattern_config(raw: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
-	for kind in [
-			GameLogic.KIND_LINE, GameLogic.KIND_CORNERS, GameLogic.KIND_EDGES,
-			GameLogic.KIND_SQUARE, GameLogic.KIND_DIAMOND]:
+	for kind in GameLogic.KIND_NAMES:
 		var incoming: Variant = raw.get(kind, null)
 		var defaults: Dictionary = pattern_config.get(kind, {})
 		var entry: Dictionary = {
@@ -1340,17 +1393,9 @@ func _win_rule_warning() -> String:
 		return ""
 	# Warn against the dimensions the dialog will actually apply, not the
 	# board currently on screen.
-	var cols := grid_cols
-	var rows := grid_rows
-	if grid_size_option != null:
-		match int(grid_size_option.get_selected_id()):
-			GridMode.THREE:
-				cols = 3; rows = 3
-			GridMode.FOUR:
-				cols = 4; rows = 4
-			GridMode.MNK:
-				rows = int(mnk_m_spin.value)
-				cols = int(mnk_n_spin.value)
+	var dims := _dialog_dims()
+	var cols := dims.x
+	var rows := dims.y
 
 	var edges: Dictionary = pattern_controls[GameLogic.KIND_EDGES]
 	if bool(edges["check"].button_pressed):
@@ -1373,7 +1418,211 @@ func _win_rule_warning() -> String:
 			break
 	if not any_ticked:
 		return "No win condition ticked — \"K in a row\" will be turned back on so the round can be won."
+	return _tile_warning(cols * rows)
+
+# ---------------------------------------------------------------------------
+# Special tiles
+# ---------------------------------------------------------------------------
+
+# A few words on each tile for the dialog; TILE_TEXT has the full version, on
+# the tooltip.
+const TILE_HINTS := {
+	GameLogic.TILE_WALL: "stops slides",
+	GameLogic.TILE_PIT: "swallows pieces",
+	GameLogic.TILE_VOID: "missing square",
+	GameLogic.TILE_ICE: "pieces keep sliding",
+	GameLogic.TILE_GOLD: "+1 to shapes on it",
+	GameLogic.TILE_TRAP: "gives a point away",
+	GameLogic.TILE_BOLT: "holds its piece still",
+}
+const MAX_TILES_EACH := 40
+
+# One swatch, name, count and hint per kind of tile.
+func _build_tile_controls() -> void:
+	var grid: GridContainer = $ConfigDialog/ConfigScroll/ConfigBox/TileGrid
+	for kind in GameLogic.TILE_NAMES:
+		var swatch := Panel.new()
+		swatch.custom_minimum_size = Vector2(22, 22)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		# Drawn like the board's cells. A gap has no look of its own.
+		var look: Dictionary = CellScript.TILE_LOOKS.get(kind, {})
+		var style := StyleBoxFlat.new()
+		style.bg_color = look.get("bg", Color.TRANSPARENT)
+		style.border_color = look.get("border", Color(0.3, 0.3, 0.36))
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(4)
+		swatch.add_theme_stylebox_override("panel", style)
+		var name_label := Label.new()
+		name_label.text = GameLogic.TILE_NAMES[kind]
+		name_label.add_theme_font_size_override("font_size", 14)
+		var spin := SpinBox.new()
+		spin.name = String(GameLogic.TILE_NAMES[kind]) + "CountSpin"
+		spin.max_value = MAX_TILES_EACH
+		spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
+		var hint := Label.new()
+		hint.text = TILE_HINTS[kind]
+		hint.custom_minimum_size.x = 125
+		hint.add_theme_font_size_override("font_size", 12)
+		hint.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+		for control in [swatch, name_label, spin, hint]:
+			control.tooltip_text = GameLogic.TILE_TEXT[kind]
+			if control != spin:
+				control.mouse_filter = Control.MOUSE_FILTER_PASS
+			grid.add_child(control)
+		tile_controls[kind] = spin
+
+# The tiles the dialog asks for; kinds set to 0 are left out.
+func _dialog_tile_counts() -> Dictionary:
+	var counts: Dictionary = {}
+	for kind in tile_controls:
+		if int(tile_controls[kind].value) > 0:
+			counts[kind] = int(tile_controls[kind].value)
+	return counts
+
+# `raw` may have come over the network, so anything odd in it counts as none.
+func _show_tile_counts(raw: Variant) -> void:
+	var counts: Dictionary = raw if raw is Dictionary else {}
+	for kind in tile_controls:
+		var n: Variant = counts.get(kind, 0)
+		tile_controls[kind].value = float(n) if n is int or n is float else 0.0
+
+# Scatter the free-play tiles over the new board. Rolled again if the walls
+# and holes happen to leave no win condition possible.
+func _roll_tiles() -> Array:
+	var total := grid_cols * grid_rows
+	var rolled := GameLogic.scatter_tiles(total, tile_counts, rng)
+	if rolled.is_empty():
+		return rolled
+	var patterns := GameLogic.build_patterns(grid_cols, grid_rows, win_length, pattern_config)
+	for attempt in range(50):
+		if not GameLogic.drop_blocked(patterns, rolled).is_empty():
+			return rolled
+		rolled = GameLogic.scatter_tiles(total, tile_counts, rng)
+	# No luck: leave the walls and holes out.
+	return rolled.map(func(kind): return "" if GameLogic.CLOSED_TILES.has(kind) else kind)
+
+# The host's terrain as sent, or a plain board if it isn't one for `total` cells.
+func _clean_tiles(raw: Variant, total: int) -> Array:
+	if not raw is Array or raw.size() != total:
+		return []
+	return raw.map(func(kind): return kind if kind is String and GameLogic.TILE_NAMES.has(kind) else "")
+
+# A note about special tiles that won't all fit on `total` cells, or won't do
+# anything.
+func _tile_warning(total: int) -> String:
+	var counts := _dialog_tile_counts()
+	var closed := 0
+	var open := 0
+	for kind in counts:
+		if GameLogic.CLOSED_TILES.has(kind):
+			closed += int(counts[kind])
+		else:
+			open += int(counts[kind])
+	var room := GameLogic.max_closed_tiles(total)
+	if closed > room:
+		return "Special tiles: this board has room for %d walls, pits and gaps, so some will be left out." % room
+	if closed + open > total:
+		return "Special tiles: that's more than the board's %d squares, so some will be left out." % total
+	if (int(win_mode_option.get_selected_id()) == WinMode.FIRST
+			and (counts.has(GameLogic.TILE_GOLD) or counts.has(GameLogic.TILE_TRAP))):
+		return "Gold and traps only change points, so they need \"Round ends on\" set to Points target."
 	return ""
+
+# ---------------------------------------------------------------------------
+# Presets
+# ---------------------------------------------------------------------------
+
+const STAR_MODES := {"off": BonusMode.OFF, "corners": BonusMode.CORNERS, "random": BonusMode.RANDOM}
+
+func _setup_presets() -> void:
+	preset_option = $ConfigDialog/ConfigScroll/ConfigBox/PresetRow/PresetOption
+	preset_text = $ConfigDialog/ConfigScroll/ConfigBox/PresetText
+	preset_option.clear()
+	preset_option.add_item("Custom")
+	for preset in GamePresets.LIST:
+		preset_option.add_item(preset["name"])
+	preset_option.item_selected.connect(_on_preset_selected)
+	# The pattern, tile, grid size and win rule controls already report in.
+	for spin in [mnk_m_spin, mnk_n_spin, mnk_k_spin, shift_limit_spin, points_target_spin]:
+		spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
+	for kind in pattern_controls:
+		pattern_controls[kind]["points"].value_changed.connect(_on_pattern_control_changed.unbind(1))
+	bonus_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
+	arrows_end_turn_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
+
+# Item 0 is Custom, which leaves the controls as they are.
+func _on_preset_selected(index: int) -> void:
+	if index > 0:
+		_fill_dialog(_preset_settings(GamePresets.LIST[index - 1]))
+	else:
+		_show_preset_text()
+
+# A preset in the shape _fill_dialog takes, without an opponent.
+func _preset_settings(preset: Dictionary) -> Dictionary:
+	var config: Dictionary = {}
+	for kind in GameLogic.KIND_NAMES:
+		config[kind] = {
+			"enabled": preset["shapes"].has(kind),
+			"points": int(preset["shapes"].get(kind, GameLogic.DEFAULT_POINTS[kind])),
+		}
+	config[GameLogic.KIND_EDGES]["count"] = 3
+	var classic: bool = preset["rows"] == 3 and preset["cols"] == 3 and preset["k"] == 3
+	return {
+		"grid_mode": GridMode.THREE if classic else GridMode.MNK,
+		"rows": preset["rows"],
+		"cols": preset["cols"],
+		"k": preset["k"],
+		"max_shifts": preset["arrows"],
+		"bonus_mode": STAR_MODES[preset["stars"]],
+		"arrows_end_turn": preset.get("arrows_end_turn", true),
+		"win_mode": WinMode.POINTS if preset["target"] > 0 else WinMode.FIRST,
+		"points_target": preset["target"] if preset["target"] > 0 else 5,
+		"pattern_config": config,
+		"tiles": preset.get("tiles", {}),
+	}
+
+# Point the dropdown at the preset the controls add up to, or Custom.
+func _refresh_preset() -> void:
+	if preset_option == null:
+		return
+	var at := 0
+	for i in range(GamePresets.LIST.size()):
+		if _dialog_matches(_preset_settings(GamePresets.LIST[i])):
+			at = i + 1
+			break
+	preset_option.select(at)
+	_show_preset_text()
+
+func _show_preset_text() -> void:
+	var at := preset_option.selected
+	preset_text.text = GamePresets.LIST[at - 1]["text"] if at > 0 else "Your own mix of the settings below."
+
+# True when starting from the dialog would play the game `settings` describes.
+# Settings that make no difference to it (the target, or what shapes are
+# worth, when the first one wins) don't count.
+func _dialog_matches(settings: Dictionary) -> bool:
+	if _dialog_dims() != Vector3i(settings["cols"], settings["rows"], settings["k"]):
+		return false
+	if (int(shift_limit_spin.value) != settings["max_shifts"]
+			or bonus_option.get_selected_id() != settings["bonus_mode"]
+			or arrows_end_turn_checkbox.button_pressed != settings["arrows_end_turn"]
+			or win_mode_option.get_selected_id() != settings["win_mode"]):
+		return false
+	var points: bool = settings["win_mode"] == WinMode.POINTS
+	if points and int(points_target_spin.value) != settings["points_target"]:
+		return false
+	for kind in pattern_controls:
+		var controls: Dictionary = pattern_controls[kind]
+		var entry: Dictionary = settings["pattern_config"][kind]
+		if controls["check"].button_pressed != entry["enabled"]:
+			return false
+		if not entry["enabled"]:
+			continue
+		if points and int(controls["points"].value) != entry["points"]:
+			return false
+		if controls.has("count") and int(controls["count"].value) != entry["count"]:
+			return false
+	return _dialog_tile_counts() == settings["tiles"]
 
 # Called when the user clicks the "New Game" button. Pre-fills the config
 # dialog's controls with the currently-applied game settings, then shows
@@ -1394,34 +1643,7 @@ func _on_new_game_pressed() -> void:
 # Called on dialog open (so opening always reflects reality) and on cancel
 # (so a discarded edit doesn't stick around for the next open).
 func _sync_ui_to_applied_state() -> void:
-	if grid_size_option != null:
-		var idx := grid_size_option.get_item_index(grid_mode)
-		if idx >= 0:
-			grid_size_option.select(idx)
-	if mnk_m_spin != null:
-		mnk_m_spin.value = float(grid_rows)
-		mnk_n_spin.value = float(grid_cols)
-		mnk_k_spin.value = float(win_length)
-	if shift_limit_spin != null:
-		shift_limit_spin.value = float(max_shifts)
-	if arrows_end_turn_checkbox != null:
-		arrows_end_turn_checkbox.button_pressed = arrows_end_turn
-	if bonus_option != null:
-		var bidx := bonus_option.get_item_index(bonus_mode)
-		if bidx >= 0:
-			bonus_option.select(bidx)
-	if win_mode_option != null:
-		var widx := win_mode_option.get_item_index(win_mode)
-		if widx >= 0:
-			win_mode_option.select(widx)
-	if points_target_spin != null:
-		points_target_spin.value = float(points_target)
-	if opponent_option != null:
-		var oidx := opponent_option.get_item_index(ai_level)
-		if oidx >= 0:
-			opponent_option.select(oidx)
-	_sync_pattern_controls_to_config()
-	_refresh_mnk_row_visibility()
+	_fill_dialog(_capture_settings())
 
 func _on_grid_size_selected(_index: int) -> void:
 	# The M/N/K spinboxes are always visible in the dialog, but we grey them
@@ -1785,6 +2007,7 @@ func _snapshot() -> Dictionary:
 		"g": mp_game,
 		"settings": _capture_settings(),
 		"board": board,
+		"tiles": tiles,
 		"stars": bonus_armed.keys().filter(func(i): return bonus_armed[i]),
 		"player": current_player,
 		"over": game_over,
@@ -1813,8 +2036,10 @@ func _apply_snapshot(data: Dictionary) -> bool:
 	var was_applying := applying_remote
 	applying_remote = true
 	_remote_bonus_indices = []
+	_remote_tiles = data.get("tiles")
 	_apply_settings(settings)
 	_remote_bonus_indices = null
+	_remote_tiles = null
 	applying_remote = was_applying
 
 	var marks := _ints(data.get("board"))
@@ -1927,8 +2152,12 @@ func _on_mp_message(data: Variant, from_host: bool) -> void:
 					_remote_bonus_indices = copied
 				else:
 					_remote_bonus_indices = null
+				# The same goes for the special tiles.
+				_show_tile_counts(data.get("tile_counts"))
+				_remote_tiles = data.get("tiles")
 				_on_restart_pressed()
 				_remote_bonus_indices = null
+				_remote_tiles = null
 		"reset_scores":
 			# Only zero the scores here — don't trigger a full New Game.
 			# The host is about to (or just did) send a separate "new_game"
@@ -1986,6 +2215,10 @@ func _update_mp_ui() -> void:
 		controls["points"].editable = not client_locked
 		if controls.has("count"):
 			controls["count"].editable = not client_locked
+	for kind in tile_controls:
+		tile_controls[kind].editable = not client_locked
+	if preset_option != null:
+		preset_option.disabled = client_locked
 	# Owns the points-target spinbox's editable state (it also depends on the
 	# selected win mode), so run it after the lock flags above.
 	_refresh_win_rule_visibility()
