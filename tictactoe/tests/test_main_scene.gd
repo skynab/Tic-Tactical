@@ -59,6 +59,9 @@ func run_all(root: Window) -> Array:
 	test_cells_fill_the_room()
 	test_phone_layout_fits_and_undoes(root)
 	test_build_folds_on_a_short_phone(root)
+	test_compact_layout_fits_a_full_run(root)
+	test_side_panel_holds_a_full_run(root)
+	test_text_is_big_enough(root)
 	# Board animations and the arrow preview
 	test_shifts_change_the_board_before_animating(root)
 	test_animations_never_change_the_game(root)
@@ -620,7 +623,7 @@ func test_config_dialog_fits_its_contents(root: Window) -> void:
 # viewport height to match).
 func test_online_play_folds_away(root: Window) -> void:
 	var main := _make_main(root)
-	var row: Control = main.get_node("VBox/MPRow")
+	var row: Control = main.get_node("%MPRow")
 	_expect_false(row.visible or main.mp_status_label.visible, "online play should start closed")
 	main.mp_toggle.button_pressed = true
 	_expect_true(row.visible and main.mp_status_label.visible, "the chevron should open it")
@@ -1051,10 +1054,10 @@ func test_marks_scale_with_the_board(root: Window) -> void:
 # ---------------------------------------------------------------------------
 
 func test_phone_shapes() -> void:
-	for size in [Vector2i(375, 812), Vector2i(390, 844), Vector2i(375, 560)]:
-		_expect_true(ScreenLayout.is_phone_shape(size), "%s should get the phone layout" % str(size))
-	for size in [Vector2i(768, 1024), Vector2i(1024, 768), Vector2i(812, 375), Vector2i(0, 0)]:
-		_expect_true(not ScreenLayout.is_phone_shape(size), "%s should get the desktop layout" % str(size))
+	for size in [Vector2i(375, 812), Vector2i(390, 844), Vector2i(375, 560), Vector2i(768, 1024)]:
+		_expect_true(ScreenLayout.is_phone_shape(size), "%s should get the compact layout" % str(size))
+	for size in [Vector2i(1024, 768), Vector2i(1920, 1080), Vector2i(812, 375), Vector2i(0, 0)]:
+		_expect_true(not ScreenLayout.is_phone_shape(size), "%s should get the wide layout" % str(size))
 
 func test_cells_fill_the_room() -> void:
 	_expect_eq(ScreenLayout.cell_size(Vector2(406, 900), 3, 3), 130, "a narrow screen should be filled across")
@@ -1068,6 +1071,7 @@ func test_phone_layout_fits_and_undoes(root: Window) -> void:
 	var before := root.size
 	var main := _make_run_main(root, 1)
 	var vbox: Control = main.get_node("VBox")
+	main.layout.fit()
 	var desktop := vbox.get_combined_minimum_size()
 	var desktop_cell: Vector2 = main.cells[0].custom_minimum_size
 	root.size = Vector2i(375, 812)
@@ -1091,6 +1095,62 @@ func test_phone_layout_fits_and_undoes(root: Window) -> void:
 	_expect_true(not main.layout.compact, "the desktop layout should come back")
 	_expect_eq(main.cells[0].custom_minimum_size, desktop_cell, "the cells should go back to their desktop size")
 	_expect_eq(vbox.get_combined_minimum_size().x, desktop.x, "the layout should go back to its desktop width")
+	_free_main(root, main)
+
+func _full_run(root: Window) -> Node:
+	var main := _make_run_main(root, 1)
+	for id in RunState.RELICS:
+		main.run_mode.run.apply_reward({"type": "relic", "id": id})
+	for id in RunState.ITEMS:
+		main.run_mode.run.apply_reward({"type": "item", "id": id})
+	_lay_terrain(main, {0: "wall", 1: "pit", 2: "ice", 3: "gold", 5: "trap", 6: "bolt"})
+	main.run_mode.update_run_ui()
+	return main
+
+# The compact layout's own design size is the least height it ever gets.
+func test_compact_layout_fits_a_full_run(root: Window) -> void:
+	var before := root.size
+	var main := _full_run(root)
+	root.size = ScreenLayout.COMPACT_SIZE
+	main.layout.update()
+	main.layout.fit()
+	_expect_true(main.layout.compact, "this should be the compact layout")
+	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size() + Vector2(16, 16)
+	_expect_true(needed.x <= ScreenLayout.COMPACT_SIZE.x and needed.y <= ScreenLayout.COMPACT_SIZE.y,
+		"a full run needs %s but the compact layout has %s" % [str(needed), str(ScreenLayout.COMPACT_SIZE)])
+	_expect_eq(main.get_node("VBox").get_children(), main.layout._rows, "the rows should be back in their order")
+	root.size = before
+	_free_main(root, main)
+
+# In the wide layout the run readout is beside the board, so however long it
+# gets the board keeps its size.
+func test_side_panel_holds_a_full_run(root: Window) -> void:
+	var main := _full_run(root)
+	main.layout.fit()
+	var side: Control = main.layout._side
+	var design := _design_viewport()
+	_expect_true(side.visible, "the wide layout should have its side panel")
+	_expect_true(side.get_combined_minimum_size().y + 16.0 <= design.y, "the panel should fit the screen")
+	_expect_true(side.get_combined_minimum_size().x <= ScreenLayout.SIDE_WIDTH,
+		"the panel needs %d of width" % int(side.get_combined_minimum_size().x))
+	_expect_true(main.cells[0].custom_minimum_size.x >= 160, "a 3x3 board should stay large")
+	_free_main(root, main)
+
+# Nothing in either layout is set smaller than this, before the window's scale.
+func test_text_is_big_enough(root: Window) -> void:
+	var before := root.size
+	var main := _make_main(root)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		for control in main.find_children("*", "Control", true, false):
+			if control is Label or control is Button or control is LineEdit:
+				# The board's own marks and tags are sized to its cells.
+				if main.grid_container.is_ancestor_of(control):
+					continue
+				var px: int = control.get_theme_font_size("font_size")
+				_expect_true(px >= 15, "%s's text is only %dpx" % [control.name, px])
+	root.size = before
 	_free_main(root, main)
 
 # When a run's build readout would squeeze the board, it folds behind the
@@ -1275,7 +1335,7 @@ func test_observers_only_watch(root: Window) -> void:
 	watcher._on_cell_pressed(6)
 	_expect_eq(watcher.board[6], 0, "an observer can't move for O")
 	_expect_true(watcher.shift_up_button.disabled, "an observer has no arrows")
-	_expect_true(watcher.get_node("VBox/ButtonRow/RestartButton").disabled, "an observer can't start a game")
+	_expect_true(watcher.get_node("%RestartButton").disabled, "an observer can't start a game")
 	_expect_true(watcher.mp_status_label.text.contains("watching"), "the status should say so")
 	watcher._on_mp_message({"t": "click", "i": 6, "g": host.mp_game}, false)
 	_expect_eq(watcher.board[6], 2, "an observer should see O's move")
@@ -1361,9 +1421,9 @@ func test_starting_a_run_sets_up_round_one(root: Window) -> void:
 		"the run bar should name the round, got: %s" % main.run_mode.run_round_label.text)
 	_expect_true(main.run_mode.run_seed_label.text.contains("12345"), "the run bar should show the seed")
 	_expect_false(main.mp_toggle.visible, "the online play chevron should hide during a run")
-	_expect_false(main.get_node("VBox/MPRow").visible, "multiplayer controls should hide during a run")
-	_expect_true(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game is locked during a run")
-	_expect_true(main.get_node("VBox/ButtonRow/ResetScoresButton").disabled, "Reset Scores is locked during a run")
+	_expect_false(main.get_node("%MPRow").visible, "multiplayer controls should hide during a run")
+	_expect_true(main.get_node("%RestartButton").disabled, "New Game is locked during a run")
+	_expect_true(main.get_node("%ResetScoresButton").disabled, "Reset Scores is locked during a run")
 	_expect_eq(main.run_mode.run_button.text, "Abandon Run", "the run button should offer to abandon")
 	_free_main(root, main)
 
@@ -1414,7 +1474,7 @@ func test_losing_every_heart_returns_to_free_play(root: Window) -> void:
 	_expect_eq(main.ai_level, main.Opponent.HUMAN, "the free-play opponent should be back")
 	_expect_false(main.run_mode.run_row.visible, "the run bar should hide after the run")
 	_expect_true(main.mp_toggle.visible, "the online play chevron should come back")
-	_expect_false(main.get_node("VBox/ButtonRow/RestartButton").disabled, "New Game should unlock")
+	_expect_false(main.get_node("%RestartButton").disabled, "New Game should unlock")
 	_expect_eq(main.run_mode.run_button.text, "Start Run", "the run button should offer a new run")
 	_free_main(root, main)
 
@@ -1448,6 +1508,7 @@ func test_same_run_seed_same_board(root: Window) -> void:
 # it showing too.
 func test_layout_fits_during_a_run(root: Window) -> void:
 	var main := _make_run_main(root, 1)
+	main.layout.fit()  # the game does this a frame later
 	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
 	var design := _design_viewport()
 	_expect_true(needed.y + 16.0 <= design.y,
@@ -1863,6 +1924,7 @@ func test_layout_fits_with_a_full_build(root: Window) -> void:
 		main.run_mode.run.apply_reward({"type": "item", "id": id})
 	main.run_mode.update_run_ui()
 	_expect_true(main.run_mode.items_row.visible, "the item bar should show when you hold items")
+	main.layout.fit()  # the game does this a frame later
 	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
 	var design := _design_viewport()
 	_expect_true(needed.y + 16.0 <= design.y,
@@ -2509,6 +2571,7 @@ func test_layout_fits_with_every_tile(root: Window) -> void:
 	_lay_terrain(main, {0: "wall", 1: "pit", 2: "ice", 3: "gold", 5: "trap", 6: "bolt"})
 	main.run_mode.update_run_ui()
 	_expect_true(main.run_mode.run_terrain_label.visible, "the terrain legend should show")
+	main.layout.fit()  # the game does this a frame later
 	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
 	var design := _design_viewport()
 	_expect_true(needed.y + 16.0 <= design.y,
@@ -2823,6 +2886,9 @@ func _select_mnk(main: Node, rows: int, cols: int, k: int) -> void:
 # opponent replies instantly in tests, so a test can make a move and check
 # the reply on the next line; a test that needs it slow sets the delay back.
 func _make_main(root: Window) -> Node:
+	# Headless windows start out tiny; use the wide layout's design size. The
+	# compact layout's tests change it once they're under way.
+	root.size = Vector2i(_design_viewport())
 	var scene: PackedScene = load("res://Main.tscn")
 	var main: Node = scene.instantiate()
 	root.add_child(main)

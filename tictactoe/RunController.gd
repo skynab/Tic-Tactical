@@ -125,7 +125,7 @@ var _closing_countdown := 0
 var _closing_rng := RandomNumberGenerator.new()
 const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
 # Height of an item button, and so of the item bar.
-const ITEM_BUTTON_HEIGHT := 34
+const ITEM_BUTTON_HEIGHT := 40
 
 # ---- The map, and its shops, events and rests ----
 var map_overlay: Control
@@ -1069,22 +1069,22 @@ func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Cont
 	title.text = RunState.reward_title(reward)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if row else HORIZONTAL_ALIGNMENT_CENTER
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.custom_minimum_size = Vector2(160, 0)
-	title.add_theme_font_size_override("font_size", main.layout.text_px(15))
+	title.custom_minimum_size = Vector2(160 if row else 205, 0)
+	title.add_theme_font_size_override("font_size", main.layout.text_px(18))
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	words.add_child(title)
 
 	var desc := Label.new()
 	desc.text = run.reward_text(reward, next)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(160, 0)
+	desc.custom_minimum_size = Vector2(160 if row else 205, 0)
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc.add_theme_font_size_override("font_size", main.layout.text_px(13))
+	desc.add_theme_font_size_override("font_size", main.layout.text_px(16))
 	words.add_child(desc)
 
 	var take := Button.new()
 	take.text = "Take"
-	take.add_theme_font_size_override("font_size", main.layout.text_px(15))
+	take.add_theme_font_size_override("font_size", main.layout.text_px(18))
 	if row:
 		take.custom_minimum_size = Vector2(76, 0)
 	take.pressed.connect(_take_reward.bind(index))
@@ -1178,8 +1178,8 @@ func _build_map_rows() -> void:
 func _map_chip(text: String, lit: bool, dim: bool, clickable: bool, on_press: Callable) -> Control:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(152, ScreenLayout.TOUCH_HEIGHT) if main.layout.compact else Vector2(150, 34)
-	b.add_theme_font_size_override("font_size", 15 if main.layout.compact else 14)
+	b.custom_minimum_size = Vector2(152, ScreenLayout.TOUCH_HEIGHT) if main.layout.compact else Vector2(170, 40)
+	b.add_theme_font_size_override("font_size", 16 if main.layout.compact else 17)
 	b.disabled = not clickable
 	if clickable:
 		b.pressed.connect(on_press)
@@ -1248,15 +1248,15 @@ func _add_node_option(headline: String, detail: String, button_text: String, ena
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var head := Label.new()
 	head.text = headline
-	head.add_theme_font_size_override("font_size", main.layout.text_px(15))
+	head.add_theme_font_size_override("font_size", main.layout.text_px(18))
 	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
 	words.add_child(head)
 	if detail != "":
 		var body := Label.new()
 		body.text = detail
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(340 if main.layout.compact else 400, 0)
-		body.add_theme_font_size_override("font_size", main.layout.text_px(12))
+		body.custom_minimum_size = Vector2(340 if main.layout.compact else 480, 0)
+		body.add_theme_font_size_override("font_size", main.layout.text_px(16))
 		body.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 		words.add_child(body)
 	row.add_child(words)
@@ -1541,7 +1541,7 @@ func update_items_ui() -> void:
 			b.text = "Cancel %s" % info["name"]
 		b.tooltip_text = String(info["text"])
 		b.custom_minimum_size = Vector2(0, height)
-		b.add_theme_font_size_override("font_size", main.layout.text_px(14))
+		b.add_theme_font_size_override("font_size", main.layout.text_px(17))
 		b.disabled = not my_turn or not _item_usable(id)
 		b.pressed.connect(_on_item_pressed.bind(id))
 		items_row.add_child(b)

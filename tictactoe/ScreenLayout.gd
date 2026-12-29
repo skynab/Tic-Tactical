@@ -1,32 +1,42 @@
 class_name ScreenLayout
 extends Node
 
-# Fits the game to the screen: grows the board into the space it has, and
-# switches to a phone layout ("compact") on tall, narrow screens.
+# Fits the game to the screen. There are two layouts:
+#   wide    — the board on the right, and everything else (score, run readout,
+#             items, online play, buttons) in a side panel on the left.
+#   compact — one column, for phones and other tall windows.
 #
-# The stretch settings scale one design size to the window, so on a phone the
-# desktop design comes out at about half size. The compact layout is designed
-# for a narrower screen instead, which draws everything larger, and rearranges
-# what doesn't fit: see _apply. Main owns one of these; RunController asks it
-# about `compact` when it builds cards, shop rows and the map, and both open
+# The stretch settings scale one design size to the window, so the closer a
+# layout's shape is to the window's, the larger everything is drawn. A single
+# tall column on a landscape screen comes out at half size with both sides
+# empty, which is why there are two. Main owns one of these; RunController asks
+# it about `compact` when it builds cards, shop rows and the map, and both open
 # their dialogs through `popup`.
 
-# The design size on a phone; project.godot has the one for everything else.
+# The design size of the compact layout; project.godot has the wide one's.
 const COMPACT_SIZE := Vector2i(520, 860)
-# Windows narrower than this, as width over height, are phone-shaped. Phones
-# run from 0.46 to about 0.65 with the browser's own bars showing.
-const COMPACT_ASPECT := 0.7
-# The widest a dialog's contents can be on a phone.
+# Windows narrower than this, as width over height, get the compact layout.
+const COMPACT_ASPECT := 1.1
+# The widest a dialog's contents can be in the compact layout.
 const COMPACT_CONTENT := 480
-# How much larger small text gets on a phone.
-const COMPACT_TEXT := 3
+# How much larger text of up to SMALL_TEXT gets there, since phones draw the
+# layout at about three quarters size.
+const COMPACT_TEXT := 1
+const SMALL_TEXT := 19
+# Buttons, dropdowns and number boxes, which don't set a size of their own.
+const DEFAULT_TEXT := 18
+# The wide layout's side panel, and the most width the panel and board spread
+# over before the pair is centered instead.
+const SIDE_WIDTH := 470
+const WIDE_GROUP := 1240
+const MARGIN := 8
 const TOUCH_HEIGHT := 44
 const GAP := 8
 # Height a dialog needs besides its contents: title bar, buttons, margins.
-const DIALOG_FRAME := 130
+const DIALOG_FRAME := 140
 const MIN_CELL := 28
 const MAX_CELL := 170
-# On a phone, a run's build readout folds behind a Details button rather than
+# In the compact layout, a run's build readout folds behind a Details button rather than
 # squeeze the cells below this, about the smallest that's easy to tap.
 const MIN_TOUCH_CELL := 56
 
@@ -37,9 +47,32 @@ var build_folded := false
 var _fit_queued := false
 var _details_button: Button
 var _details_dialog: AcceptDialog
+# The wide layout's panel; the run's build readout scrolls inside it if a long
+# one runs out of room.
+var _side: VBoxContainer
+var _side_scroll: ScrollContainer
+# The column's rows in their scene order, to put back for the compact layout.
+var _rows: Array[Node] = []
+var _applied := false
 
 func setup(owner_main: Main) -> void:
 	main = owner_main
+	var theme := Theme.new()
+	theme.default_font_size = DEFAULT_TEXT
+	main.theme = theme
+	_rows = _vbox().get_children()
+	_side = VBoxContainer.new()
+	_side.name = "Side"
+	_side.anchor_bottom = 1.0
+	_side.offset_top = MARGIN
+	_side.offset_bottom = -MARGIN
+	_side.add_theme_constant_override("separation", 10)
+	main.add_child(_side)
+	main.move_child(_side, _vbox().get_index() + 1)
+	_side_scroll = ScrollContainer.new()
+	_side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_side.add_child(_side_scroll)
 	_details_button = Button.new()
 	_details_button.text = "Details"
 	_details_button.visible = false
@@ -69,13 +102,14 @@ static func design_size() -> Vector2i:
 # The window changed size (a phone turned round, a browser resized).
 func update() -> void:
 	var want := is_phone_shape(get_window().size)
-	if want != compact:
+	if want != compact or not _applied:
+		_applied = true
 		_apply(want)
 	queue_fit()
 
-# A text size for the current layout, from the desktop one.
+# A text size for the current layout, from the wide one's.
 func text_px(px: int) -> int:
-	return px + COMPACT_TEXT if compact else px
+	return px + COMPACT_TEXT if compact and px <= SMALL_TEXT else px
 
 # ---------------------------------------------------------------------------
 # The two layouts
@@ -85,18 +119,14 @@ func _apply(on: bool) -> void:
 	compact = on
 	get_window().content_scale_size = COMPACT_SIZE if on else design_size()
 	var vbox := _vbox()
-	vbox.add_theme_constant_override("separation", 5 if on else 4)
+	vbox.add_theme_constant_override("separation", 5)
+	_place_rows()
 
-	# Small text up, and nothing wider than the screen.
-	for label in vbox.find_children("*", "Label", true, false):
-		_scale_text(label)
-	_scale_text(main.mp_toggle)
-	_scale_text(main.run_mode.run_map_button)
 	for control in main.find_children("*", "Control", true, false):
+		_scale_text(control)
 		_limit_width(control)
 
-	# Arrows left and points sit either side of the turn boxes, rather than
-	# taking two rows of their own.
+	# Arrows left and points sit either side of the turn boxes.
 	var turn_row: HBoxContainer = main.get_node("VBox/TurnIndicatorRow")
 	turn_row.add_theme_constant_override("separation", 10 if on else 20)
 	for side in ["X", "O"]:
@@ -107,66 +137,89 @@ func _apply(on: bool) -> void:
 			column.alignment = BoxContainer.ALIGNMENT_CENTER
 			column.add_theme_constant_override("separation", 0)
 			turn_row.add_child(column)
-		column.visible = on
-		column.custom_minimum_size.x = 130
-		var arrows: Label = main.shift_remaining_x if side == "X" else main.shift_remaining_o
-		var points: Label = main.points_label_x if side == "X" else main.points_label_o
-		arrows.reparent(column if on else main.get_node("VBox/ShiftRemainingRow"), false)
-		points.reparent(column if on else main.points_row, false)
-		for label in [arrows, points]:
-			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if on and side == "X" else HORIZONTAL_ALIGNMENT_LEFT
+			var arrows: Label = main.shift_remaining_x if side == "X" else main.shift_remaining_o
+			var points: Label = main.points_label_x if side == "X" else main.points_label_o
+			for label in [arrows, points]:
+				label.reparent(column, false)
+				label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if side == "X" else HORIZONTAL_ALIGNMENT_LEFT
+		column.custom_minimum_size.x = 130 if on else 170
 	turn_row.move_child(turn_row.get_node("StatsX"), 0)
-	main.get_node("VBox/ShiftRemainingRow").visible = not on
+	main.get_node("VBox/ShiftRemainingRow").visible = false
 	_sync_points()
 	main._refresh_turn_indicator()
 
 	# Two lines are kept for the status, so a long one can wrap without
 	# moving the board.
 	var status: Label = main.status_label
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if on else TextServer.AUTOWRAP_OFF
-	status.size_flags_horizontal = Control.SIZE_FILL if on else Control.SIZE_SHRINK_CENTER
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.size_flags_horizontal = Control.SIZE_FILL
 	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	status.custom_minimum_size.y = 60 if on else 0
-	main.get_node("VBox/Title").add_theme_font_size_override("font_size", 28 if on else 36)
+	status.custom_minimum_size.y = 64
+	# Until it's been given its width it wraps at every letter; don't let that
+	# height squeeze the board.
+	status.max_lines_visible = 3
+	(main.get_node("%Title") as Label).add_theme_font_size_override("font_size", 28 if on else 40)
 
-	# Spare height goes above and below the board, which leaves the buttons at
-	# the bottom, by your thumb.
+	# In the column, spare height goes above and below the board, which leaves
+	# the buttons at the bottom, by your thumb.
 	for spacer in ["Spacer2b", "Spacer3"]:
-		main.get_node("VBox/" + spacer).size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+		main.get_node("VBox/" + spacer).size_flags_vertical = Control.SIZE_EXPAND_FILL
+		main.get_node("VBox/" + spacer).visible = on
 	for spacer in ["Spacer1", "Spacer1b", "Spacer2", "Spacer4", "Spacer5"]:
-		main.get_node("VBox/" + spacer).visible = not on
+		main.get_node("VBox/" + spacer).visible = false
 
-	# The buttons along the bottom share the width.
-	var row: HBoxContainer = main.get_node("VBox/ButtonRow")
-	row.size_flags_horizontal = Control.SIZE_FILL if on else Control.SIZE_SHRINK_CENTER
-	row.add_theme_constant_override("separation", 6 if on else 16)
+	# The buttons share the width: one line of four, or two of two.
+	var row: GridContainer = main.get_node("%ButtonRow")
+	row.columns = 4 if on else 2
+	row.size_flags_horizontal = Control.SIZE_FILL
+	row.add_theme_constant_override("h_separation", 6 if on else 10)
+	row.add_theme_constant_override("v_separation", 10)
 	for button in row.get_children():
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
-		button.custom_minimum_size = Vector2(0, 56) if on else Vector2(120 if button == main.sound_button else 140, 44)
-		button.add_theme_font_size_override("font_size", 16 if on else 18)
-	main.mp_lobby_edit.custom_minimum_size.x = 150 if on else 220
-	main.mp_toggle.custom_minimum_size.y = TOUCH_HEIGHT if on else 32
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size = Vector2(0, 56 if on else 50)
+		button.add_theme_font_size_override("font_size", 17 if on else 19)
+	main.mp_lobby_edit.custom_minimum_size.x = 150 if on else 180
+	main.mp_toggle.custom_minimum_size.y = TOUCH_HEIGHT if on else 36
+	var box := main.get_node("ConfigDialog/ConfigScroll/ConfigBox/Columns")
+	box.vertical = on
 	# Tight enough that each number box stays on the line with its label.
 	main.mnk_row.add_theme_constant_override("h_separation", 3 if on else 8)
-	main.get_node("ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow").add_theme_constant_override("h_separation", 3 if on else 10)
+	box.get_node("Left/WinRuleRow").add_theme_constant_override("h_separation", 3 if on else 10)
 	main.win_mode_option.custom_minimum_size.x = 165 if on else 190
-	main.get_node("ConfigDialog/ConfigScroll/ConfigBox/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
-	# Two tiles to a line, or one on a phone.
-	main.get_node("ConfigDialog/ConfigScroll/ConfigBox/TileGrid").columns = 4 if on else 8
-	main.run_mode.run_map_button.custom_minimum_size = Vector2(72, 40) if on else Vector2(56, 26)
+	box.get_node("Right/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
+	# Two tiles to a line, or one in the compact layout.
+	box.get_node("Left/TileGrid").columns = 4 if on else 8
+	main.run_mode.run_map_button.custom_minimum_size = Vector2(72, 40)
 	sync_run()
 	main.run_mode.relayout()
 
-# On a phone a run's own bar takes the place of the title and the tally of
-# rounds won, which leaves the room to the board.
+# Everything but the board and what goes with it lives in the side panel in the
+# wide layout, and in the column, in its scene order, in the compact one.
+func _place_rows() -> void:
+	var run: RunController = main.run_mode
+	_side.visible = not compact
+	if compact:
+		for i in range(_rows.size()):
+			if _rows[i].get_parent() != _vbox():
+				_rows[i].reparent(_vbox(), false)
+			_vbox().move_child(_rows[i], i)
+		return
+	run.run_build.reparent(_side_scroll, false)
+	var above := [main.get_node("%Title"), main.get_node("%ScoreContainer"), run.run_row, run.items_row]
+	var below := [main.mp_toggle, main.get_node("%MPRow"), main.mp_status_label, main.get_node("%ButtonRow")]
+	for node in above + below:
+		node.reparent(_side, false)
+	_side.move_child(_side_scroll, above.size())
+
+# A run's own bar takes the place of the title and the tally of rounds won.
 func sync_run() -> void:
-	var show := not (compact and main.run_mode.is_active())
-	main.get_node("VBox/Title").visible = show
-	main.get_node("VBox/ScoreContainer").visible = show
+	var show: bool = not main.run_mode.is_active()
+	main.get_node("%Title").visible = show
+	main.get_node("%ScoreContainer").visible = show
 
 func _sync_points() -> void:
 	for label in [main.points_label_x, main.points_label_o]:
-		label.visible = main.points_row.visible or not compact
+		label.visible = main.win_mode == Main.WinMode.POINTS
 
 func _scale_text(control: Control) -> void:
 	if not control.has_theme_font_size_override("font_size"):
@@ -174,7 +227,7 @@ func _scale_text(control: Control) -> void:
 	if not control.has_meta("text_px"):
 		control.set_meta("text_px", control.get_theme_font_size("font_size"))
 	var px := int(control.get_meta("text_px"))
-	if px <= 16:
+	if px <= SMALL_TEXT:
 		control.add_theme_font_size_override("font_size", text_px(px))
 
 func _limit_width(control: Control) -> void:
@@ -211,7 +264,23 @@ func _on_content_grew() -> void:
 # The screen, less the margin round the layout. Not the VBox's own size: that
 # stretches past the screen when what's in it is too big.
 func _room() -> Vector2:
-	return main.get_viewport_rect().size - Vector2(16, 16)
+	var room := main.get_viewport_rect().size - Vector2(2 * MARGIN, 2 * MARGIN)
+	if not compact:
+		room.x = minf(room.x, WIDE_GROUP) - SIDE_WIDTH - 2 * MARGIN
+	return room
+
+# Put the side panel and the board next to each other, centered as a pair.
+func _place_columns() -> void:
+	var vbox := _vbox()
+	if compact:
+		vbox.offset_left = MARGIN
+		vbox.offset_right = -MARGIN
+		return
+	var spare := maxf(0.0, main.get_viewport_rect().size.x - 2 * MARGIN - WIDE_GROUP) / 2
+	_side.offset_left = MARGIN + spare
+	_side.offset_right = _side.offset_left + SIDE_WIDTH
+	vbox.offset_left = _side.offset_right + 2 * MARGIN
+	vbox.offset_right = -MARGIN - spare
 
 # Make the cells as large as the space around everything else allows.
 func fit() -> void:
@@ -219,6 +288,7 @@ func fit() -> void:
 		return
 	var vbox := _vbox()
 	var grid: GridContainer = main.grid_container
+	_place_columns()
 	_fold_build()
 	var other := vbox.get_combined_minimum_size().y - grid.get_combined_minimum_size().y
 	var px := cell_size(_room() - Vector2(2.0 * (main.shift_left_button.size.x + GAP), other),

@@ -34,12 +34,12 @@ func set_size_px(px: int) -> void:
 func _size_corners() -> void:
 	var px := custom_minimum_size.y
 	if bonus_icon != null:
-		var star := clampi(int(px * 0.2), 12, 26)
+		var star := clampi(int(px * 0.22), 14, 30)
 		bonus_icon.add_theme_font_size_override("font_size", star)
 		bonus_icon.offset_left = -star - 5.0
 		bonus_icon.offset_bottom = star + 6.0
 	if tile_label != null:
-		var tag := clampi(int(px * 0.15), 10, 18)
+		var tag := clampi(int(px * 0.18), 12, 22)
 		tile_label.add_theme_font_size_override("font_size", tag)
 		tile_label.offset_top = -tag - 8.0
 
@@ -223,7 +223,7 @@ func set_tile(kind: String, tooltip: String = "") -> void:
 		tile_label.anchor_top = 1.0
 		tile_label.anchor_bottom = 1.0
 		tile_label.offset_left = 6.0
-		tile_label.offset_right = 40.0
+		tile_label.offset_right = 60.0
 		tile_label.offset_top = -20.0
 		tile_label.offset_bottom = -3.0
 		add_child(tile_label)

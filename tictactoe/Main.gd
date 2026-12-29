@@ -344,13 +344,13 @@ func _ready() -> void:
 	# controls to the currently-applied state so stray edits don't leak.
 	config_dialog.canceled.connect(_sync_ui_to_applied_state)
 
-	shift_limit_spin = $ConfigDialog/ConfigScroll/ConfigBox/ShiftLimitRow/ShiftLimitSpinBox
+	shift_limit_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ShiftLimitRow/ShiftLimitSpinBox
 	shift_remaining_x = $VBox/ShiftRemainingRow/ShiftRemainingX
 	shift_remaining_o = $VBox/ShiftRemainingRow/ShiftRemainingO
 	max_shifts = int(shift_limit_spin.value)
 	shifts_left = {1: max_shifts, 2: max_shifts}
 
-	grid_size_option = $ConfigDialog/ConfigScroll/ConfigBox/GridSizeRow/GridSizeOption
+	grid_size_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/GridSizeRow/GridSizeOption
 	grid_size_option.clear()
 	grid_size_option.add_item("3x3", GridMode.THREE)
 	grid_size_option.add_item("4x4", GridMode.FOUR)
@@ -359,23 +359,23 @@ func _ready() -> void:
 	grid_size_option.select(grid_size_option.get_item_index(grid_mode))
 	grid_size_option.item_selected.connect(_on_grid_size_selected)
 
-	mnk_row = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow
-	mnk_m_spin = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow/MSpin
-	mnk_n_spin = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow/NSpin
-	mnk_k_spin = $ConfigDialog/ConfigScroll/ConfigBox/MNKRow/KSpin
+	mnk_row = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow
+	mnk_m_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow/MSpin
+	mnk_n_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow/NSpin
+	mnk_k_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow/KSpin
 	_refresh_mnk_row_visibility()
 
-	bonus_option = $ConfigDialog/ConfigScroll/ConfigBox/BonusRow/BonusOption
+	bonus_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/BonusRow/BonusOption
 	bonus_option.clear()
 	bonus_option.add_item("Off", BonusMode.OFF)
 	bonus_option.add_item("Corners", BonusMode.CORNERS)
 	bonus_option.add_item("Random", BonusMode.RANDOM)
 	bonus_option.select(bonus_option.get_item_index(bonus_mode))
 
-	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
+	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
 	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
 
-	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/OpponentRow/OpponentOption
+	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow/OpponentOption
 	opponent_option.clear()
 	opponent_option.add_item("Human (hot-seat)", Opponent.HUMAN)
 	opponent_option.add_item("Computer: Easy", Opponent.EASY)
@@ -388,18 +388,18 @@ func _ready() -> void:
 	points_label_o = $VBox/PointsRow/PointsO
 
 	# Win-condition / scoring controls.
-	win_mode_option = $ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow/WinModeOption
+	win_mode_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/WinModeOption
 	win_mode_option.clear()
 	win_mode_option.add_item("First win condition", WinMode.FIRST)
 	win_mode_option.add_item("Points target", WinMode.POINTS)
 	win_mode_option.select(win_mode_option.get_item_index(win_mode))
 	win_mode_option.item_selected.connect(_on_win_mode_selected)
-	points_target_label = $ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow/PointsTargetLabel
-	points_target_spin = $ConfigDialog/ConfigScroll/ConfigBox/WinRuleRow/PointsTargetSpinBox
+	points_target_label = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/PointsTargetLabel
+	points_target_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/PointsTargetSpinBox
 	points_target_spin.value = float(points_target)
 	pattern_warn_label = $ConfigDialog/ConfigScroll/ConfigBox/PatternWarnRow/PatternWarnLabel
 
-	var grid := $ConfigDialog/ConfigScroll/ConfigBox/PatternGrid
+	var grid := $ConfigDialog/ConfigScroll/ConfigBox/Columns/Right/PatternGrid
 	pattern_controls = {
 		GameLogic.KIND_LINE: {
 			"check": grid.get_node("LineCheck"),
@@ -1429,17 +1429,17 @@ func _win_rule_warning() -> String:
 const TILE_HINTS := {
 	GameLogic.TILE_WALL: "stops slides",
 	GameLogic.TILE_PIT: "swallows pieces",
-	GameLogic.TILE_VOID: "missing square",
-	GameLogic.TILE_ICE: "pieces keep sliding",
-	GameLogic.TILE_GOLD: "+1 to shapes on it",
-	GameLogic.TILE_TRAP: "gives a point away",
-	GameLogic.TILE_BOLT: "holds its piece still",
+	GameLogic.TILE_VOID: "no square",
+	GameLogic.TILE_ICE: "slides go on",
+	GameLogic.TILE_GOLD: "+1 per shape",
+	GameLogic.TILE_TRAP: "costs a point",
+	GameLogic.TILE_BOLT: "holds its piece",
 }
 const MAX_TILES_EACH := 40
 
 # One swatch, name, count and hint per kind of tile.
 func _build_tile_controls() -> void:
-	var grid: GridContainer = $ConfigDialog/ConfigScroll/ConfigBox/TileGrid
+	var grid: GridContainer = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/TileGrid
 	for kind in GameLogic.TILE_NAMES:
 		var swatch := Panel.new()
 		swatch.custom_minimum_size = Vector2(22, 22)
@@ -1454,16 +1454,16 @@ func _build_tile_controls() -> void:
 		swatch.add_theme_stylebox_override("panel", style)
 		var name_label := Label.new()
 		name_label.text = GameLogic.TILE_NAMES[kind]
-		name_label.add_theme_font_size_override("font_size", 14)
+		name_label.add_theme_font_size_override("font_size", 17)
 		var spin := SpinBox.new()
 		spin.name = String(GameLogic.TILE_NAMES[kind]) + "CountSpin"
 		spin.max_value = MAX_TILES_EACH
 		spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
 		var hint := Label.new()
 		hint.text = TILE_HINTS[kind]
-		hint.custom_minimum_size.x = 125
-		hint.add_theme_font_size_override("font_size", 12)
-		hint.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+		hint.custom_minimum_size.x = 118
+		hint.add_theme_font_size_override("font_size", 15)
+		hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
 		for control in [swatch, name_label, spin, hint]:
 			control.tooltip_text = GameLogic.TILE_TEXT[kind]
 			if control != spin:
@@ -1525,7 +1525,7 @@ func _tile_warning(total: int) -> String:
 		return "Special tiles: that's more than the board's %d squares, so some will be left out." % total
 	if (int(win_mode_option.get_selected_id()) == WinMode.FIRST
 			and (counts.has(GameLogic.TILE_GOLD) or counts.has(GameLogic.TILE_TRAP))):
-		return "Gold and traps only change points, so they need \"Round ends on\" set to Points target."
+		return "Gold and traps only change points, so they need \"Ends on\" set to Points target."
 	return ""
 
 # ---------------------------------------------------------------------------
@@ -1762,7 +1762,7 @@ func _refresh_turn_indicator() -> void:
 func _label_turn_chips(x_text: String, o_text: String) -> void:
 	var labeled := x_text.length() > 1 or o_text.length() > 1
 	var small := layout != null and layout.compact
-	var font_px := 20 if labeled else (30 if small else 36)
+	var font_px := 22 if labeled else (30 if small else 36)
 	var chip := Vector2(94 if small and labeled else 108 if labeled else 70, 54 if small else 70)
 	turn_x_label.text = x_text
 	turn_o_label.text = o_text
@@ -2176,7 +2176,7 @@ func _refresh_mp_section() -> void:
 	var open := mp_toggle.button_pressed
 	mp_toggle.visible = not run_active
 	mp_toggle.text = ("▼" if open else "▶") + " Online play"
-	$VBox/MPRow.visible = open and not run_active
+	%MPRow.visible = open and not run_active
 	mp_status_label.visible = open and not run_active
 	if layout != null:
 		layout.queue_fit()
@@ -2225,6 +2225,6 @@ func _update_mp_ui() -> void:
 	# A connected game is always two people, so the opponent can't be changed.
 	if opponent_option != null:
 		opponent_option.disabled = multiplayer_enabled
-	$VBox/ButtonRow/RestartButton.disabled = client_locked or run_active
-	$VBox/ButtonRow/ResetScoresButton.disabled = client_locked or run_active
+	%RestartButton.disabled = client_locked or run_active
+	%ResetScoresButton.disabled = client_locked or run_active
 	run_mode.update_run_button(in_lobby)
