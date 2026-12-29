@@ -705,6 +705,15 @@ func describe(spec: Dictionary) -> String:
 		for kind in spec["shared"]:
 			names.append(GameLogic.KIND_NAMES.get(kind, kind))
 		text += "\nYou score these here too: %s." % ", ".join(names)
+	# Squares and diamonds count for you on the shared boards and then stop, so
+	# say so.
+	var mine := player_shape_config(spec)
+	var theirs: Array = []
+	for kind in computer_shape_config(spec):
+		if not mine.has(kind):
+			theirs.append(GameLogic.KIND_NAMES.get(kind, kind))
+	if not theirs.is_empty():
+		text += "\nOnly the computer scores: %s." % ", ".join(theirs)
 	var terrain := terrain_summary(spec)
 	if terrain != "":
 		text += "\nTerrain: %s." % terrain

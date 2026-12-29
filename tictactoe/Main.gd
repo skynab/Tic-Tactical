@@ -691,6 +691,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			"next": 3 - current_player if advance_turn else current_player,
 			"wrap": run_mode.wrap_players(),
 		}, placed_cell)
+	var placed := placed_cell
 	placed_cell = -1
 	round_points = result["points"]
 	claimed_patterns = result["claimed"]
@@ -702,6 +703,10 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
 		board_fx.play_score(GameLogic.pattern_cells(entry["pattern"]), int(entry["player"]),
 			GameLogic.pattern_points(entry["pattern"]))
+	# A shape you finished that pays nothing says why.
+	var unscored := run_mode.unscored_note(mover, placed, result["awarded"])
+	if unscored != "":
+		notes.append(unscored)
 	# What a run adds once the board is scored: the Banker's toll, Momentum
 	# handing back an arrow that scored.
 	notes.append_array(run_mode.after_scoring(mover, points_before, by_shift))

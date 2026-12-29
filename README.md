@@ -213,6 +213,7 @@ separate small Node.js service used only for online play.
   | **Diamond** | 2 | Four matching marks directly above, below, left, and right of a single center cell (the center itself isn't part of it). |
 
   Notes on how they score:
+  - **In a run, a finished shape that pays nothing says why** in the status line: it isn't one of your shapes this round (2x2 squares and diamonds count for you on the two 4x4 boards, and after that only if you've picked them up), it touches a copy that has already paid, or the Crooked Lines curse rules it out. The preview of the next round lists the shapes only the computer scores.
   - **Side squares pays once however many sides you hold.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
   - **A longer run pays per K-window.** With K=3, a 5-in-a-row contains three distinct 3-windows and pays for each. Extending a line is rewarded rather than ignored.
   - **The same shape doesn't pay twice, but a rebuilt one does.** Sliding a line off its cells and back on with the arrows earns nothing the second time; sliding it to a *new* position is a different shape and does pay. Once a shape that paid has been broken up (your opponent slid it away, say), finishing it again in the same place with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.

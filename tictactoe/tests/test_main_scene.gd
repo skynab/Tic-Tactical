@@ -29,6 +29,8 @@ func run_all(root: Window) -> Array:
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
 	test_square_rebuilt_after_a_shift_pays(root)
+	test_shapes_built_off_a_four_in_a_row(root)
+	test_unscored_shapes_say_why(root)
 	test_quake_keeps_the_score_note(root)
 	test_full_board_waits_for_arrows(root)
 	test_computer_plays_on_after_a_full_board(root)
@@ -308,6 +310,58 @@ func test_square_rebuilt_after_a_shift_pays(root: Window) -> void:
 	main._on_cell_pressed(8)
 	main._on_cell_pressed(4)
 	_expect_eq(main.round_points[1], 4, "the rebuilt square should pay again")
+	_free_main(root, main)
+
+# A run on round `index` with a clear, plain board, holding the L shape.
+func _shape_round(root: Window, index: int) -> Node:
+	var main := _make_run_main(root, 77)
+	main.run_mode.run.round_index = index
+	main.run_mode.run.shapes["l_shape"] = 0
+	main.run_mode._start_run_round()
+	main.run_mode.boss_rule = ""
+	main.run_mode.rival = ""
+	main.points_target = 999
+	main.bonus_armed.clear()
+	main.ai_move_delay = 1000.0
+	return main
+
+# Marks that made a four in a row still count towards an L or a square, from
+# any position along it.
+func test_shapes_built_off_a_four_in_a_row(root: Window) -> void:
+	for foot in range(4):
+		var main := _shape_round(root, 1)
+		main.board = [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+		main._refresh_cells()
+		main._on_cell_pressed(3)
+		_expect_true(main.last_score_note.contains("In a row"), "the four in a row should score")
+		main.current_player = 1
+		main._on_cell_pressed(4 + foot)
+		_expect_true(main.last_score_note.contains("L shape"), "an L off the four at %d should score: %s" % [foot, main.last_score_note])
+		main.current_player = 1
+		main._on_cell_pressed(4 + (foot + 1 if foot < 3 else 2))
+		_expect_true(main.last_score_note.contains("2x2 square"), "a square off the four at %d should score: %s" % [foot, main.last_score_note])
+		_free_main(root, main)
+
+func test_unscored_shapes_say_why(root: Window) -> void:
+	# The Donut: squares are the computer's only, unless you've picked them up.
+	var main := _shape_round(root, 3)
+	_expect_true(main.run_mode.run.describe(main.run_mode.run.current_round()).contains("Only the computer scores: 2x2 square"),
+		"the preview should say squares aren't yours")
+	main.board[0] = 1; main.board[1] = 1; main.board[5] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(6)
+	_expect_eq(main.round_points[1], 0, "a square shouldn't pay you here")
+	_expect_true(main.last_score_note.contains("2x2 square: not one of your shapes"), "and it should say why: %s" % main.last_score_note)
+	_free_main(root, main)
+	# An L that shares a mark with one that has paid.
+	main = _shape_round(root, 3)
+	main.board[0] = 1; main.board[5] = 1; main.board[10] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(11)
+	_expect_true(main.last_score_note.contains("L shape"), "the first L should pay: %s" % main.last_score_note)
+	main.current_player = 1
+	main._on_cell_pressed(1)
+	_expect_true(main.last_score_note.contains("L shape: touches one already paid"), "the second should say why not: %s" % main.last_score_note)
 	_free_main(root, main)
 
 # A Quake right after a move that scored adds to the note about it.

@@ -376,6 +376,33 @@ func after_scoring(mover: int, before: Dictionary, by_shift: bool) -> Array:
 		notes.append("Momentum: arrow back")
 	return notes
 
+# Why a shape `mover` has just finished with a mark on `placed` paid nothing,
+# or "" when there's nothing to explain. Without it, a shape the computer
+# scores and you don't, or an L touching one that has paid, looks like a bug.
+func unscored_note(mover: int, placed: int, awarded: Array) -> String:
+	if run == null or mover != RunState.PLAYER or placed < 0:
+		return ""
+	var paid: Dictionary = {}
+	for entry in awarded:
+		if int(entry["player"]) == mover:
+			paid[String(entry["pattern"]["kind"])] = true
+	var mine: Dictionary = round_shape_configs.get(mover, {})
+	for pattern in main.win_patterns:
+		var kind := String(pattern["kind"])
+		var cells := GameLogic.pattern_cells(pattern)
+		if paid.has(kind) or not cells.has(placed):
+			continue
+		if not cells.all(func(idx): return int(main.board[idx]) == mover):
+			continue
+		var shape := GameLogic.pattern_name(pattern)
+		if GameLogic.pattern_player(pattern) == mover:
+			return "%s: touches one already paid" % shape
+		if not mine.has(kind):
+			return "%s: not one of your shapes this round" % shape
+		if run.has_curse("crooked") and GameLogic.is_diagonal_line(pattern, main.grid_cols):
+			return "Crooked Lines: diagonals don't count"
+	return ""
+
 # The turn has just passed to Main's current_player. Returns true when a boss
 # rule went off and re-scored the board (the Quake's lurch, a Closing In
 # wall): that has already finished the turn, so Main stops there.
