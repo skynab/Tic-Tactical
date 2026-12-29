@@ -42,6 +42,9 @@ var unlocks: Array = []
 var tier_unlocked: int = 0
 # Daily runs: "YYYY-MM-DD" -> best score that day.
 var daily: Dictionary = {}
+# Whether to show a run's info on the board screen: "show", "hide", or "" to
+# show it wherever there's room.
+var run_info: String = ""
 
 # The profile file this session should use.
 static func session_path() -> String:
@@ -67,6 +70,7 @@ static func open(file: String = "") -> Profile:
 	profile.tier_unlocked = clampi(int(cfg.get_value(SECTION, "tier_unlocked", 0)), 0, RunState.TIERS.size() - 1)
 	var saved_daily: Variant = cfg.get_value(SECTION, "daily", {})
 	profile.daily = (saved_daily as Dictionary).duplicate() if saved_daily is Dictionary else {}
+	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
 	return profile
 
 func save() -> Error:
@@ -79,6 +83,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "unlocks", unlocks)
 	cfg.set_value(SECTION, "tier_unlocked", tier_unlocked)
 	cfg.set_value(SECTION, "daily", daily)
+	cfg.set_value(SECTION, "run_info", run_info)
 	return cfg.save(path)
 
 # ---------------------------------------------------------------------------

@@ -36,17 +36,18 @@ const GAP := 8
 const DIALOG_FRAME := 140
 const MIN_CELL := 28
 const MAX_CELL := 170
-# In the compact layout, a run's build readout folds behind a Details button rather than
-# squeeze the cells below this, about the smallest that's easy to tap.
+# In the compact layout, a run's build readout starts out folded away rather
+# than squeeze the cells below this, about the smallest that's easy to tap, or
+# below this share of the size they'd have without it.
 const MIN_TOUCH_CELL := 56
+const MIN_CELL_SHARE := 0.85
 
 var main: Main
 var compact := false
-# True while the run's build readout is folded behind the Details button.
+# True while there's no room for the run's build readout (see RunController's
+# show_info, which the player can overrule).
 var build_folded := false
 var _fit_queued := false
-var _details_button: Button
-var _details_dialog: AcceptDialog
 # The wide layout's panel; the run's build readout scrolls inside it if a long
 # one runs out of room.
 var _side: VBoxContainer
@@ -73,16 +74,6 @@ func setup(owner_main: Main) -> void:
 	_side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_side.add_child(_side_scroll)
-	_details_button = Button.new()
-	_details_button.text = "Details"
-	_details_button.visible = false
-	_details_button.custom_minimum_size = Vector2(84, 40)
-	_details_button.pressed.connect(_show_details)
-	main.run_mode.run_row.add_child(_details_button)
-	_details_dialog = AcceptDialog.new()
-	_details_dialog.title = "This round"
-	_details_dialog.dialog_autowrap = true
-	add_child(_details_dialog)
 	get_window().size_changed.connect(update)
 	_vbox().minimum_size_changed.connect(_on_content_grew)
 	main.points_row.visibility_changed.connect(_sync_points)
@@ -189,7 +180,12 @@ func _apply(on: bool) -> void:
 	box.get_node("Right/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
 	# Two tiles to a line, or one in the compact layout.
 	box.get_node("Left/TileGrid").columns = 4 if on else 8
-	main.run_mode.run_map_button.custom_minimum_size = Vector2(72, 40)
+	main.run_mode.run_map_button.custom_minimum_size = Vector2(64, 40)
+	main.run_mode.rules_button.custom_minimum_size = Vector2(72, 40)
+	main.run_mode.info_button.custom_minimum_size = Vector2(100, 40)
+	main.run_mode.run_row.add_theme_constant_override("h_separation", 10 if on else 18)
+	# On a phone the seed is in the Rules screen instead.
+	main.run_mode.run_seed_label.visible = not on
 	sync_run()
 	main.run_mode.relayout()
 
@@ -300,27 +296,23 @@ func fit() -> void:
 	main.shift_up_button.custom_minimum_size = Vector2(width, TOUCH_HEIGHT)
 	main.shift_down_button.custom_minimum_size = Vector2(width, TOUCH_HEIGHT)
 
-# Fold the run's build readout away if the board needs its room.
+# Fold the run's build readout away if the board needs its room, unless the
+# player has said whether they want it.
 func _fold_build() -> void:
-	var build: Control = main.run_mode.run_build
-	var active: bool = main.run_mode.is_active()
+	var run_mode: RunController = main.run_mode
+	var build: Control = run_mode.run_build
 	build_folded = false
-	if compact and active:
+	if compact and run_mode.is_active() and run_mode.profile.run_info == "":
 		var vbox := _vbox()
+		var height := build.get_combined_minimum_size().y + vbox.get_theme_constant("separation")
 		var other := vbox.get_combined_minimum_size().y - main.grid_container.get_combined_minimum_size().y
-		if not build.visible:
-			other += build.get_combined_minimum_size().y + vbox.get_theme_constant("separation")
-		build_folded = cell_size(Vector2(INF, _room().y - other), main.grid_cols, main.grid_rows) < MIN_TOUCH_CELL
-	build.visible = active and not build_folded
-	_details_button.visible = build_folded
-
-func _show_details() -> void:
-	var lines: Array[String] = []
-	for label in main.run_mode.run_build.get_children():
-		if label is Label and label.visible and label.text != "":
-			lines.append(label.text)
-	_details_dialog.dialog_text = "\n\n".join(lines)
-	popup(_details_dialog)
+		if build.visible:
+			other -= height
+		var room := _room() - Vector2(2.0 * (main.shift_left_button.size.x + GAP), other)
+		var without := cell_size(room, main.grid_cols, main.grid_rows)
+		var with := cell_size(room - Vector2(0, height), main.grid_cols, main.grid_rows)
+		build_folded = with < maxf(MIN_TOUCH_CELL, without * MIN_CELL_SHARE)
+	run_mode.show_info(not build_folded)
 
 # The largest square cell that fits a `cols` x `rows` board in `room`.
 static func cell_size(room: Vector2, cols: int, rows: int) -> int:
@@ -347,8 +339,6 @@ func popup(dialog: AcceptDialog) -> void:
 	_fit_scroll(dialog)
 	dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else wide
 	dialog.popup_centered()
-	if not compact and dialog.find_children("*", "ScrollContainer", false, false).is_empty():
-		return
 	# Wrapped text has its real height now; close up around it.
 	await get_tree().process_frame
 	if is_instance_valid(dialog) and dialog.visible:

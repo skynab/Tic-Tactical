@@ -82,9 +82,11 @@ var _nudge_cell := -1
 var _reward_open := false
 var run_build: VBoxContainer
 var run_you_label: Label
-var run_cpu_label: Label
-var run_relics_label: Label
-var run_terrain_label: Label
+var run_chips: HFlowContainer
+var rules_button: Button
+var info_button: Button
+var rules_dialog: AcceptDialog
+var rules_box: VBoxContainer
 var items_row: HFlowContainer
 var reward_dialog: AcceptDialog
 var reward_intro_label: Label
@@ -101,6 +103,7 @@ var threat_shapes: HFlowContainer
 var threat_dialog: AcceptDialog
 var threat_dialog_text: Label
 var threat_dialog_shapes: HFlowContainer
+var threat_dialog_rule: Label
 
 # ---- Terrain ----
 # The terrain the next New Game should lay down, rolled for each run round.
@@ -200,10 +203,14 @@ func setup(board_owner: Main) -> void:
 	# screen.
 	run_build = main.get_node("VBox/RunBuild")
 	run_you_label = main.get_node("VBox/RunBuild/RunYouLabel")
-	run_cpu_label = main.get_node("VBox/RunBuild/RunCpuLabel")
-	run_relics_label = main.get_node("VBox/RunBuild/RunRelicsLabel")
-	run_terrain_label = main.get_node("VBox/RunBuild/RunTerrainLabel")
-	run_rule_label = main.get_node("VBox/RunBuild/RunRuleLabel")
+	run_chips = main.get_node("VBox/RunBuild/RunChips")
+	run_rule_label = main.get_node("VBox/RunRow/RunRuleLabel")
+	rules_button = main.get_node("VBox/RunRow/RunRulesButton")
+	rules_button.pressed.connect(_show_rules)
+	info_button = main.get_node("VBox/RunRow/RunInfoButton")
+	info_button.pressed.connect(_on_info_pressed)
+	rules_dialog = $RulesDialog
+	rules_box = $RulesDialog/RulesScroll/RulesBox
 	threat_panel = main.get_node("VBox/RunThreat")
 	threat_title = main.get_node("VBox/RunThreat/ThreatBox/ThreatTitle")
 	threat_shapes = main.get_node("VBox/RunThreat/ThreatBox/ThreatShapes")
@@ -218,6 +225,7 @@ func setup(board_owner: Main) -> void:
 	threat_dialog = $ThreatDialog
 	threat_dialog_text = $ThreatDialog/ThreatDialogBox/ThreatDialogText
 	threat_dialog_shapes = $ThreatDialog/ThreatDialogBox/ThreatDialogShapes
+	threat_dialog_rule = $ThreatDialog/ThreatDialogBox/ThreatDialogRule
 	items_row = main.get_node("VBox/ItemsRow")
 	reward_dialog = $RewardDialog
 	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
@@ -604,6 +612,7 @@ func _close_in() -> void:
 		main.cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
 		main.board_fx.play_wall(cell, old_tile)
 		main.bonus_armed.erase(cell)
+		_fill_chips()
 		main.win_patterns = GameLogic.drop_blocked(main.win_patterns, main.tiles)
 		main._refresh_bonus_icons()
 		main._pending_notes.append("A wall rises")
@@ -628,9 +637,7 @@ func _bolt(cell: int) -> void:
 	if int(main.board[cell]) != 0:
 		main.cells[cell].set_mark(int(main.board[cell]))
 	main.board_fx.play_pin(cell)
-	if run_terrain_label != null:
-		run_terrain_label.text = _terrain_legend()
-		run_terrain_label.visible = run_terrain_label.text != ""
+	_fill_chips()
 
 func _roll_quake_dir() -> String:
 	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
@@ -678,26 +685,23 @@ func _near_player_mark(board: Array, index: int) -> bool:
 				return true
 	return false
 
-# The run bar's rival / boss-rule line, with the quake countdown.
+# What's changing turn by turn: the quake or wall countdown, or the Thief's
+# steal. It sits in the run bar, so it shows even with the info hidden.
 func _update_rule_label() -> void:
 	if run_rule_label == null:
 		return
-	var lines: Array = []
-	if run != null and rival != "":
-		lines.append("Rival: %s. %s" % [RunState.RIVALS[rival]["name"], RunState.RIVALS[rival]["text"]])
-		if rival == "thief":
-			lines[-1] += " (%s)" % ("steal ready" if steals_left > 0 else "steal used")
-	if run != null and boss_rule != "":
-		var line := "Boss rule: %s. %s" % [RunState.BOSS_RULES[boss_rule]["name"], RunState.BOSS_RULES[boss_rule]["text"]]
-		if boss_rule == "quake" and not main.game_over:
-			line += " Next: %s in %d turn%s." % [
-				DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _quake_countdown,
-				"" if _quake_countdown == 1 else "s"]
-		if boss_rule == "closing" and not main.game_over:
-			line += " Next wall in %d turn%s." % [_closing_countdown, "" if _closing_countdown == 1 else "s"]
-		lines.append(line)
-	run_rule_label.text = "\n".join(lines)
-	run_rule_label.visible = not lines.is_empty()
+	var text := ""
+	if run != null and rival == "thief":
+		text = "Thief: steal %s" % ("ready" if steals_left > 0 else "used")
+	elif run != null and not main.game_over and boss_rule == "quake":
+		text = "Quake: %s in %s" % [DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _turns_text(_quake_countdown)]
+	elif run != null and not main.game_over and boss_rule == "closing":
+		text = "Next wall in %s" % _turns_text(_closing_countdown)
+	run_rule_label.text = text
+	run_rule_label.visible = text != ""
+
+func _turns_text(n: int) -> String:
+	return "%d turn%s" % [n, "" if n == 1 else "s"]
 
 # ---------------------------------------------------------------------------
 # Starting and ending a run
@@ -892,8 +896,9 @@ func end_run() -> void:
 		run_result_dialog.hide()
 	if reward_dialog != null and reward_dialog.visible:
 		reward_dialog.hide()
-	if threat_dialog != null and threat_dialog.visible:
-		threat_dialog.hide()
+	for dialog in [threat_dialog, rules_dialog]:
+		if dialog != null and dialog.visible:
+			dialog.hide()
 	_choosing = false
 	_node_open = false
 	if map_overlay != null:
@@ -943,6 +948,7 @@ func _show_run_result(token: int) -> void:
 	if token != _run_token or run == null:
 		return
 	threat_dialog.hide()
+	rules_dialog.hide()
 	# A round or elite won mid-run goes straight to choosing a reward.
 	if run.last_outcome in [RunState.ROUND_WON, RunState.ELITE_WON] and not run.offers.is_empty():
 		_show_rewards()
@@ -1582,10 +1588,12 @@ func relayout() -> void:
 	if map_overlay.visible:
 		_build_map_rows()
 	_update_threat_panel()
+	_fill_chips()
 	if reward_dialog.visible:
 		_show_rewards()
 	if threat_dialog.visible:
 		_show_threats()
+	rules_dialog.hide()
 
 # ---- The run bar ----
 
@@ -1595,7 +1603,6 @@ func update_run_ui() -> void:
 		return
 	var active := run != null
 	run_row.visible = active
-	run_build.visible = active and not (main.layout != null and main.layout.build_folded)
 	if main.layout != null:
 		main.layout.sync_run()
 	if not active:
@@ -1619,36 +1626,150 @@ func update_run_ui() -> void:
 			who += " · Tier %d" % run.tier
 	run_seed_label.text = "Seed %d · %s" % [run.run_seed, who]
 	run_you_label.text = "You score: %s" % run.player_shapes_text(spec)
-	run_cpu_label.text = "CPU scores: %s" % run.enemy_shapes_text(spec)
-	var relic_names: Array = []
-	for id in run.relics:
-		relic_names.append(RunState.RELICS[id]["name"])
-	var curse_names: Array = []
-	for id in run.curses:
-		curse_names.append(RunState.CURSES[id]["name"])
-	var build_parts: Array = []
-	if not relic_names.is_empty():
-		build_parts.append("Relics: %s" % ", ".join(relic_names))
-	if not curse_names.is_empty():
-		build_parts.append("Curses: %s" % ", ".join(curse_names))
-	run_relics_label.text = "   ·   ".join(build_parts)
-	run_relics_label.visible = not build_parts.is_empty()
 	_update_rule_label()
-	run_terrain_label.text = _terrain_legend()
-	run_terrain_label.visible = run_terrain_label.text != ""
+	_fill_chips()
+
+# Show the readout and the computer's extra shapes, or not: as the player last
+# chose, or if they haven't, the readout only when there's `room`.
+func show_info(room: bool) -> void:
+	var choice := profile.run_info
+	run_build.visible = run != null and (choice == "show" or choice == "" and room)
+	threat_panel.visible = threat_shapes.get_child_count() > 0 and choice != "hide"
+	info_button.text = "Hide info" if run_build.visible else "Show info"
+
+func _on_info_pressed() -> void:
+	profile.run_info = "hide" if run_build.visible else "show"
+	profile.save()
+	show_info(true)
+	main.layout.queue_fit()
+
+# ---- What's in force this round ----
+
+const RULE_COLORS := {
+	"Rival": Color(0.95, 0.6, 0.9),
+	"Boss rule": Color(0.95, 0.6, 0.9),
+	"Relic": Color(1.0, 0.85, 0.35),
+	"Curse": Color(1.0, 0.45, 0.5),
+	"Tile": Color(0.78, 0.78, 0.86),
+}
+
+# Everything bending the rules right now, as {"group", "name", "text"}: the
+# rival, boss rule, relics, curses, and each kind of tile on the board. Gaps
+# are left out: they're just the board's shape.
+func rule_entries() -> Array:
+	var out: Array = []
+	if run == null:
+		return out
+	if rival != "":
+		out.append(_rule_entry("Rival", RunState.RIVALS[rival]))
+	if boss_rule != "":
+		out.append(_rule_entry("Boss rule", RunState.BOSS_RULES[boss_rule]))
+	for id in run.relics:
+		out.append(_rule_entry("Relic", RunState.RELICS[id]))
+	for id in run.curses:
+		out.append(_rule_entry("Curse", RunState.CURSES[id]))
+	var seen: Array = []
+	for t in main.tiles:
+		var kind := String(t)
+		if kind != "" and kind != GameLogic.TILE_VOID and not seen.has(kind):
+			seen.append(kind)
+			out.append({"group": "Tile", "name": GameLogic.TILE_NAMES[kind], "text": GameLogic.TILE_TEXT[kind]})
+	return out
+
+func _rule_entry(group: String, info: Dictionary) -> Dictionary:
+	return {"group": group, "name": info["name"], "text": info["text"]}
+
+# One small button per rule in force: hover it or press it to see what it does.
+func _fill_chips() -> void:
+	if run_chips == null:
+		return
+	_clear(run_chips)
+	for entry in rule_entries():
+		var color: Color = RULE_COLORS[entry["group"]]
+		var chip := Button.new()
+		chip.text = entry["name"]
+		chip.tooltip_text = "%s: %s" % [entry["group"], entry["text"]]
+		chip.focus_mode = Control.FOCUS_NONE
+		chip.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
+		for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+			chip.add_theme_color_override(state, color)
+		for state in ["normal", "hover", "pressed"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = Color(color, 0.22 if state != "normal" else 0.08)
+			style.border_color = Color(color, 0.6)
+			style.set_border_width_all(1)
+			style.set_corner_radius_all(8)
+			style.set_content_margin_all(5)
+			style.content_margin_left = 10
+			style.content_margin_right = 10
+			chip.add_theme_stylebox_override(state, style)
+		chip.pressed.connect(_show_rule.bind(entry))
+		run_chips.add_child(chip)
+
+func _clear(box: Container) -> void:
+	for child in box.get_children():
+		box.remove_child(child)
+		child.queue_free()
+
+# Just the one rule, from its chip.
+func _show_rule(entry: Dictionary) -> void:
+	_clear(rules_box)
+	rules_dialog.title = "%s: %s" % [entry["group"], entry["name"]]
+	_add_rules_text(entry["text"], 19)
+	main.layout.popup(rules_dialog)
+
+# Everything about the round: how it's won, what each side scores, and what
+# every rule in force does.
+func _show_rules() -> void:
+	if run == null:
+		return
+	_clear(rules_box)
+	rules_dialog.title = "Rules this round"
+	var spec: Dictionary = run.current_round()
+	var goal := "The first shape completed wins." if boss_rule == "sudden_death" else "First to %d points wins." % main.points_target
+	_add_rules_text("%s A line is %d in a row." % [goal, main.win_length], 18)
+	for side in [
+			["You score", run.player_shape_config(spec), false],
+			["The computer scores", run.computer_shape_config(spec), true]]:
+		_add_rules_text(side[0], 19, PatternIconScript.COLOR_CPU if side[2] else PatternIconScript.COLOR_FILL)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 18)
+		flow.add_theme_constant_override("v_separation", 8)
+		rules_box.add_child(flow)
+		var points: Dictionary = {}
+		for kind in side[1]:
+			points[kind] = int(side[1][kind]["points"])
+		_fill_shapes(flow, points, 36, 17, side[2])
+	for entry in rule_entries():
+		var pair := VBoxContainer.new()
+		pair.add_theme_constant_override("separation", 0)
+		rules_box.add_child(pair)
+		_add_rules_text("%s: %s" % [entry["group"], entry["name"]], 18, RULE_COLORS[entry["group"]], pair)
+		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
+	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
+	main.layout.popup(rules_dialog)
+
+func _add_rules_text(text: String, px: int, color: Color = Color.WHITE, into: Container = rules_box) -> void:
+	var label := Label.new()
+	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x = 460 if main.layout.compact else 560
+	label.add_theme_font_size_override("font_size", main.layout.text_px(px))
+	label.add_theme_color_override("font_color", color)
+	into.add_child(label)
 
 # ---- The computer's extra shapes ----
 
 func _update_threat_panel() -> void:
 	var extra: Dictionary = run.computer_extra_shapes(run.current_round()) if run != null else {}
-	threat_panel.visible = not extra.is_empty()
 	# On a phone it's a single line, to leave the board its room: the names go
 	# when there are too many to fit, and a tap brings up the full warning.
 	var compact: bool = main.layout != null and main.layout.compact
 	threat_panel.get_theme_stylebox("panel").set_content_margin_all(3 if compact else 8)
 	threat_title.visible = not compact
 	threat_shapes.add_theme_constant_override("h_separation", 12 if compact else 16)
-	_fill_threats(threat_shapes, extra, 26 if compact else 44, 17, false, not compact or extra.size() <= 2)
+	_fill_shapes(threat_shapes, extra, 26 if compact else 44, 17, true, not compact or extra.size() <= 2)
+	show_info(main.layout == null or not main.layout.build_folded)
 	if compact and not extra.is_empty():
 		var caption := Label.new()
 		caption.text = "CPU also:"
@@ -1661,66 +1782,58 @@ func _on_threat_panel_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_show_threats()
 
-# One diagram, name and value per shape in `extra` (kind -> points). `notes`
-# adds a line under each saying whose shape it is; without `names` there's just
-# the diagram and value.
-func _fill_threats(into: Container, extra: Dictionary, icon_px: int, text_size: int, notes: bool, names: bool = true) -> void:
+# One diagram, name and value per shape in `shapes` (kind -> points), in the
+# computer's color or yours. Without `names` there's just the diagram and
+# value; `notes` adds a line under each saying whose shape it is.
+func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: int, cpu: bool, names: bool = true, notes: bool = false) -> void:
 	for child in into.get_children():
 		into.remove_child(child)
 		child.queue_free()
 	var copied: String = run.copied_shape(run.current_round()) if run != null else ""
-	for kind in extra:
+	for kind in shapes:
 		var entry := HBoxContainer.new()
 		entry.add_theme_constant_override("separation", 8)
 		var icon := Control.new()
 		icon.set_script(PatternIconScript)
 		icon.custom_minimum_size = Vector2(icon_px, icon_px)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.for_cpu = true
+		icon.for_cpu = cpu
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		entry.add_child(icon)
 		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
 		var label := Label.new()
-		label.text = "%s +%d" % [GameLogic.KIND_NAMES[kind], int(extra[kind])] if names else "+%d" % int(extra[kind])
+		label.text = "%s +%d" % [GameLogic.KIND_NAMES[kind], int(shapes[kind])] if names else "+%d" % int(shapes[kind])
 		if notes:
 			label.text += "\nCopied from you" if kind == copied else "\nOnly the computer"
 		label.add_theme_font_size_override("font_size", main.layout.text_px(text_size) if main.layout != null else text_size)
 		entry.add_child(label)
 		into.add_child(entry)
 
-# The warning as a round starts: the computer's extra ways to score, and what
-# scoring them gets it. Nothing to say when it has none.
+# The announcement as a round starts: the computer's extra ways to score, and
+# its rival's twist or the boss rule. Nothing to say when it has none.
 func _show_threats() -> void:
 	var spec: Dictionary = run.current_round()
 	var extra: Dictionary = run.computer_extra_shapes(spec)
-	if extra.is_empty():
+	var twists: Array = rule_entries().filter(func(entry): return entry["group"] in ["Rival", "Boss rule"])
+	if extra.is_empty() and twists.is_empty():
 		return
-	var text := "The computer has %s to score this round." % (
-		"an extra way" if extra.size() == 1 else "%d extra ways" % extra.size())
-	if boss_rule == "sudden_death":
-		text += "\nSudden Death: the first shape completed wins!"
-	else:
-		text += "\nFirst to %d points wins, so block %s too." % [
-			int(spec["target"]), "it" if extra.size() == 1 else "them"]
-	threat_dialog_text.text = text
-	_fill_threats(threat_dialog_shapes, extra, 72, 18, true)
+	threat_dialog.title = String(spec["name"]) if run.in_elite else "Round %d: %s" % [run.round_number(), spec["name"]]
+	var goal := "Sudden Death: the first shape completed wins!" if boss_rule == "sudden_death" \
+		else "First to %d points wins." % int(spec["target"])
+	if not extra.is_empty():
+		goal = "Watch out! The computer has %s to score this round.\n%s" % [
+			"an extra way" if extra.size() == 1 else "%d extra ways" % extra.size(), goal]
+	threat_dialog_text.text = goal
+	# A long list goes two to a line on a phone, without the notes.
+	var many := extra.size() > 2
+	_fill_shapes(threat_dialog_shapes, extra, 52 if many else 72, 18, true, true, not many)
+	threat_dialog_shapes.visible = not extra.is_empty()
+	var lines: Array = []
+	for entry in twists:
+		lines.append("%s: %s\n%s" % [entry["group"], entry["name"], entry["text"]])
+	threat_dialog_rule.text = "\n\n".join(lines)
+	threat_dialog_rule.visible = not lines.is_empty()
 	main.layout.popup(threat_dialog)
-
-# "Ice — A piece slid onto ice keeps sliding.   ·   Gold — ..." for each kind
-# of tile on the board, or "" for a plain board. Gaps are left out: they're just
-# the board's shape.
-func _terrain_legend() -> String:
-	var seen: Array = []
-	for t in main.tiles:
-		var kind := String(t)
-		if kind != "" and kind != GameLogic.TILE_VOID and not seen.has(kind):
-			seen.append(kind)
-	if seen.is_empty():
-		return ""
-	var parts: Array = []
-	for kind in seen:
-		parts.append("%s — %s" % [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]])
-	return "   ·   ".join(parts)
 
 func _run_intro_text() -> String:
 	return ("Take on %d rounds against the computer, each tougher than the last. You're X "

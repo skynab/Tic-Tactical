@@ -896,9 +896,6 @@ static func _shape_list(config: Dictionary) -> String:
 func player_shapes_text(spec: Dictionary) -> String:
 	return _shape_list(player_shape_config(spec))
 
-func enemy_shapes_text(spec: Dictionary) -> String:
-	return _shape_list(computer_shape_config(spec))
-
 # ---------------------------------------------------------------------------
 # Rewards
 # ---------------------------------------------------------------------------

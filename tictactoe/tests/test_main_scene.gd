@@ -152,6 +152,9 @@ func run_all(root: Window) -> Array:
 	test_copycat_rival(root)
 	test_extra_shapes_are_announced(root)
 	test_threat_warning_fits_the_boss(root)
+	test_rivals_are_announced(root)
+	test_every_rule_can_be_looked_up(root)
+	test_run_info_can_be_hidden(root)
 	test_banker_rival(root)
 	test_closing_in_boss_rule(root)
 	test_sudden_death_boss_rule(root)
@@ -1176,7 +1179,7 @@ func test_text_is_big_enough(root: Window) -> void:
 	_free_main(root, main)
 
 # When a run's build readout would squeeze the board, it folds behind the
-# Details button, and stays folded as the run bar refreshes.
+# Show info button, and stays folded as the run bar refreshes.
 func test_build_folds_on_a_short_phone(root: Window) -> void:
 	var before := root.size
 	var main := _make_run_main(root, 1)
@@ -1189,10 +1192,7 @@ func test_build_folds_on_a_short_phone(root: Window) -> void:
 	_expect_true(main.layout.build_folded, "an 8x8 board on a short phone should fold the build readout")
 	main.run_mode.update_run_ui()
 	_expect_true(not main.run_mode.run_build.visible, "the readout should stay folded on a refresh")
-	_expect_true(main.layout._details_button.visible, "the Details button should stand in for it")
-	main.layout._show_details()
-	_expect_true(main.layout._details_dialog.dialog_text.contains("You score"), "Details should show the readout")
-	main.layout._details_dialog.hide()
+	_expect_eq(main.run_mode.info_button.text, "Show info", "and the button should offer it")
 	root.size = before
 	main.layout.update()
 	main.layout.fit()
@@ -1589,7 +1589,8 @@ func test_each_side_scores_its_own_shapes(root: Window) -> void:
 	their_kinds.sort()
 	_expect_eq(their_kinds, round_kinds, "the computer should score its round's shapes")
 	_expect_true(main.run_mode.run_you_label.text.contains("In a row"), "the run bar should list your shapes")
-	_expect_true(main.run_mode.run_cpu_label.text.contains("Four corners"), "the run bar should list the computer's")
+	main.run_mode._show_rules()
+	_expect_true(_rules_text(main).contains("Four corners"), "the Rules screen should list the computer's")
 	_free_main(root, main)
 
 func test_taking_a_shape_reward_adds_it(root: Window) -> void:
@@ -1984,7 +1985,7 @@ func test_mirror_rival(root: Window) -> void:
 	# The center mirrors to itself, which is taken, so it thinks for itself.
 	main._on_cell_pressed(4)
 	_expect_eq(main.board.count(2), 2, "the Mirror should still answer when its cell is taken")
-	_expect_true(main.run_mode.run_rule_label.text.contains("The Mirror"), "the run bar should name the rival")
+	_expect_true(_rule_names(main).has("The Mirror"), "the run bar should name the rival")
 	_free_main(root, main)
 	# But it won't copy you into losing: X at 0 and 1 threatens 2, and the
 	# mirror of 1 (cell 7) wouldn't stop it, so it blocks instead.
@@ -2078,7 +2079,7 @@ func test_fog_boss_rule(root: Window) -> void:
 func test_quake_boss_rule(root: Window) -> void:
 	var main := _with_twist(root, "", "quake")
 	_expect_eq(main.run_mode._quake_countdown, RunState.QUAKE_EVERY, "the quake countdown should start full")
-	_expect_true(main.run_mode.run_rule_label.text.contains("Next:"), "the run bar should announce the next quake")
+	_expect_true(main.run_mode.run_rule_label.text.contains("Quake:"), "the run bar should announce the next quake")
 	var dir: String = main.run_mode._quake_dir
 	# Stand back so the computer's moves are ours to count: three turns.
 	main.ai_move_delay = 60.0
@@ -2105,7 +2106,7 @@ func test_copycat_rival(root: Window) -> void:
 			copied = true
 			break
 	_expect_true(copied, "the Copycat should score your newest shape, the L")
-	_expect_true(main.run_mode.run_cpu_label.text.contains("L shape"), "and the run bar should say so")
+	_expect_true(main.run_mode.threat_panel.visible, "and the run bar should say so")
 	_free_main(root, main)
 
 func test_extra_shapes_are_announced(root: Window) -> void:
@@ -2122,6 +2123,55 @@ func test_extra_shapes_are_announced(root: Window) -> void:
 	_expect_true(main.run_mode.threat_panel.visible, "but the panel stays")
 	main.run_mode.end_run()
 	_expect_false(main.run_mode.threat_panel.visible, "the panel goes with the run")
+	_free_main(root, main)
+
+# The names on the run bar's chips.
+func _rule_names(main: Node) -> Array:
+	return main.run_mode.run_chips.get_children().map(func(chip): return chip.text)
+
+func _rules_text(main: Node) -> String:
+	return "\n".join(main.run_mode.rules_box.find_children("*", "Label", true, false).map(func(label): return label.text))
+
+# A round with a rival but no extra shapes is still announced, by name.
+func test_rivals_are_announced(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run_mode.run.rivals[1] = "mirror"
+	main.run_mode.run.round_index = 1
+	main.run_mode._start_run_round()
+	_expect_true(main.run_mode.threat_dialog.visible, "a rival should be announced")
+	_expect_true(main.run_mode.threat_dialog_rule.text.contains("The Mirror"), "by name")
+	_expect_false(main.run_mode.threat_dialog_shapes.visible, "with no shapes to warn about")
+	_free_main(root, main)
+
+func test_every_rule_can_be_looked_up(root: Window) -> void:
+	var main := _with_twist(root, "", "quake")
+	var run_mode: Node = main.run_mode
+	run_mode.run.apply_reward({"type": "relic", "id": "quiver"})
+	run_mode.run.curses.append("crooked")
+	_lay_terrain(main, {0: "ice"})
+	run_mode.update_run_ui()
+	_expect_eq(_rule_names(main), ["Quake", "Quiver", "Crooked Lines", "Ice"], "one chip per rule")
+	run_mode.run_chips.get_child(2).pressed.emit()
+	_expect_eq(_rules_text(main), RunState.CURSES["crooked"]["text"], "a chip explains its rule")
+	run_mode._show_rules()
+	for text in ["You score", "The computer scores", RunState.BOSS_RULES["quake"]["text"],
+			RunState.RELICS["quiver"]["text"], RunState.CURSES["crooked"]["text"], GameLogic.TILE_TEXT["ice"]]:
+		_expect_true(_rules_text(main).contains(text), "Rules should say: %s" % text)
+	_free_main(root, main)
+
+func test_run_info_can_be_hidden(root: Window) -> void:
+	var main := _with_twist(root, "", "quake")
+	var run_mode: Node = main.run_mode
+	_expect_true(run_mode.run_build.visible and run_mode.threat_panel.visible, "the info shows to start with")
+	run_mode.info_button.pressed.emit()
+	run_mode.update_run_ui()
+	_expect_false(run_mode.run_build.visible or run_mode.threat_panel.visible, "Hide info should clear it away")
+	_expect_true(run_mode.run_rule_label.visible, "but the quake countdown stays")
+	_expect_eq(Profile.open(run_mode.profile.path).run_info, "hide", "and the choice is remembered")
+	run_mode.info_button.pressed.emit()
+	_expect_true(run_mode.run_build.visible and run_mode.threat_panel.visible, "Show info brings it back")
+	run_mode.profile.run_info = ""
+	run_mode.profile.save()
 	_free_main(root, main)
 
 # The boss has the most extra shapes; the warning and panel have to fit both
@@ -2221,7 +2271,7 @@ func test_curses_in_play(root: Window) -> void:
 			their_diagonals += 1
 	_expect_eq(their_diagonals, 2, "the computer's diagonals still count")
 	_expect_eq(main.round_points[2], 1, "Rival's Edge should give the computer a point to start")
-	_expect_true(main.run_mode.run_relics_label.text.contains("Crooked Lines"), "the run bar should list curses")
+	_expect_true(_rule_names(main).has("Crooked Lines"), "the run bar should list curses")
 	_free_main(root, main)
 
 # A run on round 2 (4x4, 4 in a row, first to 4) on a neutral board: no
@@ -2472,8 +2522,7 @@ func test_the_donut_has_a_hole(root: Window) -> void:
 		if GameLogic.pattern_cells(pattern).has(center):
 			failures.append("no shape should run through the gap: %s" % str(pattern["id"]))
 			break
-	_expect_true(main.run_mode.run_terrain_label.text.contains("Gold"),
-		"the run bar should explain the gold, got: %s" % main.run_mode.run_terrain_label.text)
+	_expect_true(_rule_names(main).has("Gold"), "the run bar should name the gold: %s" % str(_rule_names(main)))
 	_free_main(root, main)
 
 # Every line of 4 takes a 4x4 round, whichever cell finishes it; no 3 does.
@@ -2631,7 +2680,7 @@ func test_layout_fits_with_every_tile(root: Window) -> void:
 		main.run_mode.run.apply_reward({"type": "item", "id": id})
 	_lay_terrain(main, {0: "wall", 1: "pit", 2: "ice", 3: "gold", 5: "trap", 6: "bolt"})
 	main.run_mode.update_run_ui()
-	_expect_true(main.run_mode.run_terrain_label.visible, "the terrain legend should show")
+	_expect_true(_rule_names(main).has("Bolt"), "the terrain should be listed")
 	main.layout.fit()  # the game does this a frame later
 	var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
 	var design := _design_viewport()
@@ -2958,11 +3007,11 @@ func _make_main(root: Window) -> Node:
 	return main
 
 func _free_main(root: Window, main: Node) -> void:
-	# The engine may have an update of this window queued for the end of the
-	# frame, and crashes if the window is gone by then, so it's freed after that.
-	var warning: Window = main.run_mode.threat_dialog
-	warning.get_parent().remove_child(warning)
-	warning.queue_free()
+	# The engine may have an update of these windows queued for the end of the
+	# frame, and crashes if one is gone by then, so they're freed after that.
+	for dialog in [main.run_mode.threat_dialog, main.run_mode.rules_dialog]:
+		dialog.get_parent().remove_child(dialog)
+		dialog.queue_free()
 	root.remove_child(main)
 	main.free()
 

@@ -69,11 +69,28 @@ custom_minimum_size = Vector2(56, 26)
 text = "Map"
 theme_override_font_sizes/font_size = 16
 
+[node name="RunRulesButton" type="Button" parent="VBox/RunRow"]
+layout_mode = 2
+text = "Rules"
+theme_override_font_sizes/font_size = 16
+
+[node name="RunInfoButton" type="Button" parent="VBox/RunRow"]
+layout_mode = 2
+text = "Hide info"
+theme_override_font_sizes/font_size = 16
+
+[node name="RunRuleLabel" type="Label" parent="VBox/RunRow"]
+visible = false
+layout_mode = 2
+text = ""
+theme_override_font_sizes/font_size = 17
+theme_override_colors/font_color = Color(0.95, 0.6, 0.9, 1)
+
 [node name="RunBuild" type="VBoxContainer" parent="VBox"]
 visible = false
 layout_mode = 2
 size_flags_horizontal = 4
-theme_override_constants/separation = 2
+theme_override_constants/separation = 6
 
 [node name="RunYouLabel" type="Label" parent="VBox/RunBuild"]
 layout_mode = 2
@@ -84,43 +101,11 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 16
 theme_override_colors/font_color = Color(0.4, 0.8, 1, 1)
 
-[node name="RunCpuLabel" type="Label" parent="VBox/RunBuild"]
+[node name="RunChips" type="HFlowContainer" parent="VBox/RunBuild"]
 layout_mode = 2
-custom_minimum_size = Vector2(460, 0)
-text = "CPU scores: In a row 3"
-horizontal_alignment = 1
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(1, 0.6, 0.4, 1)
-
-[node name="RunRelicsLabel" type="Label" parent="VBox/RunBuild"]
-layout_mode = 2
-custom_minimum_size = Vector2(460, 0)
-text = "Relics:"
-horizontal_alignment = 1
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(1, 0.85, 0.35, 1)
-
-[node name="RunRuleLabel" type="Label" parent="VBox/RunBuild"]
-visible = false
-layout_mode = 2
-custom_minimum_size = Vector2(460, 0)
-text = ""
-horizontal_alignment = 1
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.95, 0.6, 0.9, 1)
-
-[node name="RunTerrainLabel" type="Label" parent="VBox/RunBuild"]
-visible = false
-layout_mode = 2
-custom_minimum_size = Vector2(460, 0)
-text = ""
-horizontal_alignment = 1
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.72, 0.72, 0.8, 1)
+alignment = 1
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
 
 [node name="RunThreat" type="PanelContainer" parent="VBox"]
 visible = false
@@ -1138,6 +1123,28 @@ layout_mode = 2
 alignment = 1
 theme_override_constants/h_separation = 24
 theme_override_constants/v_separation = 14
+
+[node name="ThreatDialogRule" type="Label" parent="RunMode/ThreatDialog/ThreatDialogBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(520, 0)
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.95, 0.6, 0.9, 1)
+
+[node name="RulesDialog" type="AcceptDialog" parent="RunMode"]
+title = "Rules this round"
+size = Vector2i(600, 200)
+ok_button_text = "Close"
+
+[node name="RulesScroll" type="ScrollContainer" parent="RunMode/RulesDialog"]
+horizontal_scroll_mode = 0
+
+[node name="RulesBox" type="VBoxContainer" parent="RunMode/RulesDialog/RulesScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
 
 [node name="RewardDialog" type="AcceptDialog" parent="RunMode"]
 title = "Round won! Choose a reward"

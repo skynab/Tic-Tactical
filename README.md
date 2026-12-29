@@ -43,7 +43,7 @@ separate small Node.js service used only for online play.
 
     The 4x4 rounds use free play's 4x4 rules: 4 in a row, 2x2 squares and diamonds, and **you score the squares and diamonds there too**, even if they aren't in your build. If one is, it pays you 1 more on those boards. A completed line is worth the whole target, so it takes the round.
 
-  - **Terrain**: run boards carry tiles that change how a cell plays. Scattered tiles land on fresh cells every attempt (rolled from the seed); fixed ones, like the Donut's hole, come from a map. The run bar explains each tile on the board, and hovering a cell shows what it does.
+  - **Terrain**: run boards carry tiles that change how a cell plays. Scattered tiles land on fresh cells every attempt (rolled from the seed); fixed ones, like the Donut's hole, come from a map. The run bar names each kind of tile on the board, and hovering a cell shows what it does.
 
     | Tile | Looks like | Effect |
     | --- | --- | --- |
@@ -57,8 +57,9 @@ separate small Node.js service used only for online play.
 
     Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), and its look-ahead slides pieces the way the terrain does. Free play is plain unless you add **Special tiles** in the New Game dialog.
 
-  - **Rivals and boss rules**: rounds 2–4 each face a **rival**, a computer with a twist of its own, and the boss round brings a **boss rule** that changes the whole round. Which ones a run gets is dealt from its seed (no two rounds share a rival), so every run plays differently but a seed always deals the same. The run bar names the current one.
-  - **The computer's extra shapes**: when the computer can score a shape you can't, or the Copycat has taken one of yours, a warning screen shows it with a diagram as the round starts, and an orange panel keeps it in view while you play.
+  - **Rivals and boss rules**: rounds 2–4 each face a **rival**, a computer with a twist of its own, and the boss round brings a **boss rule** that changes the whole round. Which ones a run gets is dealt from its seed (no two rounds share a rival), so every run plays differently but a seed always deals the same. The run bar names the current one, and a popup introduces it as the round starts.
+  - **The computer's extra shapes**: when the computer can score a shape you can't, or the Copycat has taken one of yours, that popup shows it with a diagram, and an orange panel keeps it in view while you play.
+  - **Looking up the rules**: each relic, curse, rival, boss rule and kind of tile in play is a small button in the run bar; hover it or press it to see what it does. **Rules** lists them all, with every shape each side scores. **Hide info** clears the lot away to give the board more room (the quake and wall countdowns stay), and your choice is remembered.
 
     | Rival | Twist |
     | --- | --- |
@@ -176,7 +177,7 @@ separate small Node.js service used only for online play.
 - Dark themed UI with colored X (blue) and O (orange)
 - **Scales to the screen it's on**: the UI is laid out against a design size and then scaled to whatever size the window actually is, so resizing the window shrinks or grows the whole interface instead of clipping it. `ScreenLayout.gd` picks between two layouts by the window's shape, so that text stays readable on both:
   - **Wide** (1200x800, set in `project.godot`), for desktop and other landscape windows: the board on the right, and the score, run readout, items, online play and buttons in a panel on the left. A long run readout scrolls inside the panel.
-  - **Compact** (520x860), for phones and any window narrower than 1.1 times its height: one column with the buttons along the bottom, slightly larger text, stacked reward cards, and dialogs that use the screen's width. If a run's build readout would squeeze the board, it folds behind a **Details** button. A phone held sideways gets the wide layout, which is small there.
+  - **Compact** (520x860), for phones and any window narrower than 1.1 times its height: one column with the buttons along the bottom, slightly larger text, stacked reward cards, and dialogs that use the screen's width. If a run's info would squeeze the board, it starts out folded behind the **Show info** button. A phone held sideways gets the wide layout, which is small there.
   - **The board fills the space it has**: cells grow or shrink to fit whatever the rest of the layout leaves, with their marks, stars and tile tags to match.
   - `display/window/stretch/mode = canvas_items` with `aspect = expand` keeps the logical viewport from ever dropping below the design size, so every control stays on screen.
   - On startup the game shrinks its window to fit the desktop's **usable** area (accounting for the taskbar and the title bar) and re-centers it.

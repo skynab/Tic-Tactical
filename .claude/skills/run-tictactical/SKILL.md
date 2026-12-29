@@ -26,7 +26,7 @@ it never touches the player's progress, and several can run at once.
 
 ```bash
 bash .claude/skills/run-tictactical/run.sh drive \
-  "click=Start Run" type=12345 "click=Start Run" \
+  "click=Start Run" type=12345 "click=Start Run" "click=Got it" \
   cell=4 wait=2 hover=ShiftLeftButton shot=C:/full/path/preview.png state
 ```
 
@@ -42,6 +42,7 @@ bash .claude/skills/run-tictactical/run.sh drive \
 
 - Arrows are `ShiftUpButton`, `ShiftDownButton`, `ShiftLeftButton` and
   `ShiftRightButton`; the map is `RunMapButton`. Use `state` to find others.
+- A run round usually opens with a popup over the board: `"click=Got it"`.
 - `click` and `cell` wait up to 8 seconds for the button to be enabled and
   uncovered. A step that can't be done prints why, prints the state, and exits 1.
 - Success is exit 0 with `DRIVE OK` as the last step's result. **Look at the
