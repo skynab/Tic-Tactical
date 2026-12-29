@@ -458,6 +458,7 @@ func ai_steal(index: int) -> void:
 	main.board_fx.play_flip(before, index, RunState.PLAYER, Main.AI_SIDE)
 	main._refresh_bonus_icons()
 	main._pending_notes.append("O stole a mark!")
+	main.placed_cell = index
 	main._resolve_board(true)
 
 # What the status line should ask of `pname` (the side on move) when the run
@@ -1463,6 +1464,8 @@ func _use_targeted_item(index: int) -> void:
 				_bolt(index)
 	main._refresh_bonus_icons()
 	# The turn carries on, but a converted or swapped mark can complete shapes.
+	if used and (id == "convert" or id == "swap"):
+		main.placed_cell = index
 	main._resolve_board(false)
 
 # Stop waiting for an item's target and put the board's clicks back to normal.

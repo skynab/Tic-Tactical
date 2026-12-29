@@ -64,6 +64,7 @@ func run_all() -> Array:
 	test_reward_shape_counts()
 	test_overlapping_reward_shapes_pay_once()
 	test_separate_reward_shapes_each_pay()
+	test_rebuilt_shapes_pay_again()
 	test_full_board_plays_on_while_arrows_are_left()
 	test_build_patterns_includes_reward_shapes()
 	test_knight_shape()
@@ -678,6 +679,30 @@ func test_separate_reward_shapes_each_pay() -> void:
 	_expect_eq(int(second["points"][1]), 4, "a separate second L should pay too")
 	var both := GameLogic.resolve_round(two, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
 	_expect_eq(int(both["points"][1]), 4, "two separate L's at once should both pay")
+
+# A shape that paid and was then broken up pays again when a new mark finishes
+# it in the same place, but not when it only slides back, and not while held.
+func test_rebuilt_shapes_pay_again() -> void:
+	for kind in ["square", "l_shape"]:
+		var patterns := GameLogic.build_patterns(4, 4, 4, {kind: {"enabled": true, "points": 2}}, 1)
+		var whole := [
+			1, 1, 0, 0,
+			1, 0 if kind == "l_shape" else 1, 0, 0,
+			1 if kind == "l_shape" else 0, 0, 0, 0,
+			0, 0, 0, 0]
+		var broken := whole.duplicate()
+		broken[1] = 0
+		var paid := GameLogic.resolve_round(whole, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1, [], {}, 1)
+		_expect_eq(int(paid["points"][1]), 2, "%s should pay" % kind)
+		var again := GameLogic.resolve_round(whole, patterns, paid["claimed"], paid["points"], true, 99, 1, [], {}, 1)
+		_expect_eq(int(again["points"][1]), 2, "%s still held shouldn't pay again" % kind)
+		var gone := GameLogic.resolve_round(broken, patterns, paid["claimed"], paid["points"], true, 99, 2)
+		_expect_eq(int(AIPlayer.threat_cells(broken, patterns, gone["claimed"], 1).get(1, 0)), 2,
+			"the computer should see that rebuilding the %s would pay" % kind)
+		var slid := GameLogic.resolve_round(whole, patterns, gone["claimed"], gone["points"], true, 99, 1)
+		_expect_eq(int(slid["points"][1]), 2, "%s that slides back shouldn't pay again" % kind)
+		var rebuilt := GameLogic.resolve_round(whole, patterns, gone["claimed"], gone["points"], true, 99, 1, [], {}, 1)
+		_expect_eq(int(rebuilt["points"][1]), 4, "%s rebuilt with a new mark should pay again" % kind)
 
 func test_full_board_plays_on_while_arrows_are_left() -> void:
 	var board := [1, 2, 1, 1, 2, 2, 2, 1, 1]

@@ -190,7 +190,8 @@ static func score_move(
 	var result: Dictionary = GameLogic.resolve_round(
 		after, patterns, state["claimed"], points_in,
 		bool(state["points_mode"]), int(state["target"]), me, _tiles(state),
-		_arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp))
+		_arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp),
+		-1 if is_shift else int(move["index"]))
 	var winner := int(result["winner"])
 	if winner == me:
 		return WIN_SCORE
@@ -290,7 +291,7 @@ static func best_reply(
 		last[int(open_empty[0])] = opp
 		var r: Dictionary = GameLogic.resolve_round(
 			last, patterns, claimed, points, points_mode, target, opp, tiles,
-			_arrows(state, state.get("shifts_left", {}), me))
+			_arrows(state, state.get("shifts_left", {}), me), int(open_empty[0]))
 		wins = int(r["winner"]) == opp
 
 	var shifts_left: Dictionary = state.get("shifts_left", {})
@@ -337,7 +338,7 @@ static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, pla
 		if not open or empty_cell == -1:
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
-		if GameLogic.is_banked(owned, pattern):
+		if GameLogic.is_banked(owned, pattern, empty_cell):
 			continue
 		var bucket: Dictionary = per_cell.get_or_add(empty_cell, {})
 		bucket[key] = maxi(int(bucket.get(key, 0)), GameLogic.pattern_points(pattern))
@@ -352,6 +353,8 @@ static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, pla
 # How promising the board is for `me`: for every shape that's still open
 # (marks from only one side, not yet complete, not yet banked), its points
 # times the square of how full it is. Our shapes add, the opponent's subtract.
+# An open shape still needs a mark, so one that has paid and been broken up
+# counts again (GameLogic.is_banked).
 # Squaring makes one nearly-done shape worth more than several barely started.
 # Shapes sharing a claim key count once, at their best. A shape only counts
 # for the side that can score it, so the AI doesn't chase or block shapes
@@ -379,10 +382,10 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
 		var pts := float(GameLogic.pattern_points(pattern))
-		if mine > 0 and _scores_for(pattern, me) and not GameLogic.is_banked(mine_claimed, pattern):
+		if mine > 0 and _scores_for(pattern, me) and not GameLogic.is_banked(mine_claimed, pattern, int(cells[0])):
 			var value := pts * pow(float(mine) / size, 2)
 			best_mine[key] = maxf(float(best_mine.get(key, 0.0)), value)
-		elif theirs > 0 and _scores_for(pattern, opp) and not GameLogic.is_banked(theirs_claimed, pattern):
+		elif theirs > 0 and _scores_for(pattern, opp) and not GameLogic.is_banked(theirs_claimed, pattern, int(cells[0])):
 			var value := pts * pow(float(theirs) / size, 2)
 			best_theirs[key] = maxf(float(best_theirs.get(key, 0.0)), value)
 	var total := 0.0

@@ -304,19 +304,22 @@ func test_cheaper_arrows_for_the_shifter() -> void:
 # ---------------------------------------------------------------------------
 
 # Hard as O should beat Easy as X most of the time, despite X moving first.
-# The seeds are fixed, so this is deterministic.
+# The seeds are fixed, so this is deterministic. It's the 4x4 board as runs
+# play it, 4 in a row: with 3 in a row, moving first is worth too much for ten
+# games to show who's stronger (over 300, Hard won under 70%; here, about 90%).
 func test_hard_beats_easy() -> void:
-	var patterns := GameLogic.build_patterns(4, 4, 3, {
+	var patterns := GameLogic.build_patterns(4, 4, 4, {
 		"line": {"enabled": true, "points": 3},
 		"square": {"enabled": true, "points": 2},
+		"diamond": {"enabled": true, "points": 2},
 	})
 	var hard_wins := 0
 	var games := 10
 	for g in range(games):
 		if _play_out(4, 4, patterns, 6, AIPlayer.EASY, AIPlayer.HARD, 100 + g) == 2:
 			hard_wins += 1
-	_expect_true(hard_wins >= 7,
-		"Hard should win at least 7 of %d games against Easy, won %d" % [games, hard_wins])
+	_expect_true(hard_wins >= 8,
+		"Hard should win at least 8 of %d games against Easy, won %d" % [games, hard_wins])
 
 # Play a points-mode round between two AIs, following the same move rules as
 # Main.gd. Returns the winner (1, 2, or -1 for a draw).
@@ -338,17 +341,20 @@ func _play_out(cols: int, rows: int, patterns: Array, target: int,
 			"arrows_end_turn": true,
 			"difficulty": x_level if mover == 1 else o_level,
 		}, rng)
+		var placed := -1
 		if String(move["type"]) == "shift":
 			shifts[mover] -= 1
 			board = GameLogic.shift_board(board, cols, rows, String(move["dir"]))
 		else:
-			board[int(move["index"])] = mover
-		var r := GameLogic.resolve_round(board, patterns, claimed, points, true, target, mover)
+			placed = int(move["index"])
+			board[placed] = mover
+		var r := GameLogic.resolve_round(board, patterns, claimed, points, true, target, mover, [],
+			{"shifts_left": shifts, "cols": cols, "rows": rows, "next": 3 - mover}, placed)
 		points = r["points"]
 		claimed = r["claimed"]
 		if int(r["winner"]) != 0:
 			return int(r["winner"])
-		mover = 3 - mover
+		mover = int(r["turn"]) if int(r["turn"]) != 0 else 3 - mover
 	failures.append("an AI-vs-AI game ran 200 turns without finishing")
 	return 0
 

@@ -28,6 +28,8 @@ func run_all(root: Window) -> Array:
 	test_points_mode_accumulates_without_ending(root)
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
+	test_square_rebuilt_after_a_shift_pays(root)
+	test_quake_keeps_the_score_note(root)
 	test_full_board_waits_for_arrows(root)
 	test_computer_plays_on_after_a_full_board(root)
 	test_points_row_visibility_follows_win_mode(root)
@@ -76,6 +78,14 @@ func run_all(root: Window) -> Array:
 	test_computer_blocks_in_the_real_game(root)
 	test_clicks_are_ignored_on_the_computers_turn(root)
 	test_connecting_switches_the_computer_off(root)
+	# Online play
+	test_codes_in_links()
+	test_guest_catches_up_and_plays_along(root)
+	test_observers_only_watch(root)
+	test_moves_out_of_turn_are_refused(root)
+	test_online_play_pauses_for_an_absent_player(root)
+	test_snapshot_of_a_finished_round(root)
+	test_bad_snapshots_are_refused(root)
 	# Roguelike run
 	test_starting_a_run_sets_up_round_one(root)
 	test_winning_a_run_round_moves_on(root)
@@ -280,6 +290,42 @@ func test_points_mode_claim_blocks_refarming(root: Window) -> void:
 	# Shift back down: 3,4,5 is already banked, so nothing more is owed.
 	main._on_shift("down")
 	_expect_eq(main.round_points[1], 6, "re-forming an already-banked line should pay nothing")
+	_free_main(root, main)
+
+# Your square pays, the opponent slides it away, and you build a new one in the
+# same place: that one pays too.
+func test_square_rebuilt_after_a_shift_pays(root: Window) -> void:
+	var main := _make_main(root)
+	_configure(main, main.WinMode.POINTS, 99, {"square": {"enabled": true, "points": 2}})
+	main.shifts_left = {1: 3, 2: 3}
+	main.board = [1, 1, 0, 1, 0, 0, 0, 0, 0]
+	main._refresh_cells()
+	main._on_cell_pressed(4)
+	_expect_eq(main.round_points[1], 2, "the square should pay")
+	main._on_shift("up")
+	_expect_eq(main.board, [1, 1, 0, 0, 0, 0, 0, 0, 0], "O's arrow should break the square up")
+	main._on_cell_pressed(3)
+	main._on_cell_pressed(8)
+	main._on_cell_pressed(4)
+	_expect_eq(main.round_points[1], 4, "the rebuilt square should pay again")
+	_free_main(root, main)
+
+# A Quake right after a move that scored adds to the note about it.
+func test_quake_keeps_the_score_note(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run_mode.boss_rule = "quake"
+	main.run_mode._quake_countdown = 1
+	# Sideways breaks the row, so the lurch itself scores nothing.
+	main.run_mode._quake_dir = "right"
+	main.board = [0, 0, 0, 0, 2, 2, 0, 0, 0]
+	main._refresh_cells()
+	main.points_target = 99
+	main.current_player = 2
+	main._ai_acting = true
+	main._on_cell_pressed(3)
+	main._ai_acting = false
+	_expect_true(main.last_score_note.contains("In a row") and main.last_score_note.contains("Quake"),
+		"the note should have both the score and the Quake: %s" % main.last_score_note)
 	_free_main(root, main)
 
 # Filling the last cell doesn't end the round while a side that isn't ahead
@@ -1061,7 +1107,7 @@ func test_clicks_are_ignored_on_the_computers_turn(root: Window) -> void:
 func test_connecting_switches_the_computer_off(root: Window) -> void:
 	var main := _make_main(root)
 	_select_opponent(main, main.Opponent.HARD)
-	main._on_mp_join_succeeded()
+	_connect_as(main, Multiplayer.GUEST)
 	_expect_eq(main.ai_level, main.Opponent.HUMAN, "joining a room should switch the computer off")
 	_expect_eq(main.opponent_option.get_selected_id(), main.Opponent.HUMAN,
 		"the dialog should show a human opponent once connected")
@@ -1070,6 +1116,159 @@ func test_connecting_switches_the_computer_off(root: Window) -> void:
 	main._on_mp_disconnected("test over")
 	_expect_false(main.opponent_option.disabled, "the opponent can be changed again after leaving")
 	_free_main(root, main)
+
+# ---------------------------------------------------------------------------
+# Online play
+# ---------------------------------------------------------------------------
+#
+# The relay has its own tests. These stand in for it: they set what it would
+# have told the Multiplayer autoload, and carry messages between boards.
+
+# Everyone's here, and `main` is in the room as `role`.
+func _connect_as(main: Main, role: String) -> void:
+	Multiplayer.role = role
+	Multiplayer.room_code = "ABC234"
+	Multiplayer.state = Multiplayer.ConnState.IN_ROOM
+	Multiplayer.host_here = true
+	Multiplayer.guest_seat = "here"
+	main._on_mp_joined()
+
+func _disconnect(main: Main) -> void:
+	Multiplayer._finish("test over")
+	main._on_mp_disconnected("test over")
+
+# What `data` looks like after a trip through the relay.
+func _by_wire(data: Dictionary) -> Dictionary:
+	return JSON.parse_string(JSON.stringify(data))
+
+# A 3x3 points game as the host has it, part way through, with X to move.
+func _host_mid_game(root: Window) -> Main:
+	var host := _make_main(root)
+	host.win_mode_option.select(host.win_mode_option.get_item_index(host.WinMode.POINTS))
+	host.points_target_spin.value = 9
+	_connect_as(host, Multiplayer.HOST)
+	host.is_net_host = true
+	host.mp_started = true
+	host.multiplayer_enabled = true
+	host._on_restart_pressed()
+	for i in [0, 3, 1, 4, 2, 8]:  # X banks the top row
+		host.applying_remote = true
+		host._on_cell_pressed(i)
+		host.applying_remote = false
+	return host
+
+func test_codes_in_links() -> void:
+	for text in ["ABC234", " abc234 ", "#ABC234", "https://example.com/game/?x=1#abc234"]:
+		_expect_eq(SessionLink.code_in(text), "ABC234", "the code in \"%s\"" % text)
+	for text in ["", "#", "ABC23", "ABC2345", "ABC10O", "https://example.com/"]:
+		_expect_eq(SessionLink.code_in(text), "", "no code in \"%s\"" % text)
+	_expect_eq(SessionLink.code_in(SessionLink.link_to("ABC234")), "ABC234", "a link should lead back to its code")
+
+func test_guest_catches_up_and_plays_along(root: Window) -> void:
+	var host := _host_mid_game(root)
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	_expect_true(guest.mp_paused, "a guest should wait for the host's game")
+	guest._on_mp_message(_by_wire(host._snapshot()), true)
+	_expect_false(guest.mp_paused, "and then play")
+	for step in ["at first", "after a move", "after an arrow"]:
+		for field in ["board", "current_player", "shifts_left", "round_points", "claimed_patterns", "bonus_armed", "scores", "points_target", "win_patterns"]:
+			if field == "bonus_armed":
+				_expect_eq(_armed(guest), _armed(host), "the stars should match %s" % step)
+			else:
+				_expect_eq(guest.get(field), host.get(field), "%s should match %s" % [field, step])
+		var move := {"t": "click", "i": 5} if step == "at first" else {"t": "shift", "d": "down"}
+		move["g"] = host.mp_game
+		var from_host := host.current_player == 1
+		for main in [host, guest]:
+			main._on_mp_message(_by_wire(move), from_host)
+	_expect_eq(guest.board, host.board, "the boards should still match at the end")
+	_disconnect(guest)
+	_free_main(root, guest)
+	_free_main(root, host)
+
+func _armed(main: Main) -> Array:
+	var armed: Array = main.bonus_armed.keys().filter(func(i): return main.bonus_armed[i])
+	armed.sort()
+	return armed
+
+func test_observers_only_watch(root: Window) -> void:
+	var host := _host_mid_game(root)
+	var watcher := _make_main(root)
+	_connect_as(watcher, Multiplayer.OBSERVER)
+	watcher._on_mp_message(_by_wire(host._snapshot()), true)
+	var before: Array = watcher.board.duplicate()
+	watcher._on_cell_pressed(5)
+	watcher._on_shift("down")
+	_expect_eq(watcher.board, before, "an observer can't move for X")
+	watcher._on_mp_message({"t": "click", "i": 5, "g": host.mp_game}, true)
+	_expect_eq(watcher.board[5], 1, "an observer should see X's move")
+	watcher._on_cell_pressed(6)
+	_expect_eq(watcher.board[6], 0, "an observer can't move for O")
+	_expect_true(watcher.shift_up_button.disabled, "an observer has no arrows")
+	_expect_true(watcher.get_node("VBox/ButtonRow/RestartButton").disabled, "an observer can't start a game")
+	_expect_true(watcher.mp_status_label.text.contains("watching"), "the status should say so")
+	watcher._on_mp_message({"t": "click", "i": 6, "g": host.mp_game}, false)
+	_expect_eq(watcher.board[6], 2, "an observer should see O's move")
+	_disconnect(watcher)
+	_free_main(root, watcher)
+	_free_main(root, host)
+
+func test_moves_out_of_turn_are_refused(root: Window) -> void:
+	var host := _host_mid_game(root)
+	host._on_mp_message({"t": "click", "i": 5, "g": host.mp_game}, false)
+	_expect_eq(host.board[5], 0, "O can't move on X's turn")
+	host._on_cell_pressed(5)
+	_expect_eq(host.board[5], 1, "X can")
+	host._on_mp_message({"t": "click", "i": 6, "g": host.mp_game - 1}, false)
+	_expect_eq(host.board[6], 0, "a move from the last game doesn't count in this one")
+	var game := host.mp_game
+	host._on_mp_message({"t": "new_game", "g": 99}, false)
+	_expect_true(host.mp_game == game and host.board[5] == 1, "a guest can't start a game")
+	_disconnect(host)
+	_free_main(root, host)
+
+func test_online_play_pauses_for_an_absent_player(root: Window) -> void:
+	var host := _host_mid_game(root)
+	host.mp_toggle.button_pressed = false
+	Multiplayer.guest_seat = "away"
+	host._on_mp_presence_changed()
+	host._on_cell_pressed(5)
+	_expect_eq(host.board[5], 0, "moves should wait for O to come back")
+	_expect_true(host.shift_up_button.disabled, "arrows too")
+	_expect_true(host.mp_status_label.visible, "and the reason should be on show")
+	Multiplayer.guest_seat = "here"
+	host._on_mp_presence_changed()
+	host._on_cell_pressed(5)
+	_expect_eq(host.board[5], 1, "play should go on once O is back")
+	_disconnect(host)
+	_free_main(root, host)
+
+func test_snapshot_of_a_finished_round(root: Window) -> void:
+	var host := _make_main(root)
+	for i in [0, 3, 1, 4, 2]:
+		host._on_cell_pressed(i)
+	_expect_true(host.game_over, "X should have won")
+	var watcher := _make_main(root)
+	_connect_as(watcher, Multiplayer.OBSERVER)
+	watcher._on_mp_message(_by_wire(host._snapshot()), true)
+	_expect_true(watcher.game_over, "the round should be over for a late observer too")
+	_expect_eq(watcher.status_label.text, host.status_label.text, "with the same result on show")
+	_expect_eq(watcher.score_x.text, "1", "and the win counted once")
+	_disconnect(watcher)
+	_free_main(root, watcher)
+	_free_main(root, host)
+
+func test_bad_snapshots_are_refused(root: Window) -> void:
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	var short := _by_wire(guest._snapshot())
+	short["board"] = [1, 2]
+	for data in [{"t": "snapshot"}, short]:
+		guest._on_mp_message(data, true)
+		_expect_true(guest.mp_paused, "a broken snapshot shouldn't start play")
+	_disconnect(guest)
+	_free_main(root, guest)
 
 # ---------------------------------------------------------------------------
 # Roguelike run

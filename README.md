@@ -8,7 +8,7 @@ WebSockets via a tiny relay server (see `relay_server/README.md`).
 The Godot project itself lives in the `tictactoe/` subfolder — everything
 in this README that talks about scene files, scripts, or Godot paths
 refers to files inside that folder. The `relay_server/` folder is a
-separate ~150-line Node.js service used only for online play.
+separate small Node.js service used only for online play.
 
 ## Requirements
 - **Godot 4.6+** (download free at https://godotengine.org)
@@ -190,7 +190,13 @@ separate ~150-line Node.js service used only for online play.
 - **Sound** *(the **Sound** button next to Start Run)*: simple synthesized effects for placing, sliding, ice, falls, quakes, walls, erasing, converting and traps (no audio files: `BoardFX.gd` builds each one the first time it plays). On by default; the button turns them off for the session.
 - **Per-player arrow-use limit** *(in the New Game dialog)*: a SpinBox lets you set how many times each player can click an arrow per game (default **3**). Remaining counts for each player are shown above the board. When a player runs out, the arrows disable on their turn.
 - **Arrows end turn toggle** *(in the New Game dialog)*: a CheckBox (**on by default**). When enabled (default), pressing an arrow also ends the current player's turn — just like placing a piece. When disabled, a player can keep pressing arrows until they run out of uses or place a piece.
-- **Online multiplayer (WebSocket relay)** *(click **▶ Online play** below the board to open its controls)*: one player clicks **Host** to open a room on the relay and receives a short alphanumeric **room code**; the other pastes the code and clicks **Join**. Host is X, joiner is O, and the turn indicator adds a **"(You)"** marker next to your side so it's clear who's who. The host is authoritative — only the host can open the New Game dialog, change rules, or Reset Scores; the client's controls for those are locked while connected. The synced rule set includes the win conditions, their point values, and the points target, so both sides always score the same board the same way. Every click, arrow press, New Game, and Reset Scores is forwarded through the relay verbatim. The game still runs fine offline; if `RELAY_URL` in `Multiplayer.gd` is still pointing at the placeholder, the Host/Join buttons display a "Relay URL not configured" notice. Deployment instructions for the relay (Fly.io / Railway / Render free tiers) are in `relay_server/README.md`.
+- **Online multiplayer** *(click **▶ Online play** below the board to open its controls)*: press **Host**, then **Copy link**, and send the link to a friend. It's the game's address with a room code after a `#`, like `https://skynab.github.io/Tic-Tactical/#ABC234`.
+  - **Who plays:** the host is X. The first person to open the link is O, and everyone after that is an **observer**, who sees the whole game, including what happened before they arrived, but can't move. The turn indicator marks your side **"(You)"**.
+  - **Without a browser:** the desktop builds can paste a link, or just the room code, and press **Join**.
+  - **Who sets the rules:** only the host can open New Game, change rules or Reset Scores. The rules, win conditions, points and ★ cells are all sent to everyone else.
+  - **Dropped connections:** the game pauses, says who it's waiting for, and reconnects by itself. Reloading the page puts you back in your seat too. The host's seat is kept for five minutes and the guest's for one; after that the next person to open the link plays O. If the host leaves or doesn't come back, the game ends.
+  - Browsers pause a page that isn't on screen, so someone joining waits until the host's tab is in front again.
+  - It needs a relay server: until `RELAY_URL` in `Multiplayer.gd` points at one, Host and Join are disabled. `relay_server/README.md` covers deploying one on a free tier.
 - **Selectable grid size** *(in the New Game dialog)*: an OptionButton lets you choose between **3x3**, **4x4**, and **MNK (custom)**.
   - 3x3 wins: rows, columns, and the two main diagonals (classic).
   - 4x4 wins: rows (4-in-a-row), columns, the two main diagonals, **any 2x2 square** of four matching marks, and **diamonds** — four matching marks in the cells directly above, below, left, and right of any single center cell. (The center cell itself is not part of the diamond — only the four surrounding cells must match.)
@@ -207,9 +213,9 @@ separate ~150-line Node.js service used only for online play.
   | **Diamond** | 2 | Four matching marks directly above, below, left, and right of a single center cell (the center itself isn't part of it). |
 
   Notes on how they score:
-  - **Side squares pays once per round per player.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
+  - **Side squares pays once however many sides you hold.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
   - **A longer run pays per K-window.** With K=3, a 5-in-a-row contains three distinct 3-windows and pays for each. Extending a line is rewarded rather than ignored.
-  - **Each shape pays a player once per round.** Sliding a line off its cells and back on with the arrows earns nothing the second time; sliding it to a *new* position is a different shape and does pay. This keeps the shift arrows from becoming a points farm.
+  - **The same shape doesn't pay twice, but a rebuilt one does.** Sliding a line off its cells and back on with the arrows earns nothing the second time; sliding it to a *new* position is a different shape and does pay. Once a shape that paid has been broken up (your opponent slid it away, say), finishing it again in the same place with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.
   - **A full board plays on while arrows are left.** The round isn't over until no one can change the result: a side that isn't ahead and still has arrows has to press one, and a side that has none, or is ahead, is skipped. When those arrows are gone, the higher score wins (points mode) or it's a draw.
   - Picking a **grid size** re-seeds the shape checkboxes to that preset's classic rule set: **4x4** switches 2x2 squares and diamonds on, **3x3** and **MNK** switch them off. You're free to tick anything back on afterwards.
   - Untick everything and **K in a row** is switched back on — an unwinnable board isn't a useful option. Same if the only ticked shape can't exist on the board (e.g. "any 5 side squares" on a 3x3, which only has four). The dialog shows an amber note whenever that's about to happen.
@@ -238,7 +244,8 @@ Inside `tictactoe/`:
 - `BoardFX.gd` — The board's animations, the arrow preview and the sounds: a layer over the board that plays each change after the game has already made it. Every change is a *beat* holding the board from just before it; while beats play, the marks are drawn here and the cells' own marks are covered, then the covers come off. Purely visual: it never changes the game.
 - `BoardMotion.gd` — Pure and static like `GameLogic.gd`: each piece's trip when the board shifts (cell by cell, with how it ends: stays, moves, falls into a hole, goes off the edge, or wraps), a Gravity drop's fall, and Rotate's turn. It follows `GameLogic`'s rules one piece at a time so the animations and preview can draw each trip; the tests check it always ends where `GameLogic` puts the pieces.
 - `PatternIcon.gd` — Draws the small win-condition diagrams in the New Game dialog (a miniature board with the shape's cells lit). Pure `_draw()`, no child nodes.
-- `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive). Edit `RELAY_URL` at the top to point at your deployed relay.
+- `SessionLink.gd` — links to online games: finding the room code in one, the page's address, and what a browser tab keeps across a reload.
+- `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive, and reconnecting). Edit `RELAY_URL` at the top to point at your deployed relay.
 - `tests/` — GDScript tests and the headless runner: `test_game_logic.gd` (pure board math), `test_ai.gd` (the computer opponent), `test_run_state.gd` (run rules), `test_profile.gd` (saved progress), `test_main_scene.gd` (integration tests that instantiate `Main.tscn` and play moves through it, reaching the run mode through `main.run_mode`), `run_tests.gd` (runner).
 - `icon.svg` — App icon
 

@@ -58,6 +58,8 @@ var grid_mode: int = GridMode.THREE
 var board: Array = []
 var current_player := 1
 var game_over := false
+# Who took the finished round: 1, 2, or -1 for a draw.
+var round_winner := 0
 var scores := {1: 0, 2: 0, "draw": 0}
 
 # Per-player arrow-click budget. Each player gets `max_shifts` uses per game.
@@ -159,6 +161,12 @@ var tiles: Array = []
 # rival or boss rule acting) that the next _resolve_board should add to the
 # status line.
 var _pending_notes: Array = []
+# The cell the move being resolved put a new mark on, or -1 (a slide). Set just
+# before _resolve_board, which uses it up.
+var placed_cell := -1
+# Set while a boss rule re-scores the board as the turn passes, so the note
+# about what the move itself scored is added to rather than replaced.
+var _keep_note := false
 
 # ---- Roguelike run ----
 # The run mode lives in RunController.gd, on the RunMode node: the Start Run
@@ -239,14 +247,25 @@ var config_dialog: ConfirmationDialog
 
 # ---- Multiplayer (WebSocket relay) ----
 # When `multiplayer_enabled` is true, input is gated by whose turn it is,
-# and every user action is broadcast to the opponent via the Multiplayer
-# autoload. `my_side` is the side this instance controls (1 = X, 2 = O).
+# and every user action is broadcast to everyone else via the Multiplayer
+# autoload. `my_side` is the side this instance controls (1 = X, 2 = O, 0 = an
+# observer, who only watches).
 # `applying_remote` is true while we're processing an inbound network
 # message, which suppresses re-broadcasting the action we're applying.
 var multiplayer_enabled := false
 var is_net_host := false
 var my_side := 0
 var applying_remote := false
+# True while a move would have nowhere to go: someone's connection dropped, or
+# the host's game hasn't reached us yet.
+var mp_paused := false
+# True once our board matches the host's. Always true for the host.
+var mp_synced := false
+# (Host) True once a guest has joined and the online game is under way.
+var mp_started := false
+# Counts the games in a room and goes with every move, so that one still on
+# its way when the host starts a new game isn't played on the new board.
+var mp_game := 0
 
 var mp_host_button: Button
 var mp_join_button: Button
@@ -427,17 +446,14 @@ func _ready() -> void:
 	mp_join_button.pressed.connect(_on_join_pressed)
 	mp_copy_button.pressed.connect(_on_copy_pressed)
 	mp_leave_button.pressed.connect(_on_leave_pressed)
-	if Multiplayer != null:
-		Multiplayer.hosting_started.connect(_on_mp_hosting_started)
-		Multiplayer.opponent_joined.connect(_on_mp_opponent_joined)
-		Multiplayer.join_succeeded.connect(_on_mp_join_succeeded)
-		Multiplayer.message_received.connect(_on_mp_message)
-		Multiplayer.disconnected_from_lobby.connect(_on_mp_disconnected)
-		Multiplayer.error_reported.connect(_on_mp_error)
-		if not Multiplayer.is_plugin_available():
-			mp_status_label.text = "Relay URL not configured — edit RELAY_URL in Multiplayer.gd"
-			mp_host_button.disabled = true
-			mp_join_button.disabled = true
+	Multiplayer.joined.connect(_on_mp_joined)
+	Multiplayer.presence_changed.connect(_on_mp_presence_changed)
+	Multiplayer.sync_requested.connect(_on_mp_sync_requested)
+	Multiplayer.message_received.connect(_on_mp_message)
+	Multiplayer.connection_lost.connect(_on_mp_connection_lost)
+	Multiplayer.ended.connect(_on_mp_disconnected)
+	if not Multiplayer.is_relay_configured():
+		mp_status_label.text = "Online play isn't set up yet: this build has no relay server."
 
 	layout = ScreenLayout.new()
 	add_child(layout)
@@ -451,6 +467,10 @@ func _ready() -> void:
 	_refresh_turn_indicator()
 	run_mode.update_run_ui()
 	_update_mp_ui()
+
+	# Opened from a shared link: go straight to that game.
+	_open_page_link()
+	SessionLink.on_page_code_changed(_open_page_link)
 
 # Godot's built-in font has no arrows, stars, hearts or ticks. On a desktop it
 # borrows them from the system's fonts, but a browser has none to lend and
@@ -601,9 +621,9 @@ func _on_cell_pressed(index: int) -> void:
 	# moves received from the opponent arrive through _on_mp_message with
 	# applying_remote=true and bypass this gate.
 	if multiplayer_enabled and not applying_remote:
-		if current_player != my_side:
+		if current_player != my_side or mp_paused:
 			return
-		Multiplayer.send({"t": "click", "i": index})
+		Multiplayer.send({"t": "click", "i": index, "g": mp_game})
 	# Under the Gravity boss rule the mark falls to where it lands, and can't
 	# go down at all (-1) when it would fall into a hole.
 	var clicked := index
@@ -620,6 +640,7 @@ func _on_cell_pressed(index: int) -> void:
 	board[index] = current_player
 	cells[index].set_mark(current_player)
 	board_fx.play_place(before, clicked, index, current_player)
+	placed_cell = index
 	# A trap hands the other side a point, once, then it's plain ground.
 	if GameLogic.tile_at(tiles, index) == GameLogic.TILE_TRAP:
 		var other := 3 - current_player
@@ -644,6 +665,7 @@ func _on_cell_pressed(index: int) -> void:
 	# An extra placement in a run (First Strike, Double Move, the Twins'
 	# second mark) keeps the turn going.
 	_resolve_board(not run_mode.use_extra_placement(current_player))
+	_save_online_game()
 
 # ---------------------------------------------------------------------------
 # Resolution & scoring
@@ -668,7 +690,8 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
 			"next": 3 - current_player if advance_turn else current_player,
 			"wrap": run_mode.wrap_players(),
-		})
+		}, placed_cell)
+	placed_cell = -1
 	round_points = result["points"]
 	claimed_patterns = result["claimed"]
 	# The payouts arrive most valuable first, so the status note leads with
@@ -684,8 +707,10 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	notes.append_array(run_mode.after_scoring(mover, points_before, by_shift))
 	# The computer replies within half a second, so its move adds to the note
 	# rather than wiping what you just scored before you can read it.
-	if mover == AI_SIDE and ai_level != Opponent.HUMAN and not multiplayer_enabled and last_score_note != "":
+	var replying: bool = mover == AI_SIDE and ai_level != Opponent.HUMAN and not multiplayer_enabled
+	if (replying or _keep_note) and last_score_note != "":
 		notes.push_front(last_score_note)
+	_keep_note = false
 	last_score_note = ", ".join(notes)
 
 	var winner: int = int(result["winner"])
@@ -698,7 +723,10 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		# A run counts the turn: extra placements run out, the Twins' extra
 		# mark comes round, and a Quake or a Closing In wall may go off. One
 		# that does has re-scored the board and finished the turn itself.
-		if run_mode.on_turn_passed():
+		_keep_note = true
+		var finished := run_mode.on_turn_passed()
+		_keep_note = false
+		if finished:
 			return
 	# On a full board only an arrow can be played, so a side that has none (or
 	# is ahead, and needn't) is passed over.
@@ -727,10 +755,25 @@ func _end_round(winner: int) -> void:
 	# the whole board can be seen.
 	run_mode.on_round_ending()
 	if winner == -1:
+		scores["draw"] += 1
+	else:
+		scores[winner] += 1
+	_show_scores()
+	_show_round_result(winner)
+	# A run records the round; its result screen follows.
+	run_mode.on_round_over(winner)
+
+func _show_scores() -> void:
+	score_x.text = str(scores[1])
+	score_o.text = str(scores[2])
+	score_draw.text = str(scores["draw"])
+
+# Show how the finished round came out: -1 for a draw, or the winning mark.
+func _show_round_result(winner: int) -> void:
+	round_winner = winner
+	if winner == -1:
 		status_label.text = "It's a draw!"
 		status_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-		scores["draw"] += 1
-		score_draw.text = str(scores["draw"])
 	else:
 		var pname := "X" if winner == 1 else "O"
 		var text := "%s wins!" % pname
@@ -739,16 +782,11 @@ func _end_round(winner: int) -> void:
 		status_label.text = text
 		var col := Color(0.4, 0.8, 1.0) if winner == 1 else Color(1.0, 0.6, 0.4)
 		status_label.add_theme_color_override("font_color", col)
-		scores[winner] += 1
-		score_x.text = str(scores[1])
-		score_o.text = str(scores[2])
 		_highlight_winner(winner)
 	_disable_all_cells()
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
-	# A run records the round; its result screen follows.
-	run_mode.on_round_over(winner)
 
 # Shift all pieces on the board in a direction, working on any N x N board.
 # Pieces that slide off the edge are removed. Uses the current player's
@@ -767,9 +805,9 @@ func _on_shift(direction: String) -> void:
 	# Only the side whose turn it is may press arrows; remote shifts arrive
 	# via _on_mp_message with applying_remote=true.
 	if multiplayer_enabled and not applying_remote:
-		if current_player != my_side:
+		if current_player != my_side or mp_paused:
 			return
-		Multiplayer.send({"t": "shift", "d": direction})
+		Multiplayer.send({"t": "shift", "d": direction, "g": mp_game})
 
 	run_mode.on_shift(current_player)
 	shifts_left[current_player] -= 1
@@ -787,6 +825,7 @@ func _on_shift(direction: String) -> void:
 	# After pieces move, score the new board and check for a winner. A shift
 	# only ends the turn when the "arrows end turn" rule is on.
 	_resolve_board(arrows_end_turn, true)
+	_save_online_game()
 
 # Show the board's shift `direction` from `before` (an arrow press, or a
 # Quake when `quake`). The trips are worked out with the same wrap and
@@ -1037,9 +1076,7 @@ func _on_reset_scores_pressed() -> void:
 			return
 		Multiplayer.send({"t": "reset_scores"})
 	scores = {1: 0, 2: 0, "draw": 0}
-	score_x.text = "0"
-	score_o.text = "0"
-	score_draw.text = "0"
+	_show_scores()
 	_on_restart_pressed()
 
 func _on_restart_pressed() -> void:
@@ -1126,8 +1163,10 @@ func _on_restart_pressed() -> void:
 	# Host-side broadcast. Runs AFTER the new dims + bonus indices have been
 	# computed so we can include the exact indices the client should arm.
 	if multiplayer_enabled and not applying_remote:
+		mp_game += 1
 		Multiplayer.send({
 			"t": "new_game",
+			"g": mp_game,
 			"grid_mode": int(grid_size_option.get_selected_id()),
 			"mnk_m": int(mnk_m_spin.value),
 			"mnk_n": int(mnk_n_spin.value),
@@ -1165,11 +1204,13 @@ func _on_restart_pressed() -> void:
 
 	current_player = 1
 	game_over = false
+	round_winner = 0
 	_update_shift_ui()
 	_update_points_ui()
 	_update_status()
 	_refresh_turn_indicator()
 	_update_mp_ui()
+	_save_online_game()
 	_maybe_schedule_ai()
 
 func _apply_cell_styles() -> void:
@@ -1552,7 +1593,7 @@ func _update_shift_ui() -> void:
 	var disabled: bool = game_over or out_of_shifts
 	# In a network game, the opponent's arrows are locked on your machine, and
 	# the computer's arrows are never yours to press.
-	if multiplayer_enabled and current_player != my_side:
+	if multiplayer_enabled and (current_player != my_side or mp_paused):
 		disabled = true
 	if _is_ai_turn():
 		disabled = true
@@ -1577,49 +1618,131 @@ func _update_shift_ui() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_host_pressed() -> void:
-	mp_status_label.text = "Connecting to relay..."
 	Multiplayer.host()
+	_refresh_online()
 
 func _on_join_pressed() -> void:
-	var id_str := mp_lobby_edit.text.strip_edges()
-	if id_str == "":
-		mp_status_label.text = "Paste a room code first."
+	var code := SessionLink.code_in(mp_lobby_edit.text)
+	if code == "":
+		mp_status_label.text = "Paste a game link or a room code first."
 		return
-	mp_status_label.text = "Joining room..."
-	Multiplayer.join(id_str)
+	_join_room(code)
+
+func _join_room(code: String) -> void:
+	mp_lobby_edit.text = code
+	Multiplayer.join(code)
+	_refresh_online()
+
+# Join the game in the page's address, if there's one there.
+func _open_page_link() -> void:
+	var code := SessionLink.page_code()
+	if code == "":
+		return
+	if run_mode.is_active():
+		SessionLink.set_page_code("")
+		_show_hint("Finish or abandon your run before joining an online game.")
+		return
+	mp_toggle.button_pressed = true
+	_join_room(code)
 
 func _on_copy_pressed() -> void:
-	if mp_lobby_edit.text == "":
+	if not Multiplayer.is_in_room():
 		return
-	DisplayServer.clipboard_set(mp_lobby_edit.text)
-	mp_status_label.text = "Room code copied to clipboard."
+	DisplayServer.clipboard_set(SessionLink.link_to(Multiplayer.room_code))
+	mp_status_label.text = "Link copied. Send it to whoever you want to play."
 
 func _on_leave_pressed() -> void:
 	Multiplayer.leave()
 	# Local teardown; _on_mp_disconnected will handle UI refresh.
 
-func _on_mp_hosting_started(lobby_id_str: String) -> void:
-	mp_lobby_edit.text = lobby_id_str
-	mp_status_label.text = "Hosting — share this room code, then wait for opponent."
-	mp_leave_button.disabled = false
+# We have a place in the room, for the first time or again after our
+# connection dropped or the page was reloaded.
+func _on_mp_joined() -> void:
+	is_net_host = Multiplayer.role == Multiplayer.HOST
+	my_side = {Multiplayer.HOST: 1, Multiplayer.GUEST: 2}.get(Multiplayer.role, 0)
+	mp_lobby_edit.text = Multiplayer.room_code
+	mp_synced = is_net_host
+	if not is_net_host:
+		multiplayer_enabled = true
+		_set_opponent_human()
+	elif not mp_started:
+		# After a reload, pick the game up where the page left it.
+		var saved: Variant = Multiplayer.take_saved_game()
+		if typeof(saved) == TYPE_DICTIONARY:
+			mp_started = true
+			multiplayer_enabled = true
+			_apply_snapshot(saved)
+			_save_online_game()
+	_refresh_online()
 
-func _on_mp_opponent_joined() -> void:
-	multiplayer_enabled = true
-	is_net_host = true
-	my_side = 1  # host = X
-	_set_opponent_human()
-	mp_status_label.text = "Opponent joined. You are X."
-	_update_mp_ui()
-	# Start a fresh game; _on_restart_pressed broadcasts the settings.
-	_on_restart_pressed()
+func _on_mp_presence_changed() -> void:
+	# The host will send its game again when it's back.
+	if not Multiplayer.host_here:
+		mp_synced = false
+	_refresh_online()
 
-func _on_mp_join_succeeded() -> void:
-	multiplayer_enabled = true
-	is_net_host = false
-	my_side = 2  # client = O
-	_set_opponent_human()
-	mp_status_label.text = "Connected. You are O. Waiting for host to start..."
+func _on_mp_connection_lost() -> void:
+	mp_synced = is_net_host
+	_refresh_online()
+
+# (Host) Someone arrived, or came back, and needs the game as it stands. The
+# first guest to arrive starts it.
+func _on_mp_sync_requested(id: int, _role: String) -> void:
+	if not is_net_host:
+		return
+	if not mp_started:
+		mp_started = true
+		multiplayer_enabled = true
+		_set_opponent_human()
+		# Bring the board up from behind a dialog opened while waiting.
+		config_dialog.hide()
+		_sync_ui_to_applied_state()
+		_on_reset_scores_pressed()
+	Multiplayer.send_to(id, _snapshot())
+	_refresh_online()
+
+# Bring the online status, the pause and the controls up to date with the room.
+func _refresh_online() -> void:
+	var was_paused := mp_paused
+	mp_paused = multiplayer_enabled and not (
+		Multiplayer.is_in_room() and Multiplayer.host_here
+		and Multiplayer.guest_seat == "here" and mp_synced)
+	if Multiplayer.is_busy():
+		mp_status_label.text = _online_status()
+	# Don't leave a stopped game unexplained behind a closed chevron.
+	if mp_paused and not was_paused:
+		mp_toggle.button_pressed = true
 	_update_mp_ui()
+	_refresh_turn_indicator()
+	_update_shift_ui()
+
+func _online_status() -> String:
+	match Multiplayer.state:
+		Multiplayer.ConnState.CONNECTING:
+			return "Connecting… (the server can take half a minute to wake up)"
+		Multiplayer.ConnState.RECONNECTING:
+			return "Connection lost. Reconnecting…"
+		Multiplayer.ConnState.LEAVING:
+			return "Leaving…"
+	if is_net_host and not mp_started:
+		return "Copy the link and share it. The first to open it plays O; anyone after that watches."
+	var text: String
+	if not Multiplayer.host_here:
+		text = "X lost their connection. Waiting for them to come back…"
+	elif Multiplayer.guest_seat == "away":
+		text = "O lost their connection. Waiting for them to come back…"
+	elif Multiplayer.guest_seat == "empty":
+		if is_net_host:
+			text = "O left. The next to open the link takes over."
+		else:
+			text = "O left. To take over, press Leave, then open the link again."
+	elif not mp_synced:
+		text = "Waiting for X. Their game has to be open on their screen."
+	else:
+		text = {1: "You are X.", 2: "You are O."}.get(my_side, "You're watching this game.")
+	if Multiplayer.watching > 0:
+		text += " (%d watching)" % Multiplayer.watching
+	return text
 
 # A connected game is always person against person, so connecting switches
 # the computer off, and leaves it off after disconnecting too: nobody gets a
@@ -1634,6 +1757,10 @@ func _on_mp_disconnected(reason: String) -> void:
 	multiplayer_enabled = false
 	is_net_host = false
 	my_side = 0
+	mp_paused = false
+	mp_synced = false
+	mp_started = false
+	mp_game = 0
 	mp_status_label.text = reason
 	# Don't let a dropped game go unexplained behind a closed chevron.
 	mp_toggle.button_pressed = true
@@ -1641,14 +1768,99 @@ func _on_mp_disconnected(reason: String) -> void:
 	_refresh_turn_indicator()
 	_update_shift_ui()
 
-func _on_mp_error(msg: String) -> void:
-	mp_status_label.text = msg
-	mp_toggle.button_pressed = true
+# ---------------------------------------------------------------------------
+# Online snapshots
+# ---------------------------------------------------------------------------
+#
+# The whole game in one message, for someone who wasn't here for the moves.
 
-# Handle a message from the opponent. Each message describes one user
+func _snapshot() -> Dictionary:
+	return {
+		"t": "snapshot",
+		"g": mp_game,
+		"settings": _capture_settings(),
+		"board": board,
+		"stars": bonus_armed.keys().filter(func(i): return bonus_armed[i]),
+		"player": current_player,
+		"over": game_over,
+		"winner": round_winner,
+		"note": last_score_note,
+		"shifts": [shifts_left[1], shifts_left[2]],
+		"points": [round_points[1], round_points[2]],
+		"scores": [scores[1], scores[2], scores["draw"]],
+		# JSON would turn its number keys into text.
+		"claimed": Marshalls.variant_to_base64(claimed_patterns),
+	}
+
+# Put the game in `data`, which came from _snapshot by way of JSON, on the
+# board. False if it isn't one.
+func _apply_snapshot(data: Dictionary) -> bool:
+	var raw: Variant = data.get("settings")
+	if typeof(raw) != TYPE_DICTIONARY:
+		return false
+	var settings: Dictionary = raw.duplicate()
+	settings.merge(_capture_settings())
+	var shapes: Variant = settings["pattern_config"]
+	settings["pattern_config"] = _sanitize_pattern_config(shapes if typeof(shapes) == TYPE_DICTIONARY else {})
+	settings["ai_level"] = Opponent.HUMAN
+
+	# Start a game with those settings, then move it on to where theirs is.
+	var was_applying := applying_remote
+	applying_remote = true
+	_remote_bonus_indices = []
+	_apply_settings(settings)
+	_remote_bonus_indices = null
+	applying_remote = was_applying
+
+	var marks := _ints(data.get("board"))
+	var shifts := _ints(data.get("shifts"))
+	var points := _ints(data.get("points"))
+	var tally := _ints(data.get("scores"))
+	if marks.size() != board.size() or shifts.size() != 2 or points.size() != 2 or tally.size() != 3:
+		return false
+	mp_game = int(data.get("g", 0))
+	for i in range(marks.size()):
+		board[i] = clampi(marks[i], 0, 2)
+	_refresh_cells()
+	_init_bonuses(_ints(data.get("stars")))
+	_refresh_bonus_icons()
+	shifts_left = {1: shifts[0], 2: shifts[1]}
+	round_points = {1: points[0], 2: points[1]}
+	scores = {1: tally[0], 2: tally[1], "draw": tally[2]}
+	_show_scores()
+	var claimed: Variant = Marshalls.base64_to_variant(str(data.get("claimed", "")))
+	if typeof(claimed) == TYPE_DICTIONARY and claimed.has_all([1, 2]):
+		claimed_patterns = claimed
+	last_score_note = str(data.get("note", ""))
+	current_player = 2 if int(data.get("player", 1)) == 2 else 1
+	game_over = bool(data.get("over", false))
+	if game_over:
+		_show_round_result(int(data.get("winner", -1)))
+	else:
+		_update_status()
+		_update_shift_ui()
+		_update_points_ui()
+		_refresh_turn_indicator()
+	return true
+
+# The whole numbers in a JSON array, which has them as floats.
+func _ints(raw: Variant) -> Array:
+	return raw.map(func(v): return int(v)) if raw is Array else []
+
+# The host's game is the only one that counts, so keep it safe from a reload.
+func _save_online_game() -> void:
+	if multiplayer_enabled and is_net_host:
+		Multiplayer.save_game(_snapshot())
+
+# Whether a move from the host or the guest belongs on our board: it's for this
+# game, and it's their turn.
+func _is_their_move(data: Dictionary, from_host: bool) -> bool:
+	return mp_synced and int(data.get("g", -1)) == mp_game and current_player == (1 if from_host else 2)
+
+# Handle a message from the host or the guest. Each message describes one user
 # action; we re-apply it locally with `applying_remote=true` so the same
 # handlers run but don't echo the action back over the network.
-func _on_mp_message(data: Variant) -> void:
+func _on_mp_message(data: Variant, from_host: bool) -> void:
 	if typeof(data) != TYPE_DICTIONARY:
 		return
 	applying_remote = true
@@ -1656,15 +1868,20 @@ func _on_mp_message(data: Variant) -> void:
 	match t:
 		"click":
 			var i := int(data.get("i", -1))
-			if i >= 0 and i < cells.size():
+			if i >= 0 and i < cells.size() and _is_their_move(data, from_host):
 				_on_cell_pressed(i)
 		"shift":
 			var d := str(data.get("d", ""))
-			if d in ["up", "down", "left", "right"]:
+			if d in ["up", "down", "left", "right"] and _is_their_move(data, from_host):
 				_on_shift(d)
+		"snapshot":
+			if from_host:
+				mp_synced = _apply_snapshot(data)
+				_refresh_online()
 		"new_game":
-			# Only the client needs to sync settings from the host.
-			if not is_net_host:
+			# Only the host starts games.
+			if from_host:
+				mp_game = int(data.get("g", 0))
 				var gm := int(data.get("grid_mode", grid_mode))
 				var idx := grid_size_option.get_item_index(gm)
 				if idx >= 0:
@@ -1693,30 +1910,29 @@ func _on_mp_message(data: Variant) -> void:
 					pattern_config = _sanitize_pattern_config(raw_cfg)
 				_sync_pattern_controls_to_config()
 				_refresh_mnk_row_visibility()
-			# Copy the host's rolled ★ indices so _on_restart_pressed uses
-			# them verbatim instead of rolling new ones on our end. Without
-			# this the RANDOM mode would produce different patterns on each
-			# machine.
-			var raw_indices: Variant = data.get("bonus_indices", null)
-			if raw_indices is Array:
-				var copied: Array = []
-				for v in raw_indices:
-					copied.append(int(v))
-				_remote_bonus_indices = copied
-			else:
+				# Copy the host's rolled ★ indices so _on_restart_pressed uses
+				# them verbatim instead of rolling new ones on our end. Without
+				# this the RANDOM mode would produce different patterns on each
+				# machine.
+				var raw_indices: Variant = data.get("bonus_indices", null)
+				if raw_indices is Array:
+					var copied: Array = []
+					for v in raw_indices:
+						copied.append(int(v))
+					_remote_bonus_indices = copied
+				else:
+					_remote_bonus_indices = null
+				_on_restart_pressed()
 				_remote_bonus_indices = null
-			_on_restart_pressed()
-			_remote_bonus_indices = null
 		"reset_scores":
 			# Only zero the scores here — don't trigger a full New Game.
 			# The host is about to (or just did) send a separate "new_game"
 			# message with the freshly-rolled bonus indices, and we need to
 			# wait for that so the client applies the host's pattern rather
 			# than rolling its own.
-			scores = {1: 0, 2: 0, "draw": 0}
-			score_x.text = "0"
-			score_o.text = "0"
-			score_draw.text = "0"
+			if from_host:
+				scores = {1: 0, 2: 0, "draw": 0}
+				_show_scores()
 	applying_remote = false
 
 # Update enabled/disabled state for every multiplayer-affected control.
@@ -1734,8 +1950,8 @@ func _refresh_mp_section() -> void:
 func _update_mp_ui() -> void:
 	if mp_host_button == null:
 		return
-	var plugin_ok := Multiplayer != null and Multiplayer.is_plugin_available()
-	var in_lobby := multiplayer_enabled or (Multiplayer != null and Multiplayer.is_connected_in_lobby())
+	var plugin_ok: bool = Multiplayer.is_relay_configured()
+	var in_lobby: bool = multiplayer_enabled or Multiplayer.is_busy()
 	var run_active := run_mode.is_active()
 	# Multiplayer is off-limits during a run, so its controls step aside and
 	# leave the room to the run bar.
@@ -1745,6 +1961,7 @@ func _update_mp_ui() -> void:
 	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active
 	mp_lobby_edit.editable = not in_lobby
 	mp_leave_button.disabled = not in_lobby
+	mp_copy_button.disabled = not Multiplayer.is_in_room()
 	# When connected as the non-host, lock all rule-setting controls — only
 	# the host decides grid size, arrow rules, etc.
 	var client_locked: bool = multiplayer_enabled and not is_net_host

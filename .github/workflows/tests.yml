@@ -13,6 +13,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  relay-tests:
+    name: Run relay server tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay_server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: npm install --no-package-lock
+
+      - name: Run tests
+        run: npm test
+
   unit-tests:
     name: Run GDScript unit tests
     runs-on: ubuntu-latest

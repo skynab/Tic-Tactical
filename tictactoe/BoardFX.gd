@@ -41,6 +41,7 @@ const ROTATE_TIME := 0.45
 const SWAP_TIME := 0.42       # the Swap item's two marks trading places
 const PIN_TIME := 0.2         # a bolt going down under a mark (Pin, Anchor)
 const SCORE_TIME := 1.5       # a scored shape staying lit
+const SCORE_HOLD := 0.6       # ...and holding up the next move, so it's seen in place
 const COLOR_BOLT := Color(0.72, 0.76, 0.82)
 # Queued animation past this many seconds plays faster to catch up, and the
 # queue never holds more than MAX_QUEUE beats (the oldest waiting ones go).
@@ -297,8 +298,9 @@ func play_trap(index: int, gainer: int) -> void:
 	_queue_beat(beat)
 
 # `piece` scored a shape on `shape_cells` for `points`: its cells light up and
-# the points float off the middle of it. It runs alongside whatever comes next,
-# so the computer's reply doesn't cut it short.
+# the points float off the middle of it. The next move waits SCORE_HOLD to be
+# drawn, or the board could slide out from under the lit cells right away;
+# shapes scored together light up together.
 func play_score(shape_cells: Array, piece: int, points: int) -> void:
 	var color: Color = CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O
 	var beat := _beat("score", main.board.duplicate(), main.board.duplicate())
@@ -308,6 +310,9 @@ func play_score(shape_cells: Array, piece: int, points: int) -> void:
 	beat["effects"].append({"kind": "float", "cell": int(shape_cells[shape_cells.size() / 2]),
 		"text": "+%d" % points, "color": Color.WHITE, "size": 34, "dur": SCORE_TIME})
 	beat["sounds"].append([0.0, "score", 1.0])
+	beat["dur"] = SCORE_HOLD
+	if not _queue.is_empty() and String(_queue[-1]["kind"]) == "score":
+		_queue[-1]["dur"] = 0.0
 	_queue_beat(beat)
 
 # The mark on `index` was rubbed out (the Eraser). `before` still has it.

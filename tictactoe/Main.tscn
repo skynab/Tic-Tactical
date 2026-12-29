@@ -360,7 +360,7 @@ theme_override_font_sizes/font_size = 14
 [node name="LobbyIdEdit" type="LineEdit" parent="VBox/MPRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(220, 32)
-placeholder_text = "Room code"
+placeholder_text = "Link or room code"
 
 [node name="JoinButton" type="Button" parent="VBox/MPRow"]
 layout_mode = 2
@@ -370,8 +370,9 @@ theme_override_font_sizes/font_size = 14
 
 [node name="CopyButton" type="Button" parent="VBox/MPRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(60, 32)
-text = "Copy"
+custom_minimum_size = Vector2(80, 32)
+disabled = true
+text = "Copy link"
 theme_override_font_sizes/font_size = 14
 
 [node name="LeaveButton" type="Button" parent="VBox/MPRow"]
@@ -384,8 +385,9 @@ disabled = true
 [node name="MPStatusLabel" type="Label" parent="VBox"]
 visible = false
 layout_mode = 2
-size_flags_horizontal = 4
-text = "Not connected"
+custom_minimum_size = Vector2(480, 0)
+text = "Press Host for a link to share, or paste one to join."
+autowrap_mode = 3
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.7, 0.7, 0.8, 1)
