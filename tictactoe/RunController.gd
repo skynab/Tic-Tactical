@@ -96,6 +96,7 @@ const PatternIconScript = preload("res://PatternIcon.gd")
 # diagrams: a panel that stays up all round, and a warning screen when the
 # round first starts.
 var threat_panel: PanelContainer
+var threat_title: Label
 var threat_shapes: HFlowContainer
 var threat_dialog: AcceptDialog
 var threat_dialog_text: Label
@@ -204,14 +205,16 @@ func setup(board_owner: Main) -> void:
 	run_terrain_label = main.get_node("VBox/RunBuild/RunTerrainLabel")
 	run_rule_label = main.get_node("VBox/RunBuild/RunRuleLabel")
 	threat_panel = main.get_node("VBox/RunThreat")
+	threat_title = main.get_node("VBox/RunThreat/ThreatBox/ThreatTitle")
 	threat_shapes = main.get_node("VBox/RunThreat/ThreatBox/ThreatShapes")
 	var threat_style := StyleBoxFlat.new()
 	threat_style.bg_color = Color(0.24, 0.15, 0.13)
 	threat_style.border_color = PatternIconScript.COLOR_CPU
 	threat_style.set_border_width_all(2)
 	threat_style.set_corner_radius_all(10)
-	threat_style.set_content_margin_all(8)
 	threat_panel.add_theme_stylebox_override("panel", threat_style)
+	threat_panel.gui_input.connect(_on_threat_panel_input)
+	threat_panel.tooltip_text = "Click to see these up close"
 	threat_dialog = $ThreatDialog
 	threat_dialog_text = $ThreatDialog/ThreatDialogBox/ThreatDialogText
 	threat_dialog_shapes = $ThreatDialog/ThreatDialogBox/ThreatDialogShapes
@@ -1643,11 +1646,29 @@ func update_run_ui() -> void:
 func _update_threat_panel() -> void:
 	var extra: Dictionary = run.computer_extra_shapes(run.current_round()) if run != null else {}
 	threat_panel.visible = not extra.is_empty()
-	_fill_threats(threat_shapes, extra, 28 if main.layout != null and main.layout.compact else 44, 17, false)
+	# On a phone it's a single line, to leave the board its room: the names go
+	# when there are too many to fit, and a tap brings up the full warning.
+	var compact: bool = main.layout != null and main.layout.compact
+	threat_panel.get_theme_stylebox("panel").set_content_margin_all(3 if compact else 8)
+	threat_title.visible = not compact
+	threat_shapes.add_theme_constant_override("h_separation", 12 if compact else 16)
+	_fill_threats(threat_shapes, extra, 26 if compact else 44, 17, false, not compact or extra.size() <= 2)
+	if compact and not extra.is_empty():
+		var caption := Label.new()
+		caption.text = "CPU also:"
+		caption.add_theme_font_size_override("font_size", main.layout.text_px(17))
+		caption.add_theme_color_override("font_color", PatternIconScript.COLOR_CPU)
+		threat_shapes.add_child(caption)
+		threat_shapes.move_child(caption, 0)
+
+func _on_threat_panel_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_show_threats()
 
 # One diagram, name and value per shape in `extra` (kind -> points). `notes`
-# adds a line under each saying whose shape it is.
-func _fill_threats(into: Container, extra: Dictionary, icon_px: int, text_size: int, notes: bool) -> void:
+# adds a line under each saying whose shape it is; without `names` there's just
+# the diagram and value.
+func _fill_threats(into: Container, extra: Dictionary, icon_px: int, text_size: int, notes: bool, names: bool = true) -> void:
 	for child in into.get_children():
 		into.remove_child(child)
 		child.queue_free()
@@ -1660,10 +1681,11 @@ func _fill_threats(into: Container, extra: Dictionary, icon_px: int, text_size: 
 		icon.custom_minimum_size = Vector2(icon_px, icon_px)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		icon.for_cpu = true
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		entry.add_child(icon)
 		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
 		var label := Label.new()
-		label.text = "%s +%d" % [GameLogic.KIND_NAMES[kind], int(extra[kind])]
+		label.text = "%s +%d" % [GameLogic.KIND_NAMES[kind], int(extra[kind])] if names else "+%d" % int(extra[kind])
 		if notes:
 			label.text += "\nCopied from you" if kind == copied else "\nOnly the computer"
 		label.add_theme_font_size_override("font_size", main.layout.text_px(text_size) if main.layout != null else text_size)

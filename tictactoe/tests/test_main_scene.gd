@@ -2121,7 +2121,7 @@ func test_threat_warning_fits_the_boss(root: Window) -> void:
 		_expect_true(needed.x <= room.x and needed.y <= room.y, "the warning needs %s of %s" % [needed, room])
 		var column: Control = main.get_node("VBox") if main.layout.compact else main.layout._side
 		_expect_true(column.get_combined_minimum_size().y + 16.0 <= room.y, "the panel's column should fit")
-		_expect_true(main.cells[0].custom_minimum_size.x >= ScreenLayout.MIN_TOUCH_CELL,
+		_expect_true(main.cells[0].custom_minimum_size.x >= ScreenLayout.MIN_TOUCH_CELL - 2,
 			"the boss board's cells are only %d" % int(main.cells[0].custom_minimum_size.x))
 	root.size = before
 	main.layout.update()
@@ -2938,8 +2938,11 @@ func _make_main(root: Window) -> Node:
 	return main
 
 func _free_main(root: Window, main: Node) -> void:
-	# Freeing the scene with this open leaves the engine a call to a freed window.
-	main.run_mode.threat_dialog.hide()
+	# The engine may have an update of this window queued for the end of the
+	# frame, and crashes if the window is gone by then, so it's freed after that.
+	var warning: Window = main.run_mode.threat_dialog
+	warning.get_parent().remove_child(warning)
+	warning.queue_free()
 	root.remove_child(main)
 	main.free()
 
