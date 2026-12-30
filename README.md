@@ -122,7 +122,7 @@ separate small Node.js service used only for online play.
     | Short Quiver | 1 fewer arrow use every round. |
     | Brittle Heart | Your maximum hearts drop by 3 (it never takes your last one). |
 
-  - **The map**: between each pair of fights the road forks, and you pick one stop before the next fight. The map shows the whole road as pictures on a path, climbing from the first fight to the boss: crossed swords for a fight, a horned skull for an elite, a coin bag for a shop, a question mark for an event, a campfire for a rest and a crown for the boss. The way you've come is a solid line with ticks, the stops you can pick now glow gold, and the ones you passed by are greyed out. It comes up after each round's reward, and the **Map** button in the run bar shows it any time just to look.
+  - **The map**: between each pair of fights the road forks, and you pick one stop before the next fight. The map shows the whole road as pictures on a path, climbing from the first fight to the boss: crossed swords for a fight, a horned skull for an elite, a coin bag for a shop, a question mark for an event, a campfire for a rest and a crown for the boss. The way you've come is a solid line with ticks, the stops you can pick now glow gold, and the ones you passed by are greyed out. It comes up after each round's reward, and the map icon in the top right corner shows it any time just to look.
 
     | After fight | The fork offers |
     | --- | --- |

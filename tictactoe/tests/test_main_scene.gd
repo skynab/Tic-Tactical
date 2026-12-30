@@ -2795,6 +2795,15 @@ func test_the_fork_shows_the_map(root: Window) -> void:
 
 func test_map_button_shows_the_road(root: Window) -> void:
 	var main := _make_run_main(root, 1)
+	var before := root.size
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		_expect_eq(main.run_mode.run_map_button.get_global_rect().position,
+			Vector2(main.size.x - ScreenLayout.MARGIN - ScreenLayout.TOUCH_HEIGHT, ScreenLayout.MARGIN),
+			"the map should be in the top right corner")
+	root.size = before
+	main.layout.update()
 	main.run_mode.run_map_button.pressed.emit()
 	_expect_true(main.run_mode.map_overlay.visible, "the Map button should show the road")
 	_expect_true(main.run_mode.map_close_button.visible, "just to look: it can be closed")
@@ -2802,6 +2811,8 @@ func test_map_button_shows_the_road(root: Window) -> void:
 	_expect_false(main.run_mode.run.at_fork(), "looking can't pick a stop")
 	main.run_mode._on_map_closed()
 	_expect_false(main.run_mode.map_overlay.visible, "Close should hide it")
+	main.run_mode.end_run()
+	_expect_false(main.run_mode.run_map_button.visible, "there's no map outside a run")
 	_free_main(root, main)
 
 func test_shop_stop(root: Window) -> void:

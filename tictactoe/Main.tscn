@@ -66,10 +66,12 @@ theme_override_font_sizes/font_size = 16
 theme_override_colors/font_color = Color(0.74, 0.74, 0.82, 1)
 
 [node name="RunMapButton" type="Button" parent="VBox/RunRow"]
+visible = false
 layout_mode = 2
-custom_minimum_size = Vector2(56, 26)
-text = "Map"
-theme_override_font_sizes/font_size = 16
+custom_minimum_size = Vector2(44, 44)
+tooltip_text = "Map"
+script = ExtResource("6")
+picture = "map"
 
 [node name="RunRulesButton" type="Button" parent="VBox/RunRow"]
 layout_mode = 2

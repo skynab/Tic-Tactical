@@ -1,9 +1,12 @@
 extends Button
 
-# A small corner button that's a picture instead of a word: the speaker that
-# turns the sound on and off, with a red slash through it when it's off.
+# A small corner button that's a picture instead of a word:
+#   sound — the speaker that turns the sound on and off, with a red slash
+#           through it when it's off
+#   map   — the folded map that opens a run's road
 
 const COLOR := Color(0.82, 0.82, 0.9)
+const PAPER := Color(0.93, 0.8, 0.55)
 const SLASH := Color(0.95, 0.3, 0.3)
 
 @export var picture := "sound"
@@ -25,6 +28,8 @@ func _draw() -> void:
 	match picture:
 		"sound":
 			_draw_speaker(unit)
+		"map":
+			_draw_map(unit)
 
 func _draw_speaker(unit: float) -> void:
 	var color := COLOR if button_pressed else COLOR.darkened(0.35)
@@ -34,6 +39,19 @@ func _draw_speaker(unit: float) -> void:
 		draw_arc(Vector2(0.12, 0) * unit, r * unit, -PI / 4, PI / 4, 16, color, 0.17 * unit, true)
 	if not button_pressed:
 		draw_line(Vector2(-0.95, 0.95) * unit, Vector2(0.95, -0.95) * unit, SLASH, 0.24 * unit, true)
+
+func _draw_map(unit: float) -> void:
+	# Three folded panels, a dotted trail and an X at the end of it.
+	for n in range(3):
+		var x := -1.0 + n * 0.667
+		var left := 0.0 if n % 2 == 0 else 0.26
+		var right := 0.26 - left
+		_shape([Vector2(x, -0.95 + left), Vector2(x + 0.667, -0.95 + right),
+			Vector2(x + 0.667, 0.7 + right), Vector2(x, 0.7 + left)], unit, PAPER if n % 2 == 0 else PAPER.darkened(0.2))
+	for at in [Vector2(-0.7, 0.45), Vector2(-0.45, 0.15), Vector2(-0.12, 0.12), Vector2(0.14, 0.3)]:
+		draw_circle(at * unit, 0.1 * unit, Color(0.4, 0.28, 0.2), true, -1.0, true)
+	for way in [1.0, -1.0]:
+		draw_line(Vector2(0.4, -0.42 * way - 0.12) * unit, Vector2(0.85, 0.2 * way - 0.12) * unit, SLASH.darkened(0.15), 0.18 * unit, true)
 
 func _shape(points: Array, unit: float, color: Color) -> void:
 	var scaled := PackedVector2Array(points.map(func(p): return p * unit))

@@ -1582,6 +1582,7 @@ func update_run_ui() -> void:
 		return
 	var active := run != null
 	run_row.visible = active
+	run_map_button.visible = active
 	if main.layout != null:
 		main.layout.sync_run()
 	if not active:
