@@ -2700,25 +2700,29 @@ func test_the_computer_uses_its_items(root: Window) -> void:
 		_expect_eq(int(main.run_mode._items_of(1).get(case[0], 0)), 1, "leaving you yours")
 		_free_main(root, main)
 	# Whole games with every item, to see that none of them gets it stuck.
+	# Seeded, and a few games each: Easy overlooks its items now and then, so it
+	# can go a whole game without using one.
 	for level in [1, 2, 3]:
-		var main := _make_main(root)
-		_select_opponent(main, [main.Opponent.EASY, main.Opponent.MEDIUM, main.Opponent.HARD][level - 1])
-		_pick_preset(main, "Chaos")
-		main._show_powers({"eraser": 1, "double_move": 1, "rotate": 1, "convert": 1, "pin": 1, "swap": 1, "nudge": 1})
-		main._on_restart_pressed()
-		for turn in range(60):
-			if main.game_over:
-				break
-			_expect_eq(main.current_player, 1, "level %d: the computer should have finished its turn" % level)
-			var cell := _quiet_cell(main)
-			if cell < 0:
-				break
-			main._on_cell_pressed(cell)
-		var used := 7
-		for id in main.run_mode._items_of(2):
-			used -= 1
+		var used := 0
+		for game in [1, 2, 3]:
+			var main := _make_main(root)
+			_select_opponent(main, [main.Opponent.EASY, main.Opponent.MEDIUM, main.Opponent.HARD][level - 1])
+			_pick_preset(main, "Chaos")
+			main._show_powers({"eraser": 1, "double_move": 1, "rotate": 1, "convert": 1, "pin": 1, "swap": 1, "nudge": 1})
+			main.rng.seed = game
+			main.ai_rng.seed = game
+			main._on_restart_pressed()
+			for turn in range(60):
+				if main.game_over:
+					break
+				_expect_eq(main.current_player, 1, "level %d: the computer should have finished its turn" % level)
+				var cell := _quiet_cell(main)
+				if cell < 0:
+					break
+				main._on_cell_pressed(cell)
+			used += 7 - main.run_mode._items_of(2).size()
+			_free_main(root, main)
 		_expect_true(used > 0, "level %d should use some of its items" % level)
-		_free_main(root, main)
 
 func test_help(root: Window) -> void:
 	for size in [_design_viewport(), Vector2(ScreenLayout.COMPACT_SIZE)]:
