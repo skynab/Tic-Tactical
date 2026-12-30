@@ -1863,6 +1863,7 @@ func update_items_ui() -> void:
 func relayout() -> void:
 	update_items_ui()
 	if run == null:
+		update_free_shapes()
 		return
 	if map_overlay.visible:
 		_build_map()
@@ -2103,6 +2104,7 @@ func _update_shapes_panel() -> void:
 		_set_shapes_caption("You", PatternIconScript.COLOR_FILL)
 		cpu_shapes.get_parent().visible = true
 		_free_shown = ""
+		_center_shapes()
 	else:
 		update_free_shapes()
 	show_info(main.layout == null or not main.layout.build_folded)
@@ -2138,8 +2140,36 @@ func update_free_shapes() -> void:
 	var scored: bool = main.win_mode == Main.WinMode.POINTS
 	_fill_shapes(you_shapes, points, 22 if tight else (26 if compact else 30), 13 if tight else 17, false, false)
 	_name_free_shapes(you_shapes, points, scored, not scored and points.size() <= FREE_NAMES_MAX)
+	_center_shapes()
 	if main.layout != null:
 		main.layout.queue_fit()
+
+# Center the panel's rows, captions included. Both sides' shapes get the width
+# the longer row needs, so in a run the two rows still line up; past what the
+# panel has room for, they wrap.
+func _center_shapes() -> void:
+	var compact: bool = main.layout != null and main.layout.compact
+	var panel_width: float = ScreenLayout.COMPACT_SIZE.x - 2 * ScreenLayout.MARGIN if compact else ScreenLayout.SIDE_WIDTH
+	var room := panel_width - shapes_panel.get_theme_stylebox("panel").get_minimum_size().x
+	var flows := [you_shapes, cpu_shapes].filter(func(flow): return flow.get_parent().visible)
+	for flow in flows:
+		var caption: Label = flow.get_parent().get_node("Caption")
+		if caption.visible:
+			room = minf(room, panel_width - shapes_panel.get_theme_stylebox("panel").get_minimum_size().x
+				- caption.get_combined_minimum_size().x - flow.get_parent().get_theme_constant("separation"))
+	# The longest line there will be, wrapping as the row does.
+	var needed := 0.0
+	for flow in flows:
+		var line := 0.0
+		for entry in flow.get_children():
+			var width: float = entry.get_combined_minimum_size().x
+			var longer: float = line + flow.get_theme_constant("h_separation") + width if line > 0.0 else width
+			line = longer if longer <= room else width
+			needed = maxf(needed, line)
+	for flow in [you_shapes, cpu_shapes]:
+		flow.get_parent().alignment = BoxContainer.ALIGNMENT_CENTER
+		flow.size_flags_horizontal = Control.SIZE_FILL
+		flow.custom_minimum_size.x = ceilf(needed)
 
 # Put free play's words on the shapes _fill_shapes has laid out in `into`: what
 # each pays if that counts (`scored`), and its name if there's room (`names`).

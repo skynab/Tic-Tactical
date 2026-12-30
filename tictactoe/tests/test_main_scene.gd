@@ -167,6 +167,7 @@ func run_all(root: Window) -> Array:
 	test_extra_shapes_are_announced(root)
 	test_free_play_lists_its_shapes(root)
 	test_free_play_shapes_fit(root)
+	test_shapes_are_centered(root)
 	test_threat_warning_fits_the_boss(root)
 	test_rivals_are_announced(root)
 	test_every_rule_can_be_looked_up(root)
@@ -2191,6 +2192,39 @@ func test_free_play_lists_its_shapes(root: Window) -> void:
 	_expect_eq(_shape_names(guest.run_mode.you_shapes), _shape_names(run_mode.you_shapes), "an online guest gets the host's list")
 	_disconnect(guest)
 	_free_main(root, guest)
+	_free_main(root, main)
+
+func test_shapes_are_centered(root: Window) -> void:
+	var main := _make_main(root)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		for in_run in [false, true]:
+			if in_run:
+				main.run_mode.start_run(1)
+			else:
+				main.run_mode.end_run()
+			main.run_mode.update_run_ui()
+			var you: Control = main.run_mode.you_shapes
+			var row: HBoxContainer = you.get_parent()
+			_expect_eq(row.alignment, BoxContainer.ALIGNMENT_CENTER, "the row should be centered")
+			var wide := 0.0
+			for entry in you.get_children():
+				wide += entry.get_combined_minimum_size().x
+			_expect_true(you.custom_minimum_size.x >= wide, "with its shapes on one line")
+			_expect_true(row.get_combined_minimum_size().x < size.x / 2.0, "and only as wide as they need")
+			if in_run:
+				_expect_eq(you.custom_minimum_size.x, main.run_mode.cpu_shapes.custom_minimum_size.x, "the two sides line up")
+	# Turning a phone redoes free play's panel for the new layout.
+	main.run_mode.end_run()
+	root.size = ScreenLayout.COMPACT_SIZE
+	main.layout.update()
+	var icon: Control = main.run_mode.you_shapes.get_child(0).get_child(0)
+	_expect_eq(icon.custom_minimum_size.x, 26.0, "a phone's diagrams")
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	icon = main.run_mode.you_shapes.get_child(0).get_child(0)
+	_expect_eq(icon.custom_minimum_size.x, 30.0, "and a wide screen's")
 	_free_main(root, main)
 
 # Every shape at once, on the smallest screens the layouts are made for.
