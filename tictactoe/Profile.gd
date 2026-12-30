@@ -47,6 +47,9 @@ var daily: Dictionary = {}
 var run_info: String = ""
 # Whether the game's sounds are on.
 var sound: bool = true
+# The free-play game last started from the New Game dialog, in the shape
+# Main._capture_settings gives; {} if there hasn't been one.
+var free_play: Dictionary = {}
 
 # The profile file this session should use.
 static func session_path() -> String:
@@ -74,6 +77,8 @@ static func open(file: String = "") -> Profile:
 	profile.daily = (saved_daily as Dictionary).duplicate() if saved_daily is Dictionary else {}
 	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
 	profile.sound = bool(cfg.get_value(SECTION, "sound", true))
+	var saved_game: Variant = cfg.get_value(SECTION, "free_play", {})
+	profile.free_play = (saved_game as Dictionary).duplicate(true) if saved_game is Dictionary else {}
 	return profile
 
 func save() -> Error:
@@ -88,6 +93,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "daily", daily)
 	cfg.set_value(SECTION, "run_info", run_info)
 	cfg.set_value(SECTION, "sound", sound)
+	cfg.set_value(SECTION, "free_play", free_play)
 	return cfg.save(path)
 
 # ---------------------------------------------------------------------------

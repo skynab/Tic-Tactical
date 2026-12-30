@@ -59,8 +59,10 @@ var run_tier_text: Label
 var run_daily_check: CheckBox
 var run_profile_label: Label
 var run_unlocks_label: Label
-# True once the current run's result has gone into the profile.
+# True once the current run's result has gone into the profile, and what the
+# result screen says it earned.
 var _run_recorded := false
+var _run_record_text := ""
 
 # ---- Run build: per-side shapes, relics, items, rewards ----
 # During a run each side scores its own shapes: {1: config, 2: config}, each
@@ -821,6 +823,7 @@ func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 	_free_play_settings = main._capture_settings()
 	run = RunState.new(seed_value, options)
 	_run_recorded = false
+	_run_record_text = ""
 	profile.record_start()
 	profile.save()
 	_start_run_round()
@@ -880,6 +883,7 @@ func resume_run() -> bool:
 	_free_play_settings = main._capture_settings()
 	run = saved
 	_run_recorded = false
+	_run_record_text = ""
 	_resuming = true
 	_start_run_round(false)
 	var screen := String(data.get("screen", ""))
@@ -932,11 +936,12 @@ func _restore_board(data: Dictionary) -> void:
 	main._update_status()
 	update_run_ui()
 
-# Put a finished run into the profile (once) and say what it earned: the
-# score, anything unlocked, a new difficulty tier, a daily best.
-func _record_finished_run() -> String:
+# Put a finished run into the profile (once), and note what it earned for the
+# result screen: the score, anything unlocked, a new difficulty tier, a daily
+# best.
+func _record_finished_run() -> void:
 	if _run_recorded or run == null or not run.is_over():
-		return ""
+		return
 	_run_recorded = true
 	profile.clear_run()
 	var record := profile.record_run(run)
@@ -951,7 +956,7 @@ func _record_finished_run() -> String:
 		text += "\nUnlocked %s." % m["label"]
 	if int(record["tier_up"]) > 0:
 		text += "\nNew difficulty open: %s." % RunState.TIERS[int(record["tier_up"])]["name"]
-	return text
+	_run_record_text = text
 
 # Set up the run's current round on a fresh board, and `announce` what's
 # special about it if this is the first go at it.
@@ -1068,6 +1073,9 @@ func on_round_over(winner: int) -> void:
 		margin = int(main.round_points.get(2, 0)) - int(main.round_points.get(1, 0))
 	run.record_result(winner, margin)
 	_save_run("result")
+	# A finished run goes into your profile now, not when the result screen
+	# comes up: the run can be left before then.
+	_record_finished_run()
 	# Hearts and coins have changed: show it now, not at the next round.
 	update_run_ui()
 	_run_token += 1
@@ -1130,8 +1138,9 @@ func _show_run_result(token: int) -> void:
 				+ "to try the same run again.") % [
 					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed]
 			ok = "Back to free play"
-	# A finished run goes into your profile: score, unlocks, a new tier.
-	text += _record_finished_run()
+	# Already recorded, unless this is a finished run from an older save.
+	_record_finished_run()
+	text += _run_record_text
 	run_result_dialog.title = title
 	run_result_dialog.dialog_text = text
 	run_result_dialog.ok_button_text = ok

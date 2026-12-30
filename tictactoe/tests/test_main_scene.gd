@@ -99,6 +99,10 @@ func run_all(root: Window) -> Array:
 	test_losing_a_run_round_costs_a_heart(root)
 	test_losing_every_heart_returns_to_free_play(root)
 	test_abandoning_a_run_restores_free_play(root)
+	test_leaving_a_finished_run_still_records_it(root)
+	test_free_play_is_remembered(root)
+	test_odd_saved_free_play_is_ignored(root)
+	test_saves_stay_where_they_were()
 	test_same_run_seed_same_board(root)
 	test_layout_fits_during_a_run(root)
 	test_a_run_round_plays_to_a_finish(root)
@@ -1579,6 +1583,63 @@ func test_abandoning_a_run_restores_free_play(root: Window) -> void:
 	_expect_eq(main.grid_cols, 3, "the free-play board should be restored")
 	_expect_false(main.game_over, "a fresh free-play game should be ready")
 	_free_main(root, main)
+
+# A run that's over counts even if you leave before its result screen is up,
+# and only counts once if you don't.
+func test_leaving_a_finished_run_still_records_it(root: Window) -> void:
+	for leave_early in [true, false]:
+		var main := _fresh_profile_main(root)
+		main.run_mode.run_result_delay = 60.0
+		main.run_mode.start_run(5)
+		main.run_mode.run.round_index = main.run_mode.run.round_count() - 1
+		main._end_round(RunState.PLAYER)
+		_expect_true(main.run_mode.run.is_won(), "beating the boss should win the run")
+		if leave_early:
+			main.run_mode.end_run()
+		else:
+			main.run_mode._show_run_result(main.run_mode._run_token)
+			_expect_true(main.run_mode.run_result_dialog.dialog_text.contains("Score:"), "the result should still give the score")
+			main.run_mode._on_run_result_closed()
+		_free_main(root, main)
+		var saved := Profile.open()
+		_expect_eq(saved.runs_finished, 1, "the finished run should count once (left early: %s)" % leave_early)
+		_expect_eq(saved.runs_won, 1, "and so should the win (left early: %s)" % leave_early)
+
+# What Start Game set up is there after a restart, and a run doesn't change it.
+func test_free_play_is_remembered(root: Window) -> void:
+	for preset in GamePresets.LIST:
+		var main := _fresh_profile_main(root)
+		main._fill_dialog(main._preset_settings(preset))
+		main.opponent_option.select(main.opponent_option.get_item_index(main.Opponent.MEDIUM))
+		main.config_dialog.confirmed.emit()
+		var set_up: Dictionary = main._capture_settings()
+		main.run_mode.start_run(5)
+		_free_main(root, main)
+		var again := _make_main(root, true)
+		_expect_eq(again._capture_settings(), set_up, "%s should come back after a restart" % preset["name"])
+		_expect_eq(again.board.size(), again.grid_cols * again.grid_rows, "%s should have its board" % preset["name"])
+		_free_main(root, again)
+
+func test_odd_saved_free_play_is_ignored(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	var usual: Dictionary = main._capture_settings()
+	main.run_mode.profile.free_play = {"grid_mode": 99, "rows": "four", "win_mode": -3, "ai_level": 42,
+		"bonus_mode": null, "pattern_config": {"line": 7}, "max_shifts": 5, "extra": true}
+	main.run_mode.profile.save()
+	_free_main(root, main)
+	var again := _make_main(root, true)
+	var got: Dictionary = again._capture_settings()
+	for key in ["grid_mode", "rows", "win_mode", "ai_level", "bonus_mode"]:
+		_expect_eq(got[key], usual[key], "an odd %s should fall back to the default" % key)
+	_expect_eq(got["max_shifts"], 5, "what's good should be kept")
+	_expect_true(again._any_pattern_enabled(), "and the game should be winnable")
+	_free_main(root, again)
+
+# Godot names the save folder after the game unless told otherwise. Everyone's
+# progress is in the folder from when it was called Tic Tac Toe.
+func test_saves_stay_where_they_were() -> void:
+	_expect_true(OS.get_user_data_dir().to_lower().ends_with("godot/app_userdata/tic tac toe"),
+		"renaming the game mustn't move the saves: %s" % OS.get_user_data_dir())
 
 # Round 2 rolls its ★ cells at random; the same run seed rolls the same ones.
 func test_same_run_seed_same_board(root: Window) -> void:
@@ -3748,14 +3809,19 @@ func _select_mnk(main: Node, rows: int, cols: int, k: int) -> void:
 # Instantiate Main.tscn and add it to the tree so _ready runs. The computer
 # opponent replies instantly in tests, so a test can make a move and check
 # the reply on the next line; a test that needs it slow sets the delay back.
-func _make_main(root: Window) -> Node:
+# It opens on the usual free-play game, unless `remember` is set.
+func _make_main(root: Window, remember: bool = false) -> Node:
 	# Headless windows start out tiny; use the wide layout's design size. The
 	# compact layout's tests change it once they're under way.
 	root.size = Vector2i(_design_viewport())
 	var scene: PackedScene = load("res://Main.tscn")
 	var main: Node = scene.instantiate()
 	# A run an earlier test left part way through isn't this one's to continue.
-	Profile.open().clear_run()
+	var profile := Profile.open()
+	profile.clear_run()
+	if not remember and not profile.free_play.is_empty():
+		profile.free_play = {}
+		profile.save()
 	root.add_child(main)
 	main.ai_move_delay = 0.0
 	return main

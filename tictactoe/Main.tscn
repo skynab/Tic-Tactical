@@ -36,7 +36,7 @@ alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
-text = "Tic Tac Toe"
+text = "Tic-Tactical"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 36
 

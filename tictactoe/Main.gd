@@ -369,7 +369,7 @@ func _ready() -> void:
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
-	config_dialog.confirmed.connect(_on_restart_pressed)
+	config_dialog.confirmed.connect(_on_start_game_pressed)
 	# If the user cancels (X button, Escape, or Cancel), re-sync the dialog's
 	# controls to the currently-applied state so stray edits don't leak.
 	config_dialog.canceled.connect(_sync_ui_to_applied_state)
@@ -532,6 +532,7 @@ func _ready() -> void:
 	run_mode.update_run_ui()
 	_update_mp_ui()
 	_before_notakto = _capture_settings()
+	_restore_free_play()
 
 	# Opened from a shared link: go straight to that game.
 	_open_page_link()
@@ -1111,6 +1112,33 @@ func _capture_settings() -> Dictionary:
 		"powers": powers.duplicate(),
 		"ai_level": ai_level,
 	}
+
+# Start Game in the New Game dialog: play it, and remember it for next time.
+# An online game isn't remembered, since it's never against the computer.
+func _on_start_game_pressed() -> void:
+	_on_restart_pressed()
+	if multiplayer_enabled or run_mode.is_active():
+		return
+	run_mode.profile.free_play = _capture_settings()
+	run_mode.profile.save()
+
+# Start on the free-play game you last set up, if there is one. It comes from
+# a file, so anything missing or odd in it keeps its default.
+func _restore_free_play() -> void:
+	var saved: Dictionary = run_mode.profile.free_play
+	if saved.is_empty():
+		return
+	var settings := _capture_settings()
+	for key in settings:
+		if typeof(saved.get(key)) == typeof(settings[key]):
+			settings[key] = saved[key]
+	settings["pattern_config"] = _sanitize_pattern_config(settings["pattern_config"])
+	var options := {"grid_mode": grid_size_option, "bonus_mode": bonus_option,
+		"win_mode": win_mode_option, "ai_level": opponent_option}
+	for key in options:
+		if options[key].get_item_index(settings[key]) < 0:
+			settings[key] = get(key)
+	_apply_settings(settings)
 
 # Push `settings` onto the New Game dialog's controls and start a game with
 # them. Going through the controls means the game starts by exactly the path
@@ -1974,7 +2002,7 @@ func _dialog_matches(settings: Dictionary) -> bool:
 # dialog's controls with the currently-applied game settings, then shows
 # the dialog. The actual reset happens when the user clicks "Start Game"
 # (the dialog's OK button), which fires `confirmed` and calls
-# `_on_restart_pressed`.
+# `_on_start_game_pressed`.
 func _on_new_game_pressed() -> void:
 	# In a network game, only the host can change settings / start a new game.
 	if multiplayer_enabled and not is_net_host:

@@ -10,10 +10,13 @@ config_version=5
 
 [application]
 
-config/name="Tic Tac Toe"
+config/name="Tic-Tactical"
+config/version="1.0.0"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.svg"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/Tic Tac Toe"
 
 [autoload]
 
