@@ -486,6 +486,11 @@ theme_override_font_sizes/font_size = 17
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
 
+[node name="PowersButton" type="Button" parent="ConfigDialog/ConfigScroll/ConfigBox/PresetRow"]
+layout_mode = 2
+toggle_mode = true
+text = "Bonus powers"
+
 [node name="PresetText" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 custom_minimum_size = Vector2(560, 0)
@@ -980,6 +985,25 @@ size_flags_horizontal = 4
 columns = 8
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 6
+
+[node name="Powers" type="VBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PowerHeaderLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Powers"]
+layout_mode = 2
+text = "Bonus powers, for each player. The computer won't use items:"
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 16
+theme_override_colors/font_color = Color(0.8, 0.8, 0.88, 1)
+
+[node name="PowerGrid" type="GridContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Powers"]
+layout_mode = 2
+size_flags_horizontal = 4
+columns = 3
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 4
 
 [node name="PatternWarnRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2

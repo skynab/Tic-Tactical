@@ -184,6 +184,7 @@ func _apply(on: bool) -> void:
 	box.get_node("Right/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
 	# Two tiles to a line, or one in the compact layout.
 	box.get_node("Left/TileGrid").columns = 4 if on else 8
+	main.lay_out_powers(on)
 	# The map is always in the top right corner. On a phone the run bar runs
 	# along the top too, so it keeps clear of it.
 	_place_in_corner(main.run_mode.run_map_button, main, Control.PRESET_TOP_RIGHT)

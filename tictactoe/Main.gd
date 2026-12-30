@@ -164,6 +164,10 @@ var ai_rng := RandomNumberGenerator.new()
 # `tile_counts` (tile kind -> how many) at random.
 var tiles: Array = []
 var tile_counts: Dictionary = {}
+# The bonus powers picked in the New Game dialog, which RunController plays:
+# id -> how many of an item each side starts with, or 1 for a relic that's on.
+# Empty in a run, which has its own.
+var powers: Dictionary = {}
 # The host's terrain, for the New Game an online message starts. Like the ★
 # cells, it's rolled once, by the host.
 var _remote_tiles: Variant = null
@@ -230,6 +234,12 @@ var pattern_warn_label: Label
 var pattern_controls: Dictionary = {}
 # Tile kind -> the SpinBox for how many to scatter.
 var tile_controls: Dictionary = {}
+# The bonus power controls: item id -> SpinBox, relic id -> CheckBox.
+var power_controls: Dictionary = {}
+# Item or relic id -> the Label saying what it does.
+var power_hints: Dictionary = {}
+# Turns the New Game dialog to its page of powers and back.
+var powers_button: Button
 var preset_option: OptionButton
 var preset_text: Label
 # True while code is filling in the dialog, which then checks once at the end
@@ -452,6 +462,7 @@ func _ready() -> void:
 		if controls.has("count"):
 			controls["count"].value_changed.connect(_on_pattern_control_changed.unbind(1))
 	_build_tile_controls()
+	_build_power_controls()
 	_setup_presets()
 	_sync_ui_to_applied_state()
 
@@ -1048,6 +1059,7 @@ func _capture_settings() -> Dictionary:
 		"points_target": points_target,
 		"pattern_config": pattern_config.duplicate(true),
 		"tiles": tile_counts.duplicate(),
+		"powers": powers.duplicate(),
 		"ai_level": ai_level,
 	}
 
@@ -1076,6 +1088,8 @@ func _fill_dialog(settings: Dictionary) -> void:
 	_show_pattern_config(settings["pattern_config"])
 	# A run's rounds don't list any: their terrain comes from the round.
 	_show_tile_counts(settings.get("tiles", {}))
+	# Nor powers: in a run those are yours to find.
+	_show_powers(settings.get("powers", {}))
 	if settings.has("ai_level"):
 		opponent_option.select(opponent_option.get_item_index(int(settings["ai_level"])))
 	_refresh_mnk_row_visibility()
@@ -1182,6 +1196,7 @@ func _on_restart_pressed() -> void:
 	# Terrain comes before the patterns are built: they skip closed cells and
 	# pay extra for gold.
 	tile_counts = _dialog_tile_counts()
+	powers = _dialog_powers()
 	if run_mode.is_active():
 		tiles = run_mode.terrain_for(grid_cols * grid_rows)
 	elif applying_remote:
@@ -1243,6 +1258,7 @@ func _on_restart_pressed() -> void:
 			"points_target": points_target,
 			"pattern_config": pattern_config,
 			"tile_counts": tile_counts,
+			"powers": powers,
 			"tiles": tiles,
 		})
 
@@ -1439,7 +1455,8 @@ func _win_rule_warning() -> String:
 			break
 	if not any_ticked:
 		return "No win condition ticked — \"K in a row\" will be turned back on so the round can be won."
-	return _tile_warning(cols * rows)
+	var tile_note := _tile_warning(cols * rows)
+	return tile_note if tile_note != "" else _power_warning(cols, rows)
 
 # ---------------------------------------------------------------------------
 # Special tiles
@@ -1549,6 +1566,113 @@ func _tile_warning(total: int) -> String:
 		return "Gold and traps only change points, so they need \"Ends on\" set to Points target."
 	return ""
 
+# The powers a run hands out as items and relics, offered here to both sides:
+# how many of each item everyone starts with, and which relics are on.
+const POWER_HINTS := {
+	"eraser": "remove their mark",
+	"double_move": "two marks at once",
+	"rotate": "turn the board",
+	"convert": "take their mark",
+	"pin": "bolt your mark",
+	"swap": "trade two marks",
+	"nudge": "slide one line",
+	"anchor": "bolts your 1st mark",
+	"first_strike": "2 marks on turn 1",
+	"momentum": "scoring arrows free",
+	"star_seeker": "★ gives 2 arrows",
+	"wraparound": "pieces wrap round",
+}
+const MAX_POWER_EACH := 9
+
+# One name, control and hint per power: a count for an item, a tick for a relic.
+func _build_power_controls() -> void:
+	var grid: GridContainer = $ConfigDialog/ConfigScroll/ConfigBox/Powers/PowerGrid
+	for id in POWER_HINTS:
+		var is_item: bool = RunState.ITEMS.has(id)
+		var info: Dictionary = RunState.ITEMS[id] if is_item else RunState.RELICS[id]
+		var name_label := Label.new()
+		name_label.text = info["name"]
+		name_label.add_theme_font_size_override("font_size", 17)
+		var control: Control
+		if is_item:
+			var spin := SpinBox.new()
+			spin.max_value = MAX_POWER_EACH
+			spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
+			control = spin
+		else:
+			var check := CheckBox.new()
+			check.text = "On"
+			check.toggled.connect(_on_pattern_control_changed.unbind(1))
+			control = check
+		control.name = String(info["name"]).replace(" ", "") + "Power"
+		var hint := Label.new()
+		hint.add_theme_font_size_override("font_size", 15)
+		hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
+		for part in [name_label, control, hint]:
+			part.tooltip_text = RunController.power_text(id)
+			if part != control:
+				part.mouse_filter = Control.MOUSE_FILTER_PASS
+			grid.add_child(part)
+		power_controls[id] = control
+		power_hints[id] = hint
+	powers_button = $ConfigDialog/ConfigScroll/ConfigBox/PresetRow/PowersButton
+	powers_button.toggled.connect(_show_powers_page)
+
+# On a phone the powers are the end of one long list, with a few words on each.
+# A wide screen has no room for them under the rules, so they get a page of
+# their own, with the full descriptions.
+func lay_out_powers(compact: bool) -> void:
+	for id in power_hints:
+		power_hints[id].text = POWER_HINTS[id] if compact else RunController.power_text(id)
+	powers_button.visible = not compact
+	_show_powers_page(false)
+
+func _show_powers_page(on: bool) -> void:
+	powers_button.set_pressed_no_signal(on)
+	var box := $ConfigDialog/ConfigScroll/ConfigBox
+	box.get_node("Columns").visible = layout.compact or not on
+	box.get_node("Powers").visible = layout.compact or on
+	_label_powers_button()
+
+# Says how many powers are on, since they're out of sight on the rules page.
+func _label_powers_button() -> void:
+	var n := _dialog_powers().size()
+	powers_button.text = "Back to the rules" if powers_button.button_pressed else \
+		"Bonus powers" + (" (%d on)" % n if n > 0 else "")
+
+# The powers the dialog asks for (id -> how many, 1 for a relic); those left
+# at none aren't listed.
+func _dialog_powers() -> Dictionary:
+	var out: Dictionary = {}
+	for id in power_controls:
+		var control: Control = power_controls[id]
+		var n := int(control.value) if control is SpinBox else int(control.button_pressed)
+		if n > 0:
+			out[id] = n
+	return out
+
+# `raw` may have come over the network, so anything odd in it counts as none.
+func _show_powers(raw: Variant) -> void:
+	var wanted: Dictionary = raw if raw is Dictionary else {}
+	for id in power_controls:
+		var n: Variant = wanted.get(id, 0)
+		var count := int(n) if n is int or n is float else 0
+		if power_controls[id] is SpinBox:
+			power_controls[id].value = count
+		else:
+			power_controls[id].button_pressed = count > 0
+
+# A note about powers that won't do anything in the game being set up.
+func _power_warning(cols: int, rows: int) -> String:
+	var wanted := _dialog_powers()
+	if wanted.has("rotate") and cols != rows:
+		return "Rotate only works on a square board."
+	if wanted.has("star_seeker") and bonus_option.get_selected_id() == BonusMode.OFF:
+		return "Star Seeker needs ★ cells, and they're switched off."
+	if wanted.has("momentum") and int(win_mode_option.get_selected_id()) == WinMode.FIRST:
+		return "Momentum only matters with \"Ends on\" set to Points target."
+	return ""
+
 # ---------------------------------------------------------------------------
 # Presets
 # ---------------------------------------------------------------------------
@@ -1605,6 +1729,7 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 		"points_target": preset["target"] if preset["target"] > 0 else 5,
 		"pattern_config": config,
 		"tiles": preset.get("tiles", {}),
+		"powers": {},
 	}
 
 # Point the dropdown at the preset the controls add up to, or Custom.
@@ -1617,6 +1742,7 @@ func _refresh_preset() -> void:
 			at = i + 1
 			break
 	preset_option.select(at)
+	_label_powers_button()
 	_show_preset_text()
 
 func _show_preset_text() -> void:
@@ -1648,7 +1774,7 @@ func _dialog_matches(settings: Dictionary) -> bool:
 			return false
 		if controls.has("count") and int(controls["count"].value) != entry["count"]:
 			return false
-	return _dialog_tile_counts() == settings["tiles"]
+	return _dialog_tile_counts() == settings["tiles"] and _dialog_powers() == settings["powers"]
 
 # Called when the user clicks the "New Game" button. Pre-fills the config
 # dialog's controls with the currently-applied game settings, then shows
@@ -1663,6 +1789,7 @@ func _on_new_game_pressed() -> void:
 	if run_mode.is_active():
 		return
 	_sync_ui_to_applied_state()
+	_show_powers_page(false)
 	layout.popup(config_dialog)
 
 # Reset every dialog control so it shows the game's currently-applied state.
@@ -2044,6 +2171,7 @@ func _snapshot() -> Dictionary:
 		"scores": [scores[1], scores[2], scores["draw"]],
 		# JSON would turn its number keys into text.
 		"claimed": Marshalls.variant_to_base64(claimed_patterns),
+		"power_state": run_mode.power_state(),
 	}
 
 # Put the game in `data`, which came from _snapshot by way of JSON, on the
@@ -2087,6 +2215,7 @@ func _apply_snapshot(data: Dictionary) -> bool:
 	var claimed: Variant = Marshalls.base64_to_variant(str(data.get("claimed", "")))
 	if typeof(claimed) == TYPE_DICTIONARY and claimed.has_all([1, 2]):
 		claimed_patterns = claimed
+	run_mode.restore_power_state(data.get("power_state"))
 	last_score_note = str(data.get("note", ""))
 	current_player = 2 if int(data.get("player", 1)) == 2 else 1
 	game_over = bool(data.get("over", false))
@@ -2180,10 +2309,14 @@ func _on_mp_message(data: Variant, from_host: bool) -> void:
 					_remote_bonus_indices = null
 				# The same goes for the special tiles.
 				_show_tile_counts(data.get("tile_counts"))
+				_show_powers(data.get("powers"))
 				_remote_tiles = data.get("tiles")
 				_on_restart_pressed()
 				_remote_bonus_indices = null
 				_remote_tiles = null
+		"item":
+			if _is_their_move(data, from_host):
+				run_mode.play_remote_item(data)
 		"reset_scores":
 			# Only zero the scores here — don't trigger a full New Game.
 			# The host is about to (or just did) send a separate "new_game"
@@ -2243,6 +2376,11 @@ func _update_mp_ui() -> void:
 			controls["count"].editable = not client_locked
 	for kind in tile_controls:
 		tile_controls[kind].editable = not client_locked
+	for id in power_controls:
+		if power_controls[id] is SpinBox:
+			power_controls[id].editable = not client_locked
+		else:
+			power_controls[id].disabled = client_locked
 	if preset_option != null:
 		preset_option.disabled = client_locked
 	# Owns the points-target spinbox's editable state (it also depends on the

@@ -15,8 +15,9 @@ extends Control
 #
 # Main calls in (the "Hooks" section below) at the moments a run can change
 # how a round plays: a click, a placement, a score, the turn passing, the
-# round ending. Outside a run every hook leaves the game as it is, so free
-# play and online games play exactly as they would without this script.
+# round ending. Outside a run every hook leaves the game as it is, except for
+# the powers picked in the New Game dialog: the run's items and some of its
+# relics, which free play and online games can give to both sides (Main.powers).
 #
 # RunMode is a full-screen Control rather than a plain Node so the map overlay
 # lays out against the whole screen, as it did as a direct child of Main. The
@@ -73,8 +74,12 @@ var _extra_placements := 0
 var _targeting_item := ""
 # Swap's first pick (one of your marks) while it waits for the second, or -1.
 var _swap_from := -1
-# True once the Anchor relic has bolted one of your marks this round.
-var _anchor_used := false
+# The players whose first mark the Anchor relic has bolted this round.
+var _anchored: Dictionary = {}
+# What each side has left of the items free play hands out (see Main.powers).
+var _free_items: Dictionary = {1: {}, 2: {}}
+# True until O has had the two-mark first turn that First Strike gives it.
+var _strike_due := false
 # The cell a Nudge has picked, waiting for an arrow to slide its row or
 # column, or -1.
 var _nudge_cell := -1
@@ -284,8 +289,15 @@ func reset_round_state() -> void:
 	_targeting_item = ""
 	_swap_from = -1
 	_nudge_cell = -1
-	_anchor_used = false
-	_extra_placements = 0
+	_anchored = {}
+	# Free play's powers, the same for both sides. X is up first.
+	var each: Dictionary = {}
+	for id in main.powers:
+		if RunState.ITEMS.has(id):
+			each[id] = int(main.powers[id])
+	_free_items = {1: each.duplicate(), 2: each.duplicate()}
+	_strike_due = run == null and main.powers.has("first_strike")
+	_extra_placements = 1 if _strike_due else 0
 	_last_placement = -1
 	steals_left = 0
 	_ai_extra = 0
@@ -348,28 +360,20 @@ func nudge_cell() -> int:
 # leaves you on turn.
 func take_shift(direction: String) -> bool:
 	var cell := nudge_cell()
-	if cell < 0 or run == null:
+	if cell < 0:
 		return false
-	_targeting_item = ""
-	_nudge_cell = -1
-	if run.use_item("nudge"):
-		_last_placement = -1
-		main.slide_board(direction, false, cell)
-	else:
-		main._refresh_cells()
-	main._refresh_bonus_icons()
-	# Not `by_shift`: Momentum gives back an arrow, and none was spent.
-	main._resolve_board(false)
+	if _can_use_items():
+		_play_item("nudge", cell, -1, direction)
 	return true
 
 # A mark has just gone down on `index` (and any trap there has gone off).
-# The Anchor relic bolts your first one on plain ground each round.
+# The Anchor relic bolts a side's first one on plain ground each round.
 func after_placement(index: int, player: int) -> void:
-	if _anchor_used or not _player_relic(player, "anchor"):
+	if _anchored.has(player) or not _player_relic(player, "anchor"):
 		return
 	if GameLogic.tile_at(main.tiles, index) != "":
 		return
-	_anchor_used = true
+	_anchored[player] = true
 	_bolt(index)
 	main._pending_notes.append("Anchored")
 
@@ -378,7 +382,7 @@ func star_gain(player: int) -> int:
 	return 2 if _player_relic(player, "star_seeker") else 1
 
 # True when `player` still has another placement to make this turn, which
-# this spends: yours from First Strike or Double Move, or the Twins' second
+# this spends: from First Strike or Double Move, or the Twins' second
 # mark (which comes next, at random).
 func use_extra_placement(player: int) -> bool:
 	# A full board has nowhere to put one.
@@ -386,7 +390,7 @@ func use_extra_placement(player: int) -> bool:
 		_extra_placements = 0
 		_ai_extra = 0
 		return false
-	if _extra_placements > 0 and player == RunState.PLAYER and run != null:
+	if _extra_placements > 0:
 		_extra_placements -= 1
 		return true
 	if _ai_extra > 0 and player == Main.AI_SIDE:
@@ -454,6 +458,10 @@ func on_turn_passed() -> bool:
 	# Extra placements are for the turn they were granted in.
 	_extra_placements = 0
 	_cancel_targeting()
+	# First Strike in free play: O's first turn is a double one too.
+	if _strike_due and main.current_player == 2:
+		_strike_due = false
+		_extra_placements = 1
 	# The Twins get a second (random) mark every TWINS_EVERY-th turn.
 	# Tempo is everything on these boards, so even that is a real edge.
 	_ai_extra = 0
@@ -491,7 +499,7 @@ func on_shift(player: int) -> void:
 
 # The players whose pieces wrap around the edge when shifted.
 func wrap_players() -> Array:
-	return [RunState.PLAYER] if _player_relic(RunState.PLAYER, "wraparound") else []
+	return [1, 2].filter(func(player): return _player_relic(player, "wraparound"))
 
 # A move a rival makes in place of the computer's own choice, or {} to let the
 # computer choose. The Twins: one aims, the other (the turn's second mark)
@@ -539,7 +547,7 @@ func turn_prompt(pname: String) -> String:
 	if _targeting_item != "":
 		var item_name: String = RunState.ITEMS[_targeting_item]["name"]
 		return "%s: %s (press %s again to cancel)" % [item_name, _aim_prompt(), item_name]
-	if _extra_placements > 0 and main.current_player == RunState.PLAYER and run != null:
+	if _extra_placements > 0:
 		return "%s's turn: place %d marks" % [pname, _extra_placements + 1]
 	return ""
 
@@ -1341,15 +1349,94 @@ func _on_node_left() -> void:
 
 # ---- Relics and items ----
 
-# True when `player` holds relic `id`. Relics are the run player's (X's).
+# True when `player` has relic `id`: in a run they're yours (X's), and in free
+# play the ones switched on work for both sides.
 func _player_relic(player: int, id: String) -> bool:
-	return run != null and player == RunState.PLAYER and run.has_relic(id)
+	if run == null:
+		return main.powers.has(id)
+	return player == RunState.PLAYER and run.has_relic(id)
+
+# The items `player` holds, id -> how many. In a run only you have any.
+func _items_of(player: int) -> Dictionary:
+	if run == null:
+		return _free_items.get(player, {})
+	return run.items if player == RunState.PLAYER else {}
+
+func _item_count(id: String) -> int:
+	return int(_items_of(main.current_player).get(id, 0))
+
+# Use up one of the current player's `id`. False if they have none.
+func _spend_item(id: String) -> bool:
+	if run != null:
+		return run.use_item(id)
+	var held := _items_of(main.current_player)
+	var n := int(held.get(id, 0))
+	if n > 1:
+		held[id] = n - 1
+	else:
+		held.erase(id)
+	return n > 0
+
+# The side that isn't on move: whose marks an Eraser or Convert takes.
+func _them() -> int:
+	return 3 - main.current_player
+
+# Whose items the item bar shows: yours against the computer or online, and
+# whoever's turn it is when two people share the screen.
+func _bar_player() -> int:
+	if main.multiplayer_enabled:
+		return main.my_side if main.my_side != 0 else main.current_player
+	return main.current_player if main.ai_level == Main.Opponent.HUMAN and run == null else RunState.PLAYER
+
+# True when the person at this screen is on move, and so can use an item.
+func _can_use_items() -> bool:
+	if main.game_over or main._is_ai_turn():
+		return false
+	if main.multiplayer_enabled:
+		return main.current_player == main.my_side and not main.mp_paused
+	return true
+
+# What power `id` does, worded for a game between any two players.
+static func power_text(id: String) -> String:
+	var info: Dictionary = RunState.ITEMS[id] if RunState.ITEMS.has(id) else RunState.RELICS[id]
+	return String(info["text"]).replace("the computer's", "your opponent's")
+
+# What's left of the free-play powers, for an online game's snapshot, and
+# putting it back from one that came by way of JSON.
+func power_state() -> Dictionary:
+	return {
+		"items": [_free_items[1], _free_items[2]],
+		"anchored": [_anchored.has(1), _anchored.has(2)],
+		"extra": _extra_placements,
+		"strike": _strike_due,
+	}
+
+func restore_power_state(raw: Variant) -> void:
+	if not raw is Dictionary:
+		return
+	var items: Variant = raw.get("items")
+	var anchored: Variant = raw.get("anchored")
+	if not items is Array or items.size() != 2 or not anchored is Array or anchored.size() != 2:
+		return
+	_anchored = {}
+	for player in [1, 2]:
+		var held: Dictionary = {}
+		if items[player - 1] is Dictionary:
+			for id in RunState.ITEMS:
+				var n := int(items[player - 1].get(id, 0))
+				if n > 0:
+					held[id] = n
+		_free_items[player] = held
+		if anchored[player - 1]:
+			_anchored[player] = true
+	_extra_placements = maxi(0, int(raw.get("extra", 0)))
+	_strike_due = bool(raw.get("strike", false))
 
 # Whether item `id` would do anything right now.
 func _item_usable(id: String) -> bool:
 	match id:
 		"eraser", "convert":
-			return main.board.has(Main.AI_SIDE)
+			return main.board.has(_them())
 		"rotate":
 			return main.grid_cols == main.grid_rows
 		"pin":
@@ -1358,9 +1445,9 @@ func _item_usable(id: String) -> bool:
 					return true
 			return false
 		"swap":
-			return main.board.has(RunState.PLAYER) and main.board.has(Main.AI_SIDE)
+			return main.board.has(1) and main.board.has(2)
 		"nudge":
-			return main.board.has(RunState.PLAYER) or main.board.has(Main.AI_SIDE)
+			return main.board.has(1) or main.board.has(2)
 	return true
 
 # Whose marks item `id` is aimed at: "theirs", "mine", "swap" or "cell".
@@ -1368,8 +1455,8 @@ func _aim_of(id: String) -> String:
 	return String(RunState.ITEMS[id].get("aim", "theirs"))
 
 # True when aimed item `id` would take a click on `index` right now: one of
-# O's marks you can see, or for Pin one of your marks on plain ground. Swap
-# wants one of your marks first, then one of O's; Nudge takes any cell that
+# the other side's marks you can see, or for Pin one of your marks on plain ground. Swap
+# wants one of your marks first, then one of theirs; Nudge takes any cell that
 # can hold a mark.
 func _takes_aim(id: String, index: int) -> bool:
 	var piece := int(main.board[index])
@@ -1377,10 +1464,10 @@ func _takes_aim(id: String, index: int) -> bool:
 	if aim == "cell":
 		return GameLogic.is_open(main.tiles, index)
 	if aim == "mine":
-		return piece == RunState.PLAYER and GameLogic.tile_at(main.tiles, index) == ""
+		return piece == main.current_player and GameLogic.tile_at(main.tiles, index) == ""
 	if aim == "swap" and _swap_from < 0:
-		return piece == RunState.PLAYER
-	return piece == Main.AI_SIDE and not main.cells[index].fogged
+		return piece == main.current_player
+	return piece == _them() and not main.cells[index].fogged
 
 # What the status line asks for while an item is aimed.
 func _aim_prompt() -> String:
@@ -1389,13 +1476,13 @@ func _aim_prompt() -> String:
 			return "pick one of your marks"
 		"swap":
 			if _swap_from >= 0:
-				return "pick one of O's marks to trade with"
+				return "pick one of %s's marks to trade with" % ("X" if _them() == 1 else "O")
 			return "pick one of your marks to trade"
 		"cell":
 			if _nudge_cell >= 0:
 				return "now press an arrow"
 			return "pick a cell to slide its row or column"
-	return "pick one of O's marks"
+	return "pick one of %s's marks" % ("X" if _them() == 1 else "O")
 
 # Outline the cells the aimed item takes a click on, in the color of whose
 # mark it is, and switch every other cell off. Swap's first pick stays lit,
@@ -1415,10 +1502,10 @@ func _show_targets() -> void:
 			main.cells[i].set_target(true, int(main.board[i]))
 		elif _nudge_cell >= 0 and (i / main.grid_cols == _nudge_cell / main.grid_cols
 				or i % main.grid_cols == _nudge_cell % main.grid_cols):
-			main.cells[i].set_target(true, RunState.PLAYER)
+			main.cells[i].set_target(true, main.current_player)
 
 func _on_item_pressed(id: String) -> void:
-	if run == null or main.game_over or main.current_player != RunState.PLAYER or main._is_ai_turn():
+	if not _can_use_items():
 		return
 	# Pressing the item you're aiming cancels it.
 	if _targeting_item == id:
@@ -1426,7 +1513,7 @@ func _on_item_pressed(id: String) -> void:
 		main._update_status()
 		update_items_ui()
 		return
-	if run.item_count(id) <= 0 or not _item_usable(id):
+	if _item_count(id) <= 0 or not _item_usable(id):
 		return
 	_cancel_targeting()
 	if bool(RunState.ITEMS[id]["target"]):
@@ -1437,27 +1524,12 @@ func _on_item_pressed(id: String) -> void:
 		main._update_status()
 		update_items_ui()
 		return
-	run.use_item(id)
-	match id:
-		"double_move":
-			_extra_placements += 1
-			main._update_status()
-			update_items_ui()
-		"rotate":
-			var before: Array = main.board.duplicate()
-			main.board = GameLogic.rotate_board(main.board, main.grid_cols, main.tiles)
-			var trips := BoardMotion.rotate_moves(before, main.grid_cols, main.tiles)
-			main.carry_claims(BoardMotion.moved_cells(trips))
-			main._refresh_cells()
-			main.board_fx.play_rotate(before, trips, main.grid_cols)
-			main._refresh_bonus_icons()
-			# The turn carries on, but a rotation can complete shapes.
-			main._resolve_board(false)
+	_play_item(id)
 
 # The click that an aimed item (Eraser, Convert, Pin, Swap) was waiting for.
 func _use_targeted_item(index: int) -> void:
 	var id := _targeting_item
-	if main.game_over or run == null:
+	if not _can_use_items():
 		return
 	# Swap's first pick, clicked again: take it back.
 	if _aim_of(id) == "swap" and index == _swap_from:
@@ -1482,37 +1554,86 @@ func _use_targeted_item(index: int) -> void:
 		_show_targets()
 		main._update_status()
 		return
+	_play_item(id, index, _swap_from)
+
+# Use up one of the current player's `id` and do what it does. `index` is the
+# cell it's aimed at, `from` is Swap's first pick and `direction` Nudge's
+# arrow. The turn carries on, but most items can complete shapes.
+func _play_item(id: String, index: int = -1, from: int = -1, direction: String = "") -> void:
 	_targeting_item = ""
-	var from := _swap_from
 	_swap_from = -1
+	_nudge_cell = -1
+	if not _spend_item(id):
+		main._refresh_cells()
+		main._refresh_bonus_icons()
+		main._update_shift_ui()
+		return
+	if main.multiplayer_enabled and not main.applying_remote:
+		Multiplayer.send({"t": "item", "id": id, "i": index, "from": from, "d": direction, "g": main.mp_game})
+	var me: int = main.current_player
 	var before: Array = main.board.duplicate()
-	var used := run.use_item(id)
-	if used:
-		match id:
-			"eraser":
-				main.board[index] = 0
-			"convert":
-				main.board[index] = RunState.PLAYER
-			"swap":
-				main.board[from] = Main.AI_SIDE
-				main.board[index] = RunState.PLAYER
-				main.carry_claims({from: index, index: from})
-	main._refresh_cells()
-	if used:
-		match id:
-			"eraser":
-				main.board_fx.play_erase(before, index)
-			"convert":
-				main.board_fx.play_flip(before, index, Main.AI_SIDE, RunState.PLAYER)
-			"swap":
-				main.board_fx.play_swap(before, from, index)
-			"pin":
-				_bolt(index)
+	match id:
+		"double_move":
+			_extra_placements += 1
+			main._update_status()
+			update_items_ui()
+			main._save_online_game()
+			return
+		"rotate":
+			main.board = GameLogic.rotate_board(main.board, main.grid_cols, main.tiles)
+			var trips := BoardMotion.rotate_moves(before, main.grid_cols, main.tiles)
+			main.carry_claims(BoardMotion.moved_cells(trips))
+			main._refresh_cells()
+			main.board_fx.play_rotate(before, trips, main.grid_cols)
+		"nudge":
+			_last_placement = -1
+			main.slide_board(direction, false, index)
+		"eraser":
+			main.board[index] = 0
+			main._refresh_cells()
+			main.board_fx.play_erase(before, index)
+		"convert":
+			main.board[index] = me
+			main._refresh_cells()
+			main.board_fx.play_flip(before, index, _them(), me)
+			main.placed_cell = index
+		"swap":
+			main.board[from] = _them()
+			main.board[index] = me
+			main.carry_claims({from: index, index: from})
+			main._refresh_cells()
+			main.board_fx.play_swap(before, from, index)
+			main.placed_cell = index
+		"pin":
+			main._refresh_cells()
+			_bolt(index)
 	main._refresh_bonus_icons()
-	# The turn carries on, but a converted or swapped mark can complete shapes.
-	if used and (id == "convert" or id == "swap"):
-		main.placed_cell = index
+	# Not `by_shift` for a Nudge: Momentum gives back an arrow, and none was
+	# spent.
 	main._resolve_board(false)
+	main._save_online_game()
+
+# An item the other side of an online game has used, checked as if it were
+# picked here: only what they hold, on a target it can take.
+func play_remote_item(data: Dictionary) -> void:
+	var id := str(data.get("id", ""))
+	var index := int(data.get("i", -1))
+	var from := int(data.get("from", -1))
+	var direction := str(data.get("d", ""))
+	if not RunState.ITEMS.has(id) or _item_count(id) <= 0 or not _item_usable(id):
+		return
+	if bool(RunState.ITEMS[id]["target"]):
+		if index < 0 or index >= main.board.size():
+			return
+		if id == "swap":
+			if from < 0 or from >= main.board.size() or int(main.board[from]) != main.current_player:
+				return
+			_swap_from = from
+		var fits := _takes_aim(id, index)
+		_swap_from = -1
+		if not fits or (id == "nudge" and not GameLogic.SHIFT_DIRECTIONS.has(direction)):
+			return
+	_play_item(id, index, from, direction)
 
 # Stop waiting for an item's target and put the board's clicks back to normal.
 func _cancel_targeting() -> void:
@@ -1539,24 +1660,39 @@ func update_items_ui() -> void:
 		child.queue_free()
 	# The bar keeps its height for the whole run, even with nothing in it:
 	# hiding it when the last item is used would shift the board mid-round.
-	items_row.visible = run != null
+	var shown := run != null or not main.powers.is_empty()
+	if items_row.visible != shown and main.layout != null:
+		main.layout.queue_fit()
+	items_row.visible = shown
 	var height := ScreenLayout.TOUCH_HEIGHT if main.layout != null and main.layout.compact else ITEM_BUTTON_HEIGHT
 	items_row.custom_minimum_size = Vector2(0, height)
-	if run == null or run.items.is_empty():
-		return
-	var my_turn: bool = not main.game_over and main.current_player == RunState.PLAYER and not main._is_ai_turn()
-	for id in run.items:
+	var player := _bar_player()
+	var held := _items_of(player)
+	var my_turn: bool = _can_use_items() and main.current_player == player
+	for id in held:
 		var info: Dictionary = RunState.ITEMS[id]
 		var b := Button.new()
-		b.text = "%s ×%d" % [info["name"], run.item_count(id)]
+		b.text = "%s ×%d" % [info["name"], int(held[id])]
 		if _targeting_item == id:
 			b.text = "Cancel %s" % info["name"]
-		b.tooltip_text = String(info["text"])
+		b.tooltip_text = String(info["text"]) if run != null else power_text(id)
 		b.custom_minimum_size = Vector2(0, height)
 		b.add_theme_font_size_override("font_size", main.layout.text_px(17))
 		b.disabled = not my_turn or not _item_usable(id)
 		b.pressed.connect(_on_item_pressed.bind(id))
 		items_row.add_child(b)
+	# The relics that are on in free play just work; say which they are.
+	var always: Array = main.powers.keys().filter(func(id): return run == null and RunState.RELICS.has(id))
+	if not always.is_empty():
+		var label := Label.new()
+		label.text = "On: " + ", ".join(always.map(func(id): return RunState.RELICS[id]["name"]))
+		label.tooltip_text = "\n".join(always.map(func(id): return "%s: %s" % [RunState.RELICS[id]["name"], power_text(id)]))
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+		label.custom_minimum_size.y = height
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
+		label.add_theme_color_override("font_color", RULE_COLORS["Relic"])
+		items_row.add_child(label)
 
 # The screen changed between the phone and desktop layouts: rebuild what's
 # laid out in code.
