@@ -96,6 +96,9 @@ func run_all() -> Array:
 	test_drop_path_matches_drop_cell()
 	test_rotate_moves_match_rotate_board()
 	test_scatter_tiles()
+	test_notakto_boards_side_by_side()
+	test_notakto_verdicts()
+	test_notakto_slides()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -1098,6 +1101,66 @@ func _cells_of(patterns: Array) -> Array:
 	for pattern in patterns:
 		out.append(GameLogic.pattern_cells(pattern))
 	return out
+
+# Three boards in one 11x3 grid: every line stays on its own board.
+func test_notakto_boards_side_by_side() -> void:
+	for boards in [1, 2, 3]:
+		var patterns := _notakto_patterns(boards)
+		_expect_eq(patterns.size(), 8 * boards, "%d boards should have 8 lines each" % boards)
+		for pattern in patterns:
+			var on: Dictionary = {}
+			for idx in GameLogic.pattern_cells(pattern):
+				on[GameLogic.notakto_board_of(idx, boards)] = true
+			_expect_eq(on.size(), 1, "a line should stay on one board")
+			_expect_eq(on.has(-1), false, "and off the gaps")
+		for at in range(boards):
+			for cell in range(9):
+				_expect_eq(GameLogic.notakto_board_of(GameLogic.notakto_cell(at, cell, boards), boards), at,
+					"cell %d of board %d of %d" % [cell, at, boards])
+
+func test_notakto_verdicts() -> void:
+	var patterns := _notakto_patterns(2)
+	var board: Array = []
+	board.resize(21)
+	board.fill(0)
+	for cell in [0, 1, 2]:
+		board[GameLogic.notakto_cell(0, cell, 2)] = 1
+	_expect_eq(GameLogic.notakto_dead(board, patterns, 2).keys(), [0], "the first board should be dead")
+	_expect_eq(GameLogic.resolve_notakto(board, patterns, 2, 1)["winner"], 0, "play goes on while a board lives")
+	for cell in [0, 4, 8]:
+		board[GameLogic.notakto_cell(1, cell, 2)] = 1
+	for mover in [1, 2]:
+		_expect_eq(GameLogic.resolve_notakto(board, patterns, 2, mover)["winner"], 3 - mover,
+			"whoever kills the last board loses")
+
+# An arrow moves the live boards, loses what leaves them, and never the dead.
+func test_notakto_slides() -> void:
+	var board: Array = []
+	board.resize(21)
+	board.fill(0)
+	for idx in [0, 1, 2, 8, 4, 13]:  # board 0's top row and middle; board 1's corner and right side
+		board[idx] = 1
+	var tiles := GameLogic.notakto_slide_tiles(GameLogic.notakto_tiles(2), [0], 2)
+	var after := GameLogic.shift_board(board, 7, 3, "right", [], tiles)
+	var marks: Array = range(21).filter(func(i): return after[i] == 1)
+	_expect_eq(marks, [0, 1, 2, 5, 8], "only the live board should slide, losing its right side")
+	after = GameLogic.shift_board(board, 7, 3, "right", [], GameLogic.notakto_tiles(2))
+	marks = range(21).filter(func(i): return after[i] == 1)
+	_expect_eq(marks, [1, 2, 5, 9], "marks pushed into the gap are lost, not passed on")
+	# No slide finishes a line.
+	var patterns := _notakto_patterns(1)
+	for mask in range(512):
+		var one: Array = range(9).map(func(i): return 1 if mask & (1 << i) else 0)
+		if not GameLogic.notakto_dead(one, patterns, 1).is_empty():
+			continue
+		for direction in GameLogic.SHIFT_DIRECTIONS:
+			_expect_eq(GameLogic.notakto_dead(GameLogic.shift_board(one, 3, 3, direction), patterns, 1), {},
+				"sliding %s %s shouldn't make a line" % [str(one), direction])
+
+func _notakto_patterns(boards: int) -> Array:
+	return GameLogic.apply_tiles(
+		GameLogic.build_patterns(GameLogic.notakto_cols(boards), 3, 3, {"line": {"enabled": true, "points": 3}}),
+		GameLogic.notakto_tiles(boards))
 
 func _expect_eq(actual: Variant, expected: Variant, msg: String) -> void:
 	if actual != expected:

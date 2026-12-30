@@ -2033,13 +2033,17 @@ func _show_rules() -> void:
 	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
 	main.layout.popup(rules_dialog)
 
+const NOTAKTO_RULES := "Both players place X, on any live board. Three in a row kills a board, and nobody can play there again. Whoever kills the last board loses."
+const NOTAKTO_ARROW_RULES := " An arrow slides the marks on every live board one step. Marks pushed off a board are gone, and dead boards stay as they are."
+
 # The same for a free-play game: how it's won, its shapes by name, and what its
 # tiles and always-on powers do.
 func _show_free_rules() -> void:
 	_clear(rules_box)
 	rules_dialog.title = "Rules of this game"
 	var scored: bool = main.win_mode == Main.WinMode.POINTS
-	_add_rules_text("First to %d points wins. Both players score these:" % main.points_target if scored
+	_add_rules_text(NOTAKTO_RULES + (NOTAKTO_ARROW_RULES if main.has_arrows() else "") if main.is_notakto()
+		else "First to %d points wins. Both players score these:" % main.points_target if scored
 		else "The first player to make any of these wins:", 18)
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 18)
@@ -2065,6 +2069,7 @@ const HELP := [
 	["Arrows", "Instead of placing, press an arrow beside the board to push every piece one step that way. Pieces pushed off the edge are gone. You only get a few, and an arrow usually takes your turn."],
 	["★ squares", "Place on one to earn an extra arrow."],
 	["Special tiles", "Some boards have walls, pits, ice and more. New Game lists what each one does."],
+	["Notakto", "A game of its own, under Ends on in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],
 	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
 	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
 	["Online", "Open Online play, host a game and send the link to a friend."],
@@ -2133,7 +2138,7 @@ func update_free_shapes() -> void:
 		return
 	_free_shown = shown
 	shapes_panel.get_theme_stylebox("panel").set_content_margin_all(4 if compact else 8)
-	_set_shapes_caption("Shapes", Color(0.75, 0.75, 0.82))
+	_set_shapes_caption("Avoid" if main.is_notakto() else "Shapes", Color(0.75, 0.75, 0.82))
 	you_shapes.get_parent().get_node("Caption").visible = not tight
 	you_shapes.add_theme_constant_override("h_separation", 6 if tight else 12)
 	cpu_shapes.get_parent().visible = false

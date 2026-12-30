@@ -42,6 +42,11 @@ func run_all() -> Array:
 	test_thief_steals_to_break_a_fork()
 	test_thief_saves_its_steal_otherwise()
 	test_cheaper_arrows_for_the_shifter()
+	test_notakto_is_solved()
+	test_notakto_hard_never_slips()
+	test_notakto_moves_are_legal()
+	test_notakto_arrows_match_brute_force()
+	test_notakto_plays_out_with_arrows()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -425,6 +430,135 @@ func _expect_no_winning_reply(state: Dictionary, move: Dictionary, msg: String) 
 	var threats := AIPlayer.threat_cells(after, state["patterns"], state["claimed"], 1)
 	if not threats.is_empty():
 		failures.append("%s (after %s, X can still win at %s)" % [msg, str(move), str(threats.keys())])
+
+# ---------------------------------------------------------------------------
+# Notakto
+# ---------------------------------------------------------------------------
+
+# Known results: the first player wins on an odd number of boards, and on one
+# board only by opening in the center.
+func test_notakto_is_solved() -> void:
+	for boards in [1, 2, 3]:
+		var empty: Array = []
+		empty.resize(boards)
+		empty.fill(0)
+		if NotaktoAI.mover_wins(empty) != (boards % 2 == 1):
+			failures.append("Notakto on %d boards has the wrong winner" % boards)
+	for cell in range(9):
+		if NotaktoAI.mover_wins([1 << cell]) != (cell != 4):
+			failures.append("opening Notakto on cell %d has the wrong result" % cell)
+
+# From a won start, Hard beats anyone; so does Hard going second on two boards.
+func test_notakto_hard_never_slips() -> void:
+	for boards in [1, 2, 3]:
+		var hard := 1 if boards % 2 == 1 else 2
+		for other in [AIPlayer.EASY, AIPlayer.MEDIUM, AIPlayer.HARD]:
+			for s in SEEDS:
+				var levels := {hard: AIPlayer.HARD, 3 - hard: other}
+				if _play_notakto(boards, levels, _rng(s)) != hard:
+					failures.append("Hard lost Notakto on %d boards to level %d, seed %d" % [boards, other, s])
+
+# Plays a game out and returns the winner, checking every move on the way.
+func _play_notakto(boards: int, levels: Dictionary, rng: RandomNumberGenerator, arrows: int = 0) -> int:
+	var tiles := GameLogic.notakto_tiles(boards)
+	var patterns := GameLogic.apply_tiles(GameLogic.build_patterns(
+		GameLogic.notakto_cols(boards), 3, 3, {"line": {"enabled": true, "points": 3}}), tiles)
+	var board: Array = []
+	board.resize(tiles.size())
+	board.fill(0)
+	var left := {1: arrows, 2: arrows}
+	var player := 1
+	while true:
+		var move := AIPlayer.choose_move(
+			{"board": board, "notakto_boards": boards, "difficulty": levels[player],
+				"player": player, "shifts_left": left, "arrows_end_turn": true}, rng)
+		if move.get("type", "") == "shift":
+			var ground := GameLogic.notakto_slide_tiles(tiles, GameLogic.notakto_dead(board, patterns, boards).keys(), boards)
+			var slid := GameLogic.shift_board(board, GameLogic.notakto_cols(boards), 3, move["dir"], [], ground)
+			if left[player] < 1 or slid == board:
+				failures.append("a pointless or unpaid Notakto shift")
+				return 0
+			left[player] -= 1
+			board = slid
+			player = 3 - player
+			continue
+		var index := int(move.get("index", -1))
+		if index < 0 or board[index] != 0 or not GameLogic.is_open(tiles, index) \
+				or GameLogic.notakto_dead(board, patterns, boards).has(GameLogic.notakto_board_of(index, boards)):
+			failures.append("an illegal Notakto move: %s" % str(move))
+			return 0
+		board[index] = 1
+		var winner := int(GameLogic.resolve_notakto(board, patterns, boards, player)["winner"])
+		if winner != 0:
+			return winner
+		player = 3 - player
+	return 0
+
+# Easy and Medium lose some, but never pick a move they can't make.
+func test_notakto_moves_are_legal() -> void:
+	for s in SEEDS:
+		for boards in [1, 2, 3]:
+			_play_notakto(boards, {1: AIPlayer.EASY, 2: AIPlayer.MEDIUM}, _rng(s))
+
+# On one board with an arrow each, Hard finds the win wherever a plain search
+# of the real rules says there is one.
+func test_notakto_arrows_match_brute_force() -> void:
+	var patterns := _notakto_lines()
+	for ends_turn in [true, false]:
+		var known: Dictionary = {}
+		for mask in range(0, 512, 5):
+			var board: Array = range(9).map(func(i): return 1 if mask & (1 << i) else 0)
+			if not GameLogic.notakto_dead(board, patterns, 1).is_empty():
+				continue
+			for left in [{1: 1, 2: 1}, {1: 0, 2: 1}, {1: 1, 2: 0}]:
+				if not _brute_wins(board, left, 1, ends_turn, patterns, known):
+					continue
+				var move := AIPlayer.choose_move({"board": board, "notakto_boards": 1, "player": 1,
+					"difficulty": AIPlayer.HARD, "shifts_left": left, "arrows_end_turn": ends_turn}, _rng(mask))
+				if not _brute_wins_by(board, move, left, 1, ends_turn, patterns, known):
+					failures.append("Hard missed a win: %s, arrows %s, ends turn %s, played %s" % [
+						str(board), str(left), ends_turn, str(move)])
+
+func _notakto_lines() -> Array:
+	return GameLogic.build_patterns(3, 3, 3, {"line": {"enabled": true, "points": 3}})
+
+func _brute_wins(board: Array, left: Dictionary, player: int, ends_turn: bool, patterns: Array, known: Dictionary) -> bool:
+	var key := str([board, left[1], left[2], player])
+	if not known.has(key):
+		var moves: Array = range(9).filter(func(i): return board[i] == 0).map(func(i): return {"type": "place", "index": i})
+		if left[player] > 0:
+			for direction in GameLogic.SHIFT_DIRECTIONS:
+				moves.append({"type": "shift", "dir": direction})
+		known[key] = moves.any(func(move): return _brute_wins_by(board, move, left, player, ends_turn, patterns, known))
+	return known[key]
+
+func _brute_wins_by(board: Array, move: Dictionary, left: Dictionary, player: int, ends_turn: bool, patterns: Array, known: Dictionary) -> bool:
+	if move["type"] == "shift":
+		var fewer := left.duplicate()
+		fewer[player] -= 1
+		var slid := GameLogic.shift_board(board, 3, 3, move["dir"])
+		if not ends_turn:
+			return _brute_wins(slid, fewer, player, ends_turn, patterns, known)
+		return not _brute_wins(slid, fewer, 3 - player, ends_turn, patterns, known)
+	var after := board.duplicate()
+	after[move["index"]] = 1
+	if int(GameLogic.resolve_notakto(after, patterns, 1, player)["winner"]) != 0:
+		return false
+	return not _brute_wins(after, left, 3 - player, ends_turn, patterns, known)
+
+# On every number of boards, games with arrows stay legal and reach an end.
+# Hard comes out well ahead of Easy going first or second.
+func test_notakto_plays_out_with_arrows() -> void:
+	var won := 0
+	var games := 0
+	for boards in [1, 2, 3]:
+		for s in [1, 2]:
+			for hard in [1, 2]:
+				games += 1
+				var winner := _play_notakto(boards, {hard: AIPlayer.HARD, 3 - hard: AIPlayer.EASY}, _rng(s), 2)
+				won += 1 if winner == hard else 0
+	if won < games - 2:
+		failures.append("Hard won only %d of %d Notakto games with arrows" % [won, games])
 
 func _expect_place(move: Dictionary, index: int, msg: String) -> void:
 	if String(move.get("type", "")) != "place" or int(move.get("index", -1)) != index:

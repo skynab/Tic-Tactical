@@ -973,6 +973,64 @@ static func _outranks(candidate: Dictionary, incumbent: Dictionary, mover: int) 
 	return int(candidate["player"]) == mover and int(incumbent["player"]) != mover
 
 # ---------------------------------------------------------------------------
+# Notakto
+# ---------------------------------------------------------------------------
+# Tic-tac-toe where both players place X, on one or more 3x3 boards. Three in a
+# row kills its board, and whoever kills the last board loses.
+# https://en.wikipedia.org/wiki/Notakto
+#
+# The boards sit side by side in one grid with a column of gaps between them.
+# Shapes never run through a gap (see `apply_tiles`), so each board's lines
+# stay its own. Every mark is a 1, whoever placed it.
+const NOTAKTO_MAX_BOARDS := 3
+
+static func notakto_cols(boards: int) -> int:
+	return 4 * boards - 1
+
+# The terrain that parts the boards.
+static func notakto_tiles(boards: int) -> Array:
+	var tiles: Array = []
+	for index in range(3 * notakto_cols(boards)):
+		tiles.append(TILE_VOID if notakto_board_of(index, boards) < 0 else "")
+	return tiles
+
+# `tiles` with the `dead` boards bolted down, for shift_board: an arrow slides
+# every live board, and marks pushed into a gap are lost as at the edge.
+# A slide never finishes a line: a board's marks move together, and the row or
+# column they leave behind is empty.
+static func notakto_slide_tiles(tiles: Array, dead: Array, boards: int) -> Array:
+	var out: Array = tiles.duplicate()
+	for at in dead:
+		for cell in range(9):
+			out[notakto_cell(at, cell, boards)] = TILE_BOLT
+	return out
+
+# Which board the grid's cell `index` is on, from 0, or -1 for a gap.
+static func notakto_board_of(index: int, boards: int) -> int:
+	var col := index % notakto_cols(boards)
+	return -1 if col % 4 == 3 else col / 4
+
+# The grid index of cell `cell` (0 to 8) of board `at`.
+static func notakto_cell(at: int, cell: int, boards: int) -> int:
+	return cell / 3 * notakto_cols(boards) + at * 4 + cell % 3
+
+# The dead boards: board -> the lines that killed it (one mark can finish
+# several), as arrays of cells.
+static func notakto_dead(board: Array, patterns: Array, boards: int) -> Dictionary:
+	var dead: Dictionary = {}
+	for entry in completed_patterns(board, patterns):
+		var line := pattern_cells(entry["pattern"])
+		dead.get_or_add(notakto_board_of(int(line[0]), boards), []).append(line)
+	return dead
+
+# `resolve_round` for Notakto: `mover` loses once every board is dead. There
+# are no points and no draws; a full 3x3 board always has a line in it.
+static func resolve_notakto(board: Array, patterns: Array, boards: int, mover: int) -> Dictionary:
+	var over := notakto_dead(board, patterns, boards).size() >= boards
+	return {"winner": 3 - mover if over else 0, "awarded": [], "points": {1: 0, 2: 0},
+		"claimed": {1: {}, 2: {}}, "turn": 0}
+
+# ---------------------------------------------------------------------------
 # Shifting
 # ---------------------------------------------------------------------------
 

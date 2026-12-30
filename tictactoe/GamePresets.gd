@@ -13,6 +13,8 @@ class_name GamePresets
 #   stars           — where ★ cells go: "off", "corners" or "random"
 #   target          — points needed to win, or 0 for "first win condition"
 #   shapes          — the win conditions that count: kind -> points
+#   notakto         — (optional) play Notakto on this many 3x3 boards, side by
+#                     side with a gap between (see GameLogic)
 #   tiles           — (optional) special tiles to scatter: kind -> how many
 #   powers          — (optional) bonus powers for both sides: item id -> how
 #                     many each, relic id -> 1
@@ -99,6 +101,20 @@ const LIST := [
 		"text": "Gomoku: a big open board, no arrows, and the first five in a row wins.",
 		"rows": 12, "cols": 12, "k": 5,
 		"arrows": 0, "stars": "off", "target": 0,
+		"shapes": {"line": 3},
+	},
+	{
+		"name": "Notakto",
+		"text": "Everyone plays X, and whoever makes three in a row loses.",
+		"rows": 3, "cols": 3, "k": 3,
+		"arrows": 0, "stars": "off", "target": 0, "notakto": 1,
+		"shapes": {"line": 3},
+	},
+	{
+		"name": "Notakto x3",
+		"text": "Everyone plays X on three boards. Three in a row kills a board; whoever kills the last one loses.",
+		"rows": 3, "cols": 11, "k": 3,
+		"arrows": 0, "stars": "off", "target": 0, "notakto": 3,
 		"shapes": {"line": 3},
 	},
 ]

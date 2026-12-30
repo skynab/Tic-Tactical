@@ -34,6 +34,9 @@ const TOUCH_HEIGHT := 44
 const GAP := 8
 # Height a dialog needs besides its contents: title bar, buttons, margins.
 const DIALOG_FRAME := 140
+const NARROW := 0.25
+# The left and right arrows' width beside the board.
+const SIDE_ARROW_WIDTH := 40
 const MIN_CELL := 28
 const MAX_CELL := 170
 # In the compact layout, a run's build readout starts out folded away rather
@@ -319,15 +322,33 @@ func fit() -> void:
 	var grid: GridContainer = main.grid_container
 	_place_columns()
 	_fold_build()
+	# Notakto can go without arrows, and the gaps between its boards are narrow.
+	var notakto := main.is_notakto()
+	# Several boards fill a phone's width, so the side arrows go underneath.
+	var under := compact and notakto and main.notakto_boards > 1
+	_place_side_arrows(under)
 	var other := vbox.get_combined_minimum_size().y - grid.get_combined_minimum_size().y
-	var px := cell_size(_room() - Vector2(2.0 * (main.shift_left_button.size.x + GAP), other),
-		main.grid_cols, main.grid_rows)
-	for cell in main.cells:
-		cell.set_size_px(px)
+	var beside := 0.0 if under or not main.has_arrows() else 2.0 * (main.shift_left_button.size.x + GAP)
+	var gaps := main.notakto_boards - 1 if notakto else 0
+	var px := cell_size(_room() - Vector2(beside, other), main.grid_cols, main.grid_rows, gaps)
+	for i in range(main.cells.size()):
+		var gap := notakto and GameLogic.notakto_board_of(i, main.notakto_boards) < 0
+		main.cells[i].set_size_px(px, px * NARROW if gap else float(px))
 	# Arrows as long as the board's sides: easy to hit with a thumb.
-	var width := px * main.grid_cols + GAP * (main.grid_cols - 1)
+	var width := px * (main.grid_cols - gaps * (1.0 - NARROW)) + GAP * (main.grid_cols - 1)
 	main.shift_up_button.custom_minimum_size = Vector2(width, TOUCH_HEIGHT)
-	main.shift_down_button.custom_minimum_size = Vector2(width, TOUCH_HEIGHT)
+	main.shift_down_button.custom_minimum_size = Vector2(width / 3 if under else width, TOUCH_HEIGHT)
+	for button in [main.shift_left_button, main.shift_right_button]:
+		button.custom_minimum_size.x = width / 3 - GAP if under else SIDE_ARROW_WIDTH
+
+# Put the left and right arrows either side of the down arrow, or of the board.
+func _place_side_arrows(under: bool) -> void:
+	var row: Node = main.shift_down_button.get_parent() if under else main.grid_container.get_parent()
+	if main.shift_left_button.get_parent() == row:
+		return
+	main.shift_left_button.reparent(row, false)
+	row.move_child(main.shift_left_button, 0)
+	main.shift_right_button.reparent(row, false)
 
 # Fold the run's build readout away if the board needs its room, unless the
 # player has said whether they want it.
@@ -348,8 +369,9 @@ func _fold_build() -> void:
 	run_mode.show_info(not build_folded)
 
 # The largest square cell that fits a `cols` x `rows` board in `room`.
-static func cell_size(room: Vector2, cols: int, rows: int) -> int:
-	var across := (room.x - GAP * (cols - 1)) / cols
+# `narrow` of the columns are only NARROW of a cell wide.
+static func cell_size(room: Vector2, cols: int, rows: int, narrow: int = 0) -> int:
+	var across := (room.x - GAP * (cols - 1)) / (cols - narrow * (1.0 - NARROW))
 	var down := (room.y - GAP * (rows - 1)) / rows
 	return clampi(int(minf(across, down)), MIN_CELL, MAX_CELL)
 

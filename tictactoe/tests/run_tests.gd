@@ -23,6 +23,7 @@ extends SceneTree
 const GAME_SCRIPTS := [
 	"res://GameLogic.gd",
 	"res://AIPlayer.gd",
+	"res://NotaktoAI.gd",
 	"res://RunState.gd",
 	"res://Profile.gd",
 	"res://Cell.gd",

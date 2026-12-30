@@ -120,6 +120,9 @@ func setup(board_owner: Main) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_can_play = DisplayServer.get_name() != "headless"
 	set_process(false)
+	# The strikes through dead boards stay put, so they have to follow the board.
+	main.grid_container.sort_children.connect(queue_redraw)
+	main.grid_container.item_rect_changed.connect(queue_redraw)
 
 # ---------------------------------------------------------------------------
 # What the game asks for
@@ -234,17 +237,18 @@ func play_shift(before: Array, trips: Array, direction: String, quake: bool = fa
 # A mark went down: `piece` clicked onto `clicked` and came to rest on
 # `landed` (the same cell, unless Gravity dropped it). `before` is the board
 # without it.
-func play_place(before: Array, clicked: int, landed: int, piece: int) -> void:
+# `player` is who placed it, where the mark itself doesn't say (Notakto).
+func play_place(before: Array, clicked: int, landed: int, piece: int, player: int = piece) -> void:
 	var after: Array = before.duplicate()
 	if landed >= 0 and landed < after.size():
 		after[landed] = piece
-	var pitch := 1.12 if piece == 1 else 0.9
+	var pitch := 1.12 if player == 1 else 0.9
 	if clicked == landed:
 		var beat := _beat("place", before, after)
 		beat["index"] = landed
 		beat["piece"] = piece
 		beat["dur"] = PLACE_TIME
-		beat["effects"].append(_ripple(landed, piece, 0.0))
+		beat["effects"].append(_ripple(landed, player, 0.0))
 		beat["sounds"].append([0.0, "place", pitch])
 		_queue_beat(beat)
 		return
@@ -577,7 +581,7 @@ func _sync_covers() -> void:
 		var cell: Variant = cells[i]
 		if not is_instance_valid(cell):
 			continue
-		var want: bool = active and String(cell.text) != ""
+		var want: bool = active and String(cell.text) != "" and not _is_still(i)
 		if want:
 			cell.set_covered(true)
 			_covered[i] = true
@@ -599,9 +603,28 @@ func _draw() -> void:
 		_draw_beat(_queue[0], _beat_t, geo)
 	elif not _preview.is_empty():
 		_draw_preview(geo)
+	# Dead Notakto boards, once the mark that did it has landed.
+	if not _is_placing():
+		for line in main.dead_lines():
+			_draw_strike(geo, line)
 	for e in _effects:
 		if float(e["t"]) >= 0.0:
 			_draw_effect(e, geo)
+
+func _is_placing() -> bool:
+	return _queue.any(func(beat): return String(beat["kind"]) == "place")
+
+# True for a cell on a dead Notakto board, which shows its own mark throughout.
+func _is_still(index: int) -> bool:
+	return main.is_dead_cell(index) and not _is_placing()
+
+# A bar through a line of three, end to end.
+func _draw_strike(geo: Dictionary, line: Array) -> void:
+	var a := _cell_rect(geo, int(line[0])).get_center()
+	var b := _cell_rect(geo, int(line[-1])).get_center()
+	var size: Vector2 = geo["size"]
+	var reach := (b - a).normalized() * size.x * 0.3
+	draw_line(a - reach, b + reach, Color(CellScript.COLOR_DEAD, 0.85), maxf(4.0, size.x * 0.08), true)
 
 # Where the board is: the first cell's center, the distance from one cell to
 # the next, a cell's size, and the font the marks are drawn in.
@@ -628,6 +651,7 @@ func _geometry() -> Dictionary:
 		"font": first.get_theme_font("font"),
 		"fs": int(first.get("mark_font_size")) if first.get("mark_font_size") != null else CellScript.MAX_MARK_FONT_SIZE,
 		"cols": cols,
+		"inv": inv,
 	}
 
 func _cell_vec(index: int, cols: int) -> Vector2:
@@ -635,7 +659,20 @@ func _cell_vec(index: int, cols: int) -> Vector2:
 
 # Cell units to this layer's pixels: a cell's center.
 func _px(geo: Dictionary, cell_pos: Vector2) -> Vector2:
+	# The gaps between Notakto's boards are narrower than its cells, so measure
+	# across from the nearest column to the left.
+	if main.is_notakto():
+		var last := int(geo["cols"]) - 1
+		var col := clampi(floori(cell_pos.x), 0, last)
+		var pitch: Vector2 = geo["pitch"]
+		var x := _column_x(geo, col)
+		var step := _column_x(geo, col + 1) - x if col < last and cell_pos.x > 0.0 else pitch.x
+		return Vector2(x + (cell_pos.x - col) * step, geo["origin"].y + cell_pos.y * pitch.y)
 	return geo["origin"] + cell_pos * (geo["pitch"] as Vector2)
+
+func _column_x(geo: Dictionary, col: int) -> float:
+	var cell: Control = main.cells[col]
+	return ((geo["inv"] as Transform2D) * cell.global_position).x + cell.size.x * 0.5
 
 func _cell_rect(geo: Dictionary, index: int) -> Rect2:
 	var size: Vector2 = geo["size"]
@@ -648,7 +685,7 @@ func _draw_mark(geo: Dictionary, piece: int, center: Vector2, alpha: float,
 	if alpha <= 0.01 or piece == 0:
 		return
 	var text := "X" if piece == 1 else "O"
-	var color: Color = CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O
+	var color: Color = main.mark_color(piece)
 	color.a = clampf(alpha, 0.0, 1.0)
 	var font: Font = geo["font"]
 	var fs: int = geo["fs"]
@@ -686,7 +723,7 @@ func _draw_beat(beat: Dictionary, t: float, geo: Dictionary) -> void:
 		_draw_wall(beat, t, geo)
 	for i in range(before.size()):
 		var piece := int(before[i])
-		if piece == 0 or moving.has(i) or not bool(shown.get(i, false)):
+		if piece == 0 or moving.has(i) or not bool(shown.get(i, false)) or _is_still(i):
 			continue
 		var at := _cell_vec(i, cols) + (Vector2.ZERO if bolted.has(i) else nudge)
 		_draw_mark(geo, piece, _px(geo, at) + jolt, 1.0)
@@ -798,7 +835,7 @@ func _draw_preview(geo: Dictionary) -> void:
 		if fate == BoardMotion.FATE_STAY:
 			continue
 		var piece := int(trip["piece"])
-		var color: Color = CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O
+		var color: Color = main.mark_color(piece)
 		var from := _cell_vec(int(trip["from"]), cols)
 		# A faint copy where it is now, unless another piece lands there.
 		if int(after[int(trip["from"])]) == 0:
@@ -826,11 +863,11 @@ func _draw_preview(geo: Dictionary) -> void:
 	var pulse := 0.78 + 0.17 * sin(_clock * TAU * 1.1)
 	for i in range(after.size()):
 		var piece := int(after[i])
-		if piece == 0:
+		if piece == 0 or _is_still(i):
 			continue
 		var center := _px(geo, _cell_vec(i, cols))
 		if landing.has(i):
-			var ring: Color = CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O
+			var ring: Color = main.mark_color(piece)
 			ring.a = 0.5 * pulse
 			draw_arc(center, cell_size.y * 0.42, 0.0, TAU, 40, ring, 2.0, true)
 			_draw_mark(geo, piece, center, pulse)

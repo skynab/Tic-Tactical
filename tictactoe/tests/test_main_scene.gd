@@ -195,6 +195,15 @@ func run_all(root: Window) -> Array:
 	test_a_finished_run_unlocks_and_saves(root)
 	test_characters_from_the_start_screen(root)
 	test_start_screen_fits(root)
+	test_notakto_one_board(root)
+	test_notakto_dead_boards_close(root)
+	test_notakto_arrows(root)
+	test_notakto_arrow_setting(root)
+	test_notakto_against_the_computer(root)
+	test_notakto_clears_and_restores_settings(root)
+	test_notakto_over_a_run(root)
+	test_notakto_online(root)
+	test_notakto_fits_a_phone(root)
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -2996,6 +3005,175 @@ func test_presets_set_up_their_games(root: Window) -> void:
 		main._sync_ui_to_applied_state()
 		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), preset["name"],
 			"%s should still show once it's being played" % preset["name"])
+	_free_main(root, main)
+
+func _make_notakto(root: Window, boards: int) -> Node:
+	var main := _make_main(root)
+	main.win_mode_option.select(main.win_mode_option.get_item_index(main.WinMode.NOTAKTO))
+	main._on_win_mode_selected(0)
+	main.notakto_boards_spin.value = boards
+	main._on_restart_pressed()
+	return main
+
+func test_notakto_one_board(root: Window) -> void:
+	var main := _make_notakto(root, 1)
+	_expect_eq(main.status_label.text, "Player 1's turn", "sides go by number, since both play X")
+	_expect_eq(main.get_node("%ScoreContainer/ScoreO/ScoreLabelO").text, "Player 2", "in the tally too")
+	_play(main, [0, 4, 2])
+	_expect_eq(main.board, [1, 0, 1, 0, 1, 0, 0, 0, 0], "every mark is the same")
+	_expect_eq(main.cells[4].text, "X", "Player 2 places X too")
+	_expect_false(main.game_over, "no line yet")
+	main._on_cell_pressed(1)
+	_expect_true(main.game_over, "a line ends it")
+	_expect_eq(main.status_label.text, "Player 1 wins!", "and whoever made it loses")
+	_expect_eq(main.scores, {1: 1, 2: 0, "draw": 0}, "the win should be counted")
+	_expect_eq(main.dead_lines(), [[0, 1, 2]], "the line should be struck through")
+	main._on_restart_pressed()
+	_expect_eq(main.dead_lines(), [], "a new game clears it")
+	_expect_false(main.cells[0].disabled, "and opens the cells")
+	_free_main(root, main)
+
+func test_notakto_dead_boards_close(root: Window) -> void:
+	var main := _make_notakto(root, 2)
+	_expect_eq([main.grid_cols, main.grid_rows], [7, 3], "two boards and the gap between")
+	main._on_cell_pressed(3)
+	_expect_eq(main.board[3], 0, "the gap can't be played")
+	_play(main, [0, 1, 2])
+	_expect_false(main.game_over, "one board is left")
+	_expect_eq(main.status_label.text, "Board 1 is dead — Player 2's turn", "the status should say so")
+	_expect_true(main.cells[7].disabled, "the dead board's empty cells should close")
+	main._on_cell_pressed(7)
+	_expect_eq([main.board[7], main.current_player], [0, 2], "and take no marks")
+	_play(main, [4, 5, 6])
+	_expect_true(main.game_over, "the last board ends it")
+	_expect_eq(main.round_winner, 1, "Player 2 killed it, so Player 1 wins")
+	_free_main(root, main)
+
+func test_notakto_arrows(root: Window) -> void:
+	var main := _make_notakto(root, 2)
+	main.shift_limit_spin.value = 2
+	main._on_restart_pressed()
+	_expect_true(main.shift_left_button.visible, "the arrows should show when there are some")
+	_play(main, [0, 1, 2, 4, 13])  # board 1 dead; two marks on board 2
+	main.shift_right_button.mouse_entered.emit()
+	var preview: Array = main.board_fx.preview_board()
+	main._on_shift("right")
+	_expect_eq(main.board, preview, "the preview should show the slide")
+	_expect_eq(range(21).filter(func(i): return main.board[i] == 1), [0, 1, 2, 5],
+		"the live board slides, and the dead one stays")
+	_expect_eq(main.dead_lines(), [[0, 1, 2]], "still dead")
+	_expect_eq([main.current_player, main.shifts_left[2]], [1, 1], "it costs an arrow and the turn")
+	_expect_eq(main.shift_remaining_o.text, "Arrows: 1", "and the count goes down")
+	main.board_fx._process(5.0)
+	_free_main(root, main)
+
+# Picking Notakto starts from no arrows; changing your mind gives them back.
+func test_notakto_arrow_setting(root: Window) -> void:
+	var main := _make_main(root)
+	for step in [[main.WinMode.NOTAKTO, 0], [main.WinMode.FIRST, 3]]:
+		main.win_mode_option.select(main.win_mode_option.get_item_index(step[0]))
+		main._on_win_mode_selected(0)
+		_expect_eq(int(main.shift_limit_spin.value), step[1], "arrows under rule %d" % step[0])
+	_pick_preset(main, "Notakto")
+	_expect_true(main.shift_limit_spin.editable, "Notakto can be given arrows")
+	main.shift_limit_spin.value = 1
+	_expect_eq(main.preset_option.selected, 0, "which makes it a custom game")
+	main._on_restart_pressed()
+	main._sync_ui_to_applied_state()
+	_expect_eq(int(main.shift_limit_spin.value), 1, "and the dialog remembers them")
+	_free_main(root, main)
+
+func test_notakto_against_the_computer(root: Window) -> void:
+	var main := _make_notakto(root, 3)
+	_select_opponent(main, main.Opponent.HARD)
+	main._on_restart_pressed()
+	_expect_eq(main.status_label.text, "Your turn", "you go first")
+	main._on_cell_pressed(0)
+	_expect_eq(main.board.count(1), 2, "the computer should answer")
+	_expect_eq(main.current_player, 1, "and pass the turn back")
+	_free_main(root, main)
+
+func test_notakto_clears_and_restores_settings(root: Window) -> void:
+	var main := _make_main(root)
+	_pick_preset(main, "Ice Rink")
+	main._on_restart_pressed()
+	_pick_preset(main, "Notakto x3")
+	_expect_true(main.notakto_boards_spin.visible, "the dialog should offer a number of boards")
+	_expect_true(main.bonus_option.disabled, "and close what Notakto has no use for")
+	main._on_restart_pressed()
+	_expect_eq(main.shifts_left, {1: 0, 2: 0}, "no arrows")
+	_expect_false(main.shift_up_button.visible, "nor their buttons")
+	_expect_eq(main.bonus_armed, {}, "no stars")
+	main.win_mode_option.select(main.win_mode_option.get_item_index(main.WinMode.POINTS))
+	main._on_win_mode_selected(0)
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Ice Rink",
+		"another rule brings back the game before")
+	_expect_true(main.shift_limit_spin.editable, "and opens its controls")
+	main._on_restart_pressed()
+	_expect_true(main.shift_up_button.visible, "the arrows are back")
+	_expect_eq(main.shifts_left[1], 6, "all six")
+	_free_main(root, main)
+
+# A run started from Notakto plays by its own rules, and Notakto comes back.
+func test_notakto_over_a_run(root: Window) -> void:
+	var main := _make_notakto(root, 2)
+	main.run_mode.start_run(12345)
+	_expect_false(main.is_notakto(), "a run isn't Notakto")
+	_expect_true(main.shift_up_button.visible, "a run has arrows")
+	main._on_cell_pressed(main.tiles.find("") if main.tiles.size() > 0 else 0)
+	_expect_true(main.board.has(2), "the computer plays O there")
+	main.run_mode.end_run()
+	_expect_true(main.is_notakto(), "Notakto should be back after the run")
+	_expect_eq([main.notakto_boards, main.grid_cols], [2, 7], "on as many boards")
+	_expect_eq(main._before_notakto["win_mode"], main.WinMode.FIRST, "the run isn't the game to go back to")
+	_free_main(root, main)
+
+func test_notakto_online(root: Window) -> void:
+	var host := _host_mid_game(root)
+	host.win_mode_option.select(host.win_mode_option.get_item_index(host.WinMode.NOTAKTO))
+	host.notakto_boards_spin.value = 2
+	host._on_restart_pressed()
+	_play(host, [0])
+	host._on_mp_message(_by_wire({"t": "click", "i": 1, "g": host.mp_game}), false)
+	_play(host, [2])
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	guest._on_mp_message(_by_wire(host._snapshot()), true)
+	for field in ["board", "tiles", "win_patterns", "notakto_boards", "_dead_boards", "current_player"]:
+		_expect_eq(guest.get(field), host.get(field), "a guest catching up should have the host's %s" % field)
+	_expect_true(guest.cells[7].disabled, "with the dead board closed")
+	for step in [[4, false], [5, true], [6, false]]:
+		for main in [host, guest]:
+			main._on_mp_message(_by_wire({"t": "click", "i": step[0], "g": host.mp_game}), step[1])
+	_expect_eq([host.round_winner, guest.round_winner], [1, 1], "both should see the host win")
+	# A new game goes out as a message of its own.
+	guest._on_mp_message(_by_wire({"t": "new_game", "g": 9, "win_mode": guest.WinMode.NOTAKTO,
+		"notakto_boards": 3, "max_shifts": 0, "pattern_config": host.pattern_config}), true)
+	_expect_eq([guest.grid_cols, guest.notakto_boards], [11, 3], "a guest should lay the host's boards")
+	_expect_false(guest.notakto_boards_spin.editable, "but can't change how many")
+	_disconnect(guest)
+	_free_main(root, guest)
+	_free_main(root, host)
+
+func test_notakto_fits_a_phone(root: Window) -> void:
+	var main := _make_notakto(root, 3)
+	root.size = ScreenLayout.COMPACT_SIZE
+	main.layout.update()
+	for arrows in [0, 3]:
+		main.shift_limit_spin.value = arrows
+		main._on_restart_pressed()
+		main.layout.fit()
+		var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+		_expect_true(needed.x <= ScreenLayout.COMPACT_SIZE.x and needed.y <= ScreenLayout.COMPACT_SIZE.y,
+			"three boards with %d arrows need %s of %s px" % [arrows, needed, ScreenLayout.COMPACT_SIZE])
+		_expect_true(main.cells[0].custom_minimum_size.x >= 40,
+			"with cells big enough to tap: %d px" % main.cells[0].custom_minimum_size.x)
+	# The side arrows go back beside the board for any other game.
+	_pick_preset(main, "Classic")
+	main._on_restart_pressed()
+	main.layout.fit()
+	_expect_eq(main.shift_left_button.get_parent().get_children(),
+		[main.shift_left_button, main.grid_container, main.shift_right_button], "the arrows should be back beside the board")
 	_free_main(root, main)
 
 func test_preset_follows_the_controls(root: Window) -> void:

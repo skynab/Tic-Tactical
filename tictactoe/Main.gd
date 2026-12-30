@@ -49,7 +49,10 @@ enum BonusMode { OFF = 0, CORNERS = 1, RANDOM = 2 }
 #            immediately, whatever it's worth.
 #   POINTS — every completed win condition banks its point value and play
 #            continues; the first player to reach `points_target` wins.
-enum WinMode { FIRST = 0, POINTS = 1 }
+# NOTAKTO: both sides place X on `notakto_boards` 3x3 boards, three in a row
+#          kills a board, and killing the last one loses. No ★ cells, tiles or
+#          powers; arrows are optional, and leave dead boards alone. See GameLogic's Notakto section.
+enum WinMode { FIRST = 0, POINTS = 1, NOTAKTO = 2 }
 
 var grid_cols := 3   # M
 var grid_rows := 3   # N
@@ -92,6 +95,15 @@ var pattern_config: Dictionary = {
 # Round-decision rule and, for WinMode.POINTS, the score needed to take it.
 var win_mode: int = WinMode.FIRST
 var points_target := 5
+var notakto_boards := 1
+# The boards already dead (GameLogic.notakto_dead).
+var _dead_boards: Dictionary = {}
+# The last free-play game that wasn't Notakto, which clears the settings it has
+# no use for: they come back from here when another rule is picked.
+var _before_notakto: Dictionary = {}
+# The arrows the dialog had when Notakto was picked in it, or -1. Notakto starts
+# from none.
+var _arrows_aside := -1
 
 # Points banked this round, and which marks each player has already been paid
 # for. That's what stops a player from farming one shape by shifting it about
@@ -228,6 +240,8 @@ var points_label_o: Label
 var win_mode_option: OptionButton
 var points_target_spin: SpinBox
 var points_target_label: Label
+var notakto_boards_spin: SpinBox
+var notakto_boards_label: Label
 var pattern_warn_label: Label
 # Per-pattern-kind dialog controls, keyed by GameLogic.KIND_*. Each entry is
 # {"check": CheckBox, "points": SpinBox, "icon": PatternIcon} plus, for the
@@ -408,11 +422,15 @@ func _ready() -> void:
 	win_mode_option.clear()
 	win_mode_option.add_item("First win condition", WinMode.FIRST)
 	win_mode_option.add_item("Points target", WinMode.POINTS)
+	win_mode_option.add_item("Notakto", WinMode.NOTAKTO)
 	win_mode_option.select(win_mode_option.get_item_index(win_mode))
 	win_mode_option.item_selected.connect(_on_win_mode_selected)
 	points_target_label = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/PointsTargetLabel
 	points_target_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/PointsTargetSpinBox
 	points_target_spin.value = float(points_target)
+	notakto_boards_label = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/NotaktoBoardsLabel
+	notakto_boards_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/NotaktoBoardsSpinBox
+	notakto_boards_spin.max_value = GameLogic.NOTAKTO_MAX_BOARDS
 	pattern_warn_label = $ConfigDialog/ConfigScroll/ConfigBox/PatternWarnRow/PatternWarnLabel
 
 	var grid := $ConfigDialog/ConfigScroll/ConfigBox/Columns/Right/PatternGrid
@@ -513,6 +531,7 @@ func _ready() -> void:
 	_refresh_turn_indicator()
 	run_mode.update_run_ui()
 	_update_mp_ui()
+	_before_notakto = _capture_settings()
 
 	# Opened from a shared link: go straight to that game.
 	_open_page_link()
@@ -660,6 +679,9 @@ func _on_cell_pressed(index: int) -> void:
 	# Walls, pits and gaps can't take a mark.
 	if not GameLogic.is_open(tiles, index):
 		return
+	# Nor can a dead Notakto board.
+	if is_dead_cell(index):
+		return
 	# While the computer is on move, clicks are ignored; its own move comes
 	# through here with _ai_acting set.
 	if _is_ai_turn() and not _ai_acting:
@@ -684,9 +706,11 @@ func _on_cell_pressed(index: int) -> void:
 		return
 	var before: Array = board.duplicate()
 	run_mode.note_placement(index, current_player)
-	board[index] = current_player
-	cells[index].set_mark(current_player)
-	board_fx.play_place(before, clicked, index, current_player)
+	# In Notakto everyone's mark is the same X.
+	var mark := 1 if is_notakto() else current_player
+	board[index] = mark
+	_show_mark(index)
+	board_fx.play_place(before, clicked, index, mark, current_player)
 	placed_cell = index
 	# A trap hands the other side a point, once, then it's plain ground.
 	if GameLogic.tile_at(tiles, index) == GameLogic.TILE_TRAP:
@@ -731,13 +755,22 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	var points_before: Dictionary = round_points.duplicate()
 	# The scoring rules themselves live in GameLogic.resolve_round, shared with
 	# the computer opponent. Here we just adopt the result.
-	var result: Dictionary = GameLogic.resolve_round(
-		board, win_patterns, claimed_patterns, round_points,
-		win_mode == WinMode.POINTS, points_target, current_player, tiles, {
-			"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
-			"next": 3 - current_player if advance_turn else current_player,
-			"wrap": run_mode.wrap_players(),
-		})
+	var result: Dictionary
+	if is_notakto():
+		result = GameLogic.resolve_notakto(board, win_patterns, notakto_boards, mover)
+		var already := _dead_boards
+		_refresh_dead_boards()
+		for at in _dead_boards:
+			if notakto_boards > 1 and not already.has(at):
+				_pending_notes.append("Board %d is dead" % (at + 1))
+	else:
+		result = GameLogic.resolve_round(
+			board, win_patterns, claimed_patterns, round_points,
+			win_mode == WinMode.POINTS, points_target, current_player, tiles, {
+				"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
+				"next": 3 - current_player if advance_turn else current_player,
+				"wrap": run_mode.wrap_players(),
+			})
 	var placed := placed_cell
 	placed_cell = -1
 	round_points = result["points"]
@@ -828,8 +861,8 @@ func _show_round_result(winner: int) -> void:
 		status_label.text = "It's a draw!"
 		status_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	else:
-		var pname := "X" if winner == 1 else "O"
-		var text := "%s wins!" % pname
+		var pname := player_name(winner)
+		var text := "You win!" if pname == "You" else "%s wins!" % pname
 		if last_score_note != "":
 			text = "%s — %s" % [last_score_note, text]
 		status_label.text = text
@@ -882,8 +915,9 @@ func _on_shift(direction: String) -> void:
 func slide_board(direction: String, quake: bool = false, only_cell: int = -1) -> void:
 	var before: Array = board.duplicate()
 	var wraps := run_mode.wrap_players()
-	board = GameLogic.shift_board(before, grid_cols, grid_rows, direction, wraps, tiles, only_cell)
-	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, wraps, tiles, only_cell)
+	var ground := _slide_tiles()
+	board = GameLogic.shift_board(before, grid_cols, grid_rows, direction, wraps, ground, only_cell)
+	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, wraps, ground, only_cell)
 	carry_claims(BoardMotion.moved_cells(trips))
 	_refresh_cells()
 	board_fx.play_shift(before, trips, direction, quake)
@@ -944,8 +978,9 @@ func _refresh_preview() -> void:
 	var wraps := run_mode.wrap_players()
 	# With a Nudge picked, only its row or column would move.
 	var only := run_mode.nudge_cell()
-	var after := GameLogic.shift_board(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles, only)
-	var trips := BoardMotion.shift_moves(seen, grid_cols, grid_rows, _preview_dir, wraps, tiles, only)
+	var ground := _slide_tiles()
+	var after := GameLogic.shift_board(seen, grid_cols, grid_rows, _preview_dir, wraps, ground, only)
+	var trips := BoardMotion.shift_moves(seen, grid_cols, grid_rows, _preview_dir, wraps, ground, only)
 	board_fx.show_preview(seen, after, trips, _preview_dir)
 
 # The board as the player can see it: a mark hidden in the Fog counts as an
@@ -1042,6 +1077,7 @@ func _ai_state(armed: Array) -> Dictionary:
 		"tiles": tiles,
 		"gravity": run_mode.boss_rule == "gravity",
 		"steals_left": run_mode.steals_left,
+		"notakto_boards": notakto_boards if is_notakto() else 0,
 		"shift_cost": RunState.SHIFTER_SHIFT_COST if run_mode.rival == "shifter" else AIPlayer.SHIFT_COST,
 	}
 
@@ -1069,6 +1105,7 @@ func _capture_settings() -> Dictionary:
 		"arrows_end_turn": arrows_end_turn,
 		"win_mode": win_mode,
 		"points_target": points_target,
+		"notakto_boards": notakto_boards,
 		"pattern_config": pattern_config.duplicate(true),
 		"tiles": tile_counts.duplicate(),
 		"powers": powers.duplicate(),
@@ -1087,6 +1124,7 @@ func _apply_settings(settings: Dictionary) -> void:
 # opponent stays as it is if they don't name one.
 func _fill_dialog(settings: Dictionary) -> void:
 	_filling_dialog = true
+	_arrows_aside = -1
 	grid_size_option.select(grid_size_option.get_item_index(int(settings["grid_mode"])))
 	# M = rows, N = columns, as in _dialog_dims.
 	mnk_m_spin.value = float(int(settings["rows"]))
@@ -1097,6 +1135,8 @@ func _fill_dialog(settings: Dictionary) -> void:
 	arrows_end_turn_checkbox.button_pressed = bool(settings["arrows_end_turn"])
 	win_mode_option.select(win_mode_option.get_item_index(int(settings["win_mode"])))
 	points_target_spin.value = float(int(settings["points_target"]))
+	# Only free play's settings have this.
+	notakto_boards_spin.value = float(int(settings.get("notakto_boards", 1)))
 	_show_pattern_config(settings["pattern_config"])
 	# A run's rounds don't list any: their terrain comes from the round.
 	_show_tile_counts(settings.get("tiles", {}))
@@ -1117,7 +1157,58 @@ func _refresh_cells() -> void:
 		cells[i].reset()
 		cells[i].apply_base_style()
 		if board[i] != 0:
-			cells[i].set_mark(board[i])
+			_show_mark(i)
+	_refresh_dead_boards()
+
+func is_notakto() -> bool:
+	return win_mode == WinMode.NOTAKTO
+
+# Whether this game has arrows at all: Notakto hides them unless it was given some.
+func has_arrows() -> bool:
+	return not is_notakto() or max_shifts > 0
+
+# True for a cell of a dead Notakto board.
+func is_dead_cell(index: int) -> bool:
+	return is_notakto() and _dead_boards.has(GameLogic.notakto_board_of(index, notakto_boards))
+
+# The terrain as a slide meets it: a dead Notakto board is bolted down.
+func _slide_tiles() -> Array:
+	return GameLogic.notakto_slide_tiles(tiles, _dead_boards.keys(), notakto_boards) if is_notakto() else tiles
+
+func _show_mark(index: int) -> void:
+	cells[index].set_mark(board[index], mark_color(board[index]))
+
+# The color of a mark on the board. Notakto's belong to nobody.
+func mark_color(mark: int) -> Color:
+	if is_notakto():
+		return CellScript.COLOR_NEUTRAL
+	return CellScript.COLOR_X if mark == 1 else CellScript.COLOR_O
+
+# What to call a side: its mark, except in Notakto, where both play X.
+func player_name(player: int) -> String:
+	if not is_notakto():
+		return "X" if player == 1 else "O"
+	if multiplayer_enabled:
+		return "You" if player == my_side else "Player %d" % player
+	if ai_level != Opponent.HUMAN:
+		return "CPU" if player == AI_SIDE else "You"
+	return "Player %d" % player
+
+# Work out which Notakto boards are dead, and close and dim them.
+func _refresh_dead_boards() -> void:
+	_dead_boards = GameLogic.notakto_dead(board, win_patterns, notakto_boards) if is_notakto() else {}
+	for at in _dead_boards:
+		for cell in range(9):
+			var index := GameLogic.notakto_cell(at, cell, notakto_boards)
+			cells[index].set_dead(_dead_boards[at].any(func(line): return line.has(index)))
+	board_fx.queue_redraw()
+
+# The lines that killed boards, which BoardFX strikes through.
+func dead_lines() -> Array:
+	var lines: Array = []
+	for at in _dead_boards:
+		lines.append_array(_dead_boards[at])
+	return lines
 
 # Highlight every cell of every win condition the winner currently holds.
 # In classic mode that's the one line they just completed; in points mode it
@@ -1125,6 +1216,9 @@ func _refresh_cells() -> void:
 # points-on-a-full-board win the winner may hold nothing right now, in which
 # case nothing highlights.
 func _highlight_winner(winner: int) -> void:
+	# Notakto's lines are the loser's, and already struck through.
+	if is_notakto():
+		return
 	for entry in GameLogic.completed_patterns(board, win_patterns):
 		if int(entry["player"]) != winner:
 			continue
@@ -1136,8 +1230,8 @@ func _disable_all_cells() -> void:
 		cell.disabled = true
 
 func _update_status() -> void:
-	var pname := "X" if current_player == 1 else "O"
-	var text := "%s's turn" % pname
+	var pname := player_name(current_player)
+	var text := "Your turn" if pname == "You" else "%s's turn" % pname
 	# A run may be waiting on you for something: an item's target, more marks.
 	var prompt := run_mode.turn_prompt(pname)
 	if _is_ai_turn():
@@ -1182,6 +1276,7 @@ func _on_restart_pressed() -> void:
 	if board_fx != null:
 		board_fx.clear()
 
+	_apply_notakto_limits()
 	# Compute pending settings for the new game. Grid dimensions have to be
 	# resolved BEFORE we compute bonus indices, because RANDOM mode rolls
 	# against the new cell count, not the previous board's.
@@ -1196,6 +1291,7 @@ func _on_restart_pressed() -> void:
 		or new_rows != grid_rows
 		or new_k != win_length
 	)
+	_dead_boards = {}
 	grid_mode = selected_mode
 	grid_cols = new_cols
 	grid_rows = new_rows
@@ -1211,6 +1307,8 @@ func _on_restart_pressed() -> void:
 	powers = _dialog_powers()
 	if run_mode.is_active():
 		tiles = run_mode.terrain_for(grid_cols * grid_rows)
+	elif is_notakto():
+		tiles = GameLogic.notakto_tiles(notakto_boards)
 	elif applying_remote:
 		tiles = _clean_tiles(_remote_tiles, grid_cols * grid_rows)
 	else:
@@ -1268,6 +1366,7 @@ func _on_restart_pressed() -> void:
 			# no need to ship the patterns themselves.
 			"win_mode": win_mode,
 			"points_target": points_target,
+			"notakto_boards": notakto_boards,
 			"pattern_config": pattern_config,
 			"tile_counts": tile_counts,
 			"powers": powers,
@@ -1302,10 +1401,14 @@ func _on_restart_pressed() -> void:
 	_refresh_turn_indicator()
 	_update_mp_ui()
 	_save_online_game()
+	if not is_notakto() and not run_mode.is_active():
+		_before_notakto = _capture_settings()
 	_maybe_schedule_ai()
 
 # The board the dialog is set to, as (columns, rows, in a row).
 func _dialog_dims() -> Vector3i:
+	if _dialog_is_notakto():
+		return Vector3i(GameLogic.notakto_cols(int(notakto_boards_spin.value)), 3, 3)
 	match int(grid_size_option.get_selected_id()):
 		GridMode.THREE:
 			return Vector3i(3, 3, 3)
@@ -1317,6 +1420,21 @@ func _dialog_dims() -> Vector3i:
 	var cols := int(mnk_n_spin.value)
 	# K can't exceed the longest dimension or there'd be no possible win.
 	return Vector3i(cols, rows, mini(int(mnk_k_spin.value), maxi(cols, rows)))
+
+func _dialog_is_notakto() -> bool:
+	return win_mode_option != null and win_mode_option.get_selected_id() == WinMode.NOTAKTO
+
+# Notakto is played with lines alone. Clear whatever else the dialog asks for.
+func _apply_notakto_limits() -> void:
+	if not _dialog_is_notakto():
+		return
+	_filling_dialog = true
+	bonus_option.select(bonus_option.get_item_index(BonusMode.OFF))
+	for kind in pattern_controls:
+		pattern_controls[kind]["check"].button_pressed = kind == GameLogic.KIND_LINE
+	_show_tile_counts({})
+	_show_powers({})
+	_filling_dialog = false
 
 func _apply_cell_styles() -> void:
 	for cell in cells:
@@ -1334,6 +1452,8 @@ func _read_win_rule_settings() -> void:
 		win_mode = int(win_mode_option.get_selected_id())
 	if points_target_spin != null:
 		points_target = int(points_target_spin.value)
+	if notakto_boards_spin != null:
+		notakto_boards = int(notakto_boards_spin.value)
 
 	for kind in pattern_controls:
 		var controls: Dictionary = pattern_controls[kind]
@@ -1380,6 +1500,19 @@ func _show_pattern_config(config: Dictionary) -> void:
 	_refresh_win_rule_visibility()
 
 func _on_win_mode_selected(_index: int) -> void:
+	# Leaving Notakto brings back the arrows, shapes and so on it cleared.
+	if is_notakto() and not _dialog_is_notakto() and not _before_notakto.is_empty():
+		var settings := _before_notakto.duplicate()
+		settings["win_mode"] = win_mode_option.get_selected_id()
+		settings.erase("ai_level")
+		_fill_dialog(settings)
+	elif _dialog_is_notakto() and _arrows_aside < 0 and not is_notakto():
+		_arrows_aside = int(shift_limit_spin.value)
+		shift_limit_spin.value = 0.0
+	elif not _dialog_is_notakto() and _arrows_aside >= 0:
+		shift_limit_spin.value = _arrows_aside
+		_arrows_aside = -1
+	_refresh_mnk_row_visibility()
 	_refresh_win_rule_visibility()
 
 func _on_pattern_control_changed() -> void:
@@ -1398,14 +1531,48 @@ func _refresh_win_rule_visibility() -> void:
 		points_target_spin.editable = points_active and not _is_client_locked()
 	if points_target_label != null:
 		points_target_label.modulate = Color(1, 1, 1, 1.0 if points_active else 0.45)
+	# Notakto has a number of boards where the others have a points target.
+	var notakto := _dialog_is_notakto()
+	points_target_label.visible = not notakto
+	points_target_spin.visible = not notakto
+	notakto_boards_label.visible = notakto
+	notakto_boards_spin.visible = notakto
+	$ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow/OpponentLabel.text = \
+		"Opponent (goes second):" if notakto else "Opponent (plays O):"
+	_refresh_rule_locks()
 	if pattern_warn_label != null:
 		pattern_warn_label.text = _win_rule_warning()
 	# Fade the diagram of any condition that isn't in play, so which shapes
 	# actually count is readable from the diagrams alone.
 	for kind in pattern_controls:
 		var controls: Dictionary = pattern_controls[kind]
-		var on: bool = bool(controls["check"].button_pressed)
+		var on: bool = kind == GameLogic.KIND_LINE if notakto else bool(controls["check"].button_pressed)
 		controls["icon"].modulate = Color(1, 1, 1, 1.0 if on else 0.3)
+
+# Open the rule controls, or close them: all of them to a connected client,
+# and those that Notakto has no use for.
+func _refresh_rule_locks() -> void:
+	var client_locked := _is_client_locked()
+	var locked := client_locked or _dialog_is_notakto()
+	grid_size_option.disabled = locked
+	shift_limit_spin.editable = not client_locked
+	bonus_option.disabled = locked
+	arrows_end_turn_checkbox.disabled = client_locked
+	win_mode_option.disabled = client_locked
+	notakto_boards_spin.editable = not client_locked
+	for kind in pattern_controls:
+		var controls: Dictionary = pattern_controls[kind]
+		controls["check"].disabled = locked
+		controls["points"].editable = not locked
+		if controls.has("count"):
+			controls["count"].editable = not locked
+	for kind in tile_controls:
+		tile_controls[kind].editable = not locked
+	for id in power_controls:
+		if power_controls[id] is SpinBox:
+			power_controls[id].editable = not locked
+		else:
+			power_controls[id].disabled = locked
 
 # True while this instance is a connected non-host, in which case the host
 # owns every rule setting and our copies of those controls are read-only.
@@ -1439,6 +1606,11 @@ func _sanitize_pattern_config(raw: Dictionary) -> Dictionary:
 # user is about to start. Empty string when everything checks out.
 func _win_rule_warning() -> String:
 	if pattern_controls.is_empty():
+		return ""
+	if _dialog_is_notakto():
+		# Solved, without arrows: with an even number of boards, going second wins.
+		if int(shift_limit_spin.value) == 0 and int(notakto_boards_spin.value) == 2 and opponent_option.get_selected_id() == Opponent.HARD:
+			return "On two boards whoever goes second can always win, and that's the computer. On Hard, it will."
 		return ""
 	# Warn against the dimensions the dialog will actually apply, not the
 	# board currently on screen.
@@ -1700,10 +1872,11 @@ func _setup_presets() -> void:
 		preset_option.add_item(preset["name"])
 	preset_option.item_selected.connect(_on_preset_selected)
 	# The pattern, tile, grid size and win rule controls already report in.
-	for spin in [mnk_m_spin, mnk_n_spin, mnk_k_spin, shift_limit_spin, points_target_spin]:
+	for spin in [mnk_m_spin, mnk_n_spin, mnk_k_spin, shift_limit_spin, points_target_spin, notakto_boards_spin]:
 		spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
 	for kind in pattern_controls:
 		pattern_controls[kind]["points"].value_changed.connect(_on_pattern_control_changed.unbind(1))
+	opponent_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 	bonus_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 	arrows_end_turn_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
 
@@ -1729,6 +1902,10 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 			mode = GridMode.THREE
 		[4, 4, 4]:
 			mode = GridMode.FOUR
+	var notakto := int(preset.get("notakto", 0))
+	if notakto > 0:
+		# Its boards set the grid's size, whatever this says.
+		mode = GridMode.THREE
 	return {
 		"grid_mode": mode,
 		"rows": preset["rows"],
@@ -1737,7 +1914,8 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 		"max_shifts": preset["arrows"],
 		"bonus_mode": STAR_MODES[preset["stars"]],
 		"arrows_end_turn": preset.get("arrows_end_turn", true),
-		"win_mode": WinMode.POINTS if preset["target"] > 0 else WinMode.FIRST,
+		"win_mode": WinMode.NOTAKTO if notakto > 0 else WinMode.POINTS if preset["target"] > 0 else WinMode.FIRST,
+		"notakto_boards": maxi(notakto, 1),
 		"points_target": preset["target"] if preset["target"] > 0 else 5,
 		"pattern_config": config,
 		"tiles": preset.get("tiles", {}),
@@ -1765,6 +1943,10 @@ func _show_preset_text() -> void:
 # Settings that make no difference to it (the target, or what shapes are
 # worth, when the first one wins) don't count.
 func _dialog_matches(settings: Dictionary) -> bool:
+	# Notakto's boards and arrows are all there is to set.
+	if _dialog_is_notakto() and settings["win_mode"] == WinMode.NOTAKTO:
+		return (int(notakto_boards_spin.value) == settings["notakto_boards"]
+			and int(shift_limit_spin.value) == settings["max_shifts"])
 	if _dialog_dims() != Vector3i(settings["cols"], settings["rows"], settings["k"]):
 		return false
 	if (int(shift_limit_spin.value) != settings["max_shifts"]
@@ -1836,7 +2018,7 @@ func _apply_grid_mode_pattern_defaults(mode: int) -> void:
 func _refresh_mnk_row_visibility() -> void:
 	if mnk_row == null or grid_size_option == null:
 		return
-	var mnk_active: bool = int(grid_size_option.get_selected_id()) == GridMode.MNK
+	var mnk_active: bool = int(grid_size_option.get_selected_id()) == GridMode.MNK and not _dialog_is_notakto()
 	if mnk_m_spin != null:
 		mnk_m_spin.editable = mnk_active
 		mnk_n_spin.editable = mnk_active
@@ -1912,9 +2094,13 @@ func _refresh_turn_indicator() -> void:
 	var o_active: bool = not game_over and current_player == 2
 	_apply_turn_chip(turn_x_box, turn_x_label, x_active, Color(0.4, 0.8, 1.0))
 	_apply_turn_chip(turn_o_box, turn_o_label, o_active, Color(1.0, 0.6, 0.4))
+	%ScoreContainer.get_node("ScoreX/ScoreLabelX").text = player_name(1)
+	%ScoreContainer.get_node("ScoreO/ScoreLabelO").text = player_name(2)
 	# Mark which side the local user controls in a networked game, and which
 	# side is the computer in a game against it.
-	if multiplayer_enabled:
+	if is_notakto():
+		_label_turn_chips(player_name(1), player_name(2))
+	elif multiplayer_enabled:
 		_label_turn_chips("X (You)" if my_side == 1 else "X", "O (You)" if my_side == 2 else "O")
 	elif ai_level != Opponent.HUMAN:
 		_label_turn_chips("X (You)", "O (CPU)")
@@ -1978,10 +2164,16 @@ func _update_points_ui() -> void:
 	points_label_o.text = "O points: %d / %d" % [round_points.get(2, 0), points_target]
 
 func _update_shift_ui() -> void:
+	# Without arrows, Notakto's boards can use the room.
+	for control in [shift_remaining_x, shift_remaining_o] + _arrow_buttons().values():
+		if control != null and control.visible != has_arrows():
+			control.visible = has_arrows()
+			if layout != null:
+				layout.queue_fit()
 	if shift_remaining_x != null:
-		shift_remaining_x.text = "X arrows: %d" % shifts_left.get(1, 0)
+		shift_remaining_x.text = "%s: %d" % ["Arrows" if is_notakto() else "X arrows", shifts_left.get(1, 0)]
 	if shift_remaining_o != null:
-		shift_remaining_o.text = "O arrows: %d" % shifts_left.get(2, 0)
+		shift_remaining_o.text = "%s: %d" % ["Arrows" if is_notakto() else "O arrows", shifts_left.get(2, 0)]
 	var out_of_shifts: bool = shifts_left.get(current_player, 0) <= 0
 	var disabled: bool = game_over or out_of_shifts
 	# In a network game, the opponent's arrows are locked on your machine, and
@@ -2303,6 +2495,7 @@ func _on_mp_message(data: Variant, from_host: bool) -> void:
 				if widx >= 0:
 					win_mode_option.select(widx)
 				points_target_spin.value = float(int(data.get("points_target", points_target)))
+				notakto_boards_spin.value = float(int(data.get("notakto_boards", 1)))
 				var raw_cfg: Variant = data.get("pattern_config", null)
 				if typeof(raw_cfg) == TYPE_DICTIONARY:
 					pattern_config = _sanitize_pattern_config(raw_cfg)
@@ -2371,29 +2564,11 @@ func _update_mp_ui() -> void:
 	# When connected as the non-host, lock all rule-setting controls — only
 	# the host decides grid size, arrow rules, etc.
 	var client_locked: bool = multiplayer_enabled and not is_net_host
-	grid_size_option.disabled = client_locked
-	shift_limit_spin.editable = not client_locked
-	bonus_option.disabled = client_locked
-	arrows_end_turn_checkbox.disabled = client_locked
+	_refresh_rule_locks()
 	if mnk_m_spin != null:
 		mnk_m_spin.editable = not client_locked
 		mnk_n_spin.editable = not client_locked
 		mnk_k_spin.editable = not client_locked
-	if win_mode_option != null:
-		win_mode_option.disabled = client_locked
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
-		controls["check"].disabled = client_locked
-		controls["points"].editable = not client_locked
-		if controls.has("count"):
-			controls["count"].editable = not client_locked
-	for kind in tile_controls:
-		tile_controls[kind].editable = not client_locked
-	for id in power_controls:
-		if power_controls[id] is SpinBox:
-			power_controls[id].editable = not client_locked
-		else:
-			power_controls[id].disabled = client_locked
 	if preset_option != null:
 		preset_option.disabled = client_locked
 	# Owns the points-target spinbox's editable state (it also depends on the

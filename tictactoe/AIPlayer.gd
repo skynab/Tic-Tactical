@@ -97,6 +97,8 @@ const DEEP_WORK_LIMIT := 40000
 #   steals_left         — (optional) steals the AI may still make this round
 #                         (the Thief rival): turning one of the opponent's
 #                         marks into its own, instead of placing
+#   notakto_boards      — (optional) how many boards a game of Notakto is on;
+#                         NotaktoAI picks the move
 #   shift_cost          — (optional) what an arrow press costs it, in place
 #                         of SHIFT_COST (the Shifter rival presses freely)
 #
@@ -104,6 +106,8 @@ const DEEP_WORK_LIMIT := 40000
 # {"type": "steal", "index": int}, or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
 # makes the AI repeatable.
 static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	if int(state.get("notakto_boards", 0)) > 0:
+		return NotaktoAI.choose_move(state, rng)
 	var moves := legal_moves(state)
 	if moves.is_empty():
 		return {}

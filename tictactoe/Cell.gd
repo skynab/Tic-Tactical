@@ -10,6 +10,8 @@ const COLOR_BG := Color(0.18, 0.18, 0.24)
 const COLOR_HOVER := Color(0.22, 0.22, 0.30)
 const COLOR_WIN_X := Color(0.2, 0.5, 0.8)
 const COLOR_WIN_O := Color(0.7, 0.35, 0.15)
+const COLOR_NEUTRAL := Color(0.88, 0.88, 0.94)  # Notakto's marks
+const COLOR_DEAD := Color(0.95, 0.38, 0.4)
 const COLOR_BONUS := Color(1.0, 0.85, 0.2)
 # The largest a mark is drawn. Marks scale with their cell (see
 # `mark_font_for`), which ScreenLayout sizes to fill the screen.
@@ -24,9 +26,10 @@ var mark_font_size: int = MAX_MARK_FONT_SIZE
 static func mark_font_for(cell_px: int) -> int:
 	return mini(MAX_MARK_FONT_SIZE, int(cell_px * 0.66))
 
-# Make this a `px` square, with its mark, ★ and tile tag to match.
-func set_size_px(px: int) -> void:
-	custom_minimum_size = Vector2(px, px)
+# Make this a `px` square, with its mark, ★ and tile tag to match. `width` is
+# for the narrow gaps between Notakto's boards.
+func set_size_px(px: int, width: float = px) -> void:
+	custom_minimum_size = Vector2(width, px)
 	mark_font_size = mark_font_for(px)
 	add_theme_font_size_override("font_size", mark_font_size)
 	_size_corners()
@@ -124,9 +127,9 @@ func apply_base_style() -> void:
 	if is_closed():
 		add_theme_stylebox_override("disabled", style_normal.duplicate())
 
-func set_mark(player: int) -> void:
+# `color` is Main.mark_color's; left out, it's the player's own.
+func set_mark(player: int, color: Color = COLOR_X if player == 1 else COLOR_O) -> void:
 	mark = player
-	var color := COLOR_X if player == 1 else COLOR_O
 	text = "X" if player == 1 else "O"
 	add_theme_color_override("font_color", color)
 	# A placed mark disables the button, and a disabled button draws its text
@@ -185,6 +188,18 @@ func highlight_win(player: int) -> void:
 
 	var txt_color = COLOR_X if player == 1 else COLOR_O
 	add_theme_color_override("font_disabled_color", txt_color)
+
+# Close the cell: its Notakto board is dead. `on_line` is for the cells of the
+# line that killed it. reset() undoes it.
+func set_dead(on_line: bool) -> void:
+	disabled = true
+	var style := StyleBoxFlat.new()
+	style.bg_color = COLOR_DEAD.darkened(0.75) if on_line else COLOR_BG.darkened(0.45)
+	style.border_color = COLOR_DEAD.darkened(0.35) if on_line else COLOR_BG
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	add_theme_stylebox_override("disabled", style)
+	add_theme_color_override("font_disabled_color", COLOR_DEAD if on_line else COLOR_NEUTRAL.darkened(0.6))
 
 func reset() -> void:
 	mark = 0

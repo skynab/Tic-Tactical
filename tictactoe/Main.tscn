@@ -674,6 +674,21 @@ step = 1.0
 value = 5.0
 custom_minimum_size = Vector2(70, 0)
 
+[node name="NotaktoBoardsLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow"]
+visible = false
+layout_mode = 2
+text = "Boards:"
+theme_override_font_sizes/font_size = 17
+
+[node name="NotaktoBoardsSpinBox" type="SpinBox" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow"]
+visible = false
+layout_mode = 2
+min_value = 1.0
+max_value = 3.0
+step = 1.0
+value = 1.0
+custom_minimum_size = Vector2(70, 0)
+
 [node name="PatternHeaderRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Right"]
 layout_mode = 2
 alignment = 1
