@@ -1913,7 +1913,7 @@ func update_run_ui() -> void:
 func show_info(room: bool) -> void:
 	var choice := profile.run_info
 	run_build.visible = run != null and (choice == "show" or choice == "" and room)
-	shapes_panel.visible = run != null and choice != "hide"
+	shapes_panel.visible = choice != "hide" if run != null else room
 	info_button.text = "Hide info" if run_build.visible else "Show info"
 
 func _on_info_pressed() -> void:
@@ -1947,6 +1947,12 @@ func rule_entries() -> Array:
 		out.append(_rule_entry("Relic", RunState.RELICS[id]))
 	for id in run.curses:
 		out.append(_rule_entry("Curse", RunState.CURSES[id]))
+	out.append_array(_tile_entries())
+	return out
+
+# One entry for each kind of tile on the board.
+func _tile_entries() -> Array:
+	var out: Array = []
 	var seen: Array = []
 	for t in main.tiles:
 		var kind := String(t)
@@ -2001,6 +2007,7 @@ func _show_rule(entry: Dictionary) -> void:
 # every rule in force does.
 func _show_rules() -> void:
 	if run == null:
+		_show_free_rules()
 		return
 	_clear(rules_box)
 	rules_dialog.title = "Rules this round"
@@ -2023,6 +2030,33 @@ func _show_rules() -> void:
 		_add_rules_text("%s: %s" % [entry["group"], entry["name"]], 18, RULE_COLORS[entry["group"]], pair)
 		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
 	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
+	main.layout.popup(rules_dialog)
+
+# The same for a free-play game: how it's won, its shapes by name, and what its
+# tiles and always-on powers do.
+func _show_free_rules() -> void:
+	_clear(rules_box)
+	rules_dialog.title = "Rules of this game"
+	var scored: bool = main.win_mode == Main.WinMode.POINTS
+	_add_rules_text("First to %d points wins. Both players score these:" % main.points_target if scored
+		else "The first player to make any of these wins:", 18)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 18)
+	flow.add_theme_constant_override("v_separation", 8)
+	rules_box.add_child(flow)
+	var points := _free_points()
+	_fill_shapes(flow, points, 36, 17, false)
+	_name_free_shapes(flow, points, scored, true)
+	var entries := _tile_entries()
+	for id in main.powers:
+		if RunState.RELICS.has(id):
+			entries.append({"group": "Relic", "name": RunState.RELICS[id]["name"], "text": power_text(id)})
+	for entry in entries:
+		var pair := VBoxContainer.new()
+		pair.add_theme_constant_override("separation", 0)
+		rules_box.add_child(pair)
+		_add_rules_text(entry["name"], 18, RULE_COLORS[entry["group"]], pair)
+		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
 	main.layout.popup(rules_dialog)
 
 const HELP := [
@@ -2066,7 +2100,76 @@ func _update_shapes_panel() -> void:
 		var px := 26 if compact else 30
 		_fill_shapes(you_shapes, _shape_points(run.player_shape_config(spec)), px, 17, false, false)
 		_fill_shapes(cpu_shapes, _shape_points(run.computer_shape_config(spec)), px, 17, true, false)
+		_set_shapes_caption("You", PatternIconScript.COLOR_FILL)
+		cpu_shapes.get_parent().visible = true
+		_free_shown = ""
+	else:
+		update_free_shapes()
 	show_info(main.layout == null or not main.layout.build_folded)
+
+# What the panel shows for the free-play game, so it's only redone on a change.
+var _free_shown := ""
+# With no more shapes than this, there's room for their names.
+const FREE_NAMES_MAX := 3
+# On a phone, more shapes than FREE_ROW_MAX wrap onto a second row. A board
+# with this many rows needs that height, so there they're drawn small enough
+# to stay on one.
+const FREE_ROW_MAX := 6
+const FREE_TIGHT_ROWS := 6
+
+# The same panel in free play: one row, since both sides score the same shapes.
+# When the first shape made wins, what they're worth makes no difference, so
+# it gives their names instead.
+func update_free_shapes() -> void:
+	if run != null or shapes_panel == null:
+		return
+	var points := _free_points()
+	var compact: bool = main.layout != null and main.layout.compact
+	var tight: bool = compact and points.size() > FREE_ROW_MAX and main.grid_rows >= FREE_TIGHT_ROWS
+	var shown := str([points, main.win_mode, main.win_length, compact, tight])
+	if shown == _free_shown:
+		return
+	_free_shown = shown
+	shapes_panel.get_theme_stylebox("panel").set_content_margin_all(4 if compact else 8)
+	_set_shapes_caption("Shapes", Color(0.75, 0.75, 0.82))
+	you_shapes.get_parent().get_node("Caption").visible = not tight
+	you_shapes.add_theme_constant_override("h_separation", 6 if tight else 12)
+	cpu_shapes.get_parent().visible = false
+	var scored: bool = main.win_mode == Main.WinMode.POINTS
+	_fill_shapes(you_shapes, points, 22 if tight else (26 if compact else 30), 13 if tight else 17, false, false)
+	_name_free_shapes(you_shapes, points, scored, not scored and points.size() <= FREE_NAMES_MAX)
+	if main.layout != null:
+		main.layout.queue_fit()
+
+# Put free play's words on the shapes _fill_shapes has laid out in `into`: what
+# each pays if that counts (`scored`), and its name if there's room (`names`).
+func _name_free_shapes(into: Container, points: Dictionary, scored: bool, names: bool) -> void:
+	var kinds: Array = points.keys()
+	for i in range(kinds.size()):
+		var title := "%d in a row" % main.win_length if kinds[i] == GameLogic.KIND_LINE \
+			else String(GameLogic.KIND_NAMES[kinds[i]])
+		var worth := "+%d" % int(points[kinds[i]]) if scored else ""
+		var entry := into.get_child(i)
+		entry.tooltip_text = "%s %s" % [title, worth] if scored else title
+		var label: Label = entry.get_child(1)
+		label.text = ("%s %s" % [title if names else "", worth]).strip_edges()
+		label.visible = label.text != ""
+
+# The shapes that count in the free-play game and can be made on its board.
+func _free_points() -> Dictionary:
+	var on: Dictionary = {}
+	for pattern in main.win_patterns:
+		var kind := String(pattern["kind"])
+		if not on.has(kind) and main.pattern_config.has(kind):
+			on[kind] = main.pattern_config[kind]
+	return _shape_points(on)
+
+func _set_shapes_caption(text: String, color: Color) -> void:
+	var caption: Label = you_shapes.get_parent().get_node("Caption")
+	caption.text = text
+	caption.visible = true
+	you_shapes.add_theme_constant_override("h_separation", 12)
+	caption.add_theme_color_override("font_color", color)
 
 # A side's shape config as kind -> points, always in the same order, so your
 # shapes and the computer's are easy to compare.

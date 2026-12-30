@@ -165,6 +165,8 @@ func run_all(root: Window) -> Array:
 	test_curses_in_play(root)
 	test_copycat_rival(root)
 	test_extra_shapes_are_announced(root)
+	test_free_play_lists_its_shapes(root)
+	test_free_play_shapes_fit(root)
 	test_threat_warning_fits_the_boss(root)
 	test_rivals_are_announced(root)
 	test_every_rule_can_be_looked_up(root)
@@ -2165,9 +2167,55 @@ func test_copycat_rival(root: Window) -> void:
 	_expect_true(_shape_names(main.run_mode.cpu_shapes).has("L shape"), "and the run bar should say so")
 	_free_main(root, main)
 
+func test_free_play_lists_its_shapes(root: Window) -> void:
+	var main := _make_main(root)
+	var run_mode: Node = main.run_mode
+	_expect_true(run_mode.shapes_panel.visible, "free play should list its win conditions")
+	_expect_false(run_mode.cpu_shapes.get_parent().visible, "once, since both sides share them")
+	_expect_eq(run_mode.you_shapes.get_child(0).get_child(1).text, "3 in a row", "by name when the first one wins")
+	_pick_preset(main, "Cornered")
+	_expect_eq(_shape_names(run_mode.you_shapes), ["3 in a row"], "changing the dialog doesn't change the game being played")
+	main._on_restart_pressed()
+	_expect_eq(run_mode.you_shapes.get_children().map(func(entry): return entry.tooltip_text),
+		["4 in a row +4", "Four corners +4", "L shape +2"], "a new game should list its own")
+	_expect_eq(run_mode.you_shapes.get_child(1).get_child(1).text, "+4", "with what each pays when it's played for points")
+	run_mode._show_rules()
+	_expect_true(run_mode.rules_dialog.visible, "pressing the panel explains the game")
+	_expect_true(_rules_text(main).contains("First to 6 points") and _rules_text(main).contains("Four corners +4")
+		and _rules_text(main).contains(GameLogic.TILE_TEXT["bolt"]), "in words: %s" % _rules_text(main))
+	run_mode.rules_dialog.hide()
+	# A guest sees the host's shapes.
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	guest._on_mp_message(_by_wire(main._snapshot()), true)
+	_expect_eq(_shape_names(guest.run_mode.you_shapes), _shape_names(run_mode.you_shapes), "an online guest gets the host's list")
+	_disconnect(guest)
+	_free_main(root, guest)
+	_free_main(root, main)
+
+# Every shape at once, on the smallest screens the layouts are made for.
+func test_free_play_shapes_fit(root: Window) -> void:
+	var main := _make_main(root)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		for board in [[3, 3, 3], [8, 8, 4]]:
+			_select_mnk(main, board[0], board[1], board[2])
+			for kind in main.pattern_controls:
+				main.pattern_controls[kind]["check"].button_pressed = true
+			for mode in [main.WinMode.FIRST, main.WinMode.POINTS]:
+				main.win_mode_option.select(main.win_mode_option.get_item_index(mode))
+				main._on_restart_pressed()
+				main.layout.fit()
+				var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+				_expect_true(needed.y <= size.y and needed.x <= size.x,
+					"%s with every shape needs %s but the screen is %s" % [str(board), str(needed), str(size)])
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
 func test_extra_shapes_are_announced(root: Window) -> void:
 	var main := _make_main(root)
-	_expect_false(main.run_mode.shapes_panel.visible, "free play has no shapes panel")
 	main.run_mode.run_result_delay = 0.0
 	main.run_mode.start_run(1)
 	_expect_true(main.run_mode.threat_dialog.visible, "round 1 should announce the computer's corners")
@@ -2179,7 +2227,8 @@ func test_extra_shapes_are_announced(root: Window) -> void:
 	_expect_false(main.run_mode.threat_dialog.visible, "a replay isn't announced again")
 	_expect_true(main.run_mode.shapes_panel.visible, "but the panel stays")
 	main.run_mode.end_run()
-	_expect_false(main.run_mode.shapes_panel.visible, "the panel goes with the run")
+	_expect_false(main.run_mode.cpu_shapes.get_parent().visible, "the computer's own shapes go with the run")
+	_expect_eq(_shape_names(main.run_mode.you_shapes), ["3 in a row"], "and free play's come back")
 	_free_main(root, main)
 
 # The shapes in one row of the run's win-condition panel.

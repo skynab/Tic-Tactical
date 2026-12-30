@@ -641,6 +641,7 @@ func _rebuild_patterns() -> void:
 	# A run's curses can take shapes away (Crooked Lines: your diagonals).
 	win_patterns = run_mode.apply_curses(win_patterns)
 	claimed_patterns = {1: {}, 2: {}}
+	run_mode.update_free_shapes()
 
 # ---------------------------------------------------------------------------
 # Play & shift
@@ -1969,6 +1970,7 @@ func _apply_turn_chip(panel: Panel, label: Label, active: bool, player_color: Co
 func _update_points_ui() -> void:
 	if points_row == null:
 		return
+	run_mode.update_free_shapes()
 	points_row.visible = win_mode == WinMode.POINTS
 	if not points_row.visible:
 		return
