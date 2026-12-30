@@ -81,7 +81,6 @@ var _nudge_cell := -1
 # True while the reward screen is up, so taking or skipping happens once.
 var _reward_open := false
 var run_build: VBoxContainer
-var run_you_label: Label
 var run_chips: HFlowContainer
 var rules_button: Button
 var info_button: Button
@@ -93,13 +92,13 @@ var reward_intro_label: Label
 var reward_cards: BoxContainer
 const PatternIconScript = preload("res://PatternIcon.gd")
 
-# ---- The computer's extra shapes ----
-# Its extra ways to score (see RunState.computer_extra_shapes), drawn as
-# diagrams: a panel that stays up all round, and a warning screen when the
-# round first starts.
-var threat_panel: PanelContainer
-var threat_title: Label
-var threat_shapes: HFlowContainer
+# ---- What each side scores ----
+# A panel that stays up all round: a row of diagrams for you and one for the
+# computer. A warning screen also points out the computer's extra shapes (see
+# RunState.computer_extra_shapes) when the round first starts.
+var shapes_panel: PanelContainer
+var you_shapes: HFlowContainer
+var cpu_shapes: HFlowContainer
 var threat_dialog: AcceptDialog
 var threat_dialog_text: Label
 var threat_dialog_shapes: HFlowContainer
@@ -202,7 +201,6 @@ func setup(board_owner: Main) -> void:
 	# The run's build readout and item bar (in Main's layout), and the reward
 	# screen.
 	run_build = main.get_node("VBox/RunBuild")
-	run_you_label = main.get_node("VBox/RunBuild/RunYouLabel")
 	run_chips = main.get_node("VBox/RunBuild/RunChips")
 	run_rule_label = main.get_node("VBox/RunRow/RunRuleLabel")
 	rules_button = main.get_node("VBox/RunRow/RunRulesButton")
@@ -211,17 +209,17 @@ func setup(board_owner: Main) -> void:
 	info_button.pressed.connect(_on_info_pressed)
 	rules_dialog = $RulesDialog
 	rules_box = $RulesDialog/RulesScroll/RulesBox
-	threat_panel = main.get_node("VBox/RunThreat")
-	threat_title = main.get_node("VBox/RunThreat/ThreatBox/ThreatTitle")
-	threat_shapes = main.get_node("VBox/RunThreat/ThreatBox/ThreatShapes")
-	var threat_style := StyleBoxFlat.new()
-	threat_style.bg_color = Color(0.24, 0.15, 0.13)
-	threat_style.border_color = PatternIconScript.COLOR_CPU
-	threat_style.set_border_width_all(2)
-	threat_style.set_corner_radius_all(10)
-	threat_panel.add_theme_stylebox_override("panel", threat_style)
-	threat_panel.gui_input.connect(_on_threat_panel_input)
-	threat_panel.tooltip_text = "Click to see these up close"
+	shapes_panel = main.get_node("VBox/RunShapes")
+	you_shapes = main.get_node("VBox/RunShapes/Sides/YouRow/Shapes")
+	cpu_shapes = main.get_node("VBox/RunShapes/Sides/CpuRow/Shapes")
+	var shapes_style := StyleBoxFlat.new()
+	shapes_style.bg_color = Color(0.15, 0.15, 0.2)
+	shapes_style.border_color = Color(0.34, 0.34, 0.44)
+	shapes_style.set_border_width_all(1)
+	shapes_style.set_corner_radius_all(10)
+	shapes_panel.add_theme_stylebox_override("panel", shapes_style)
+	shapes_panel.gui_input.connect(_on_shapes_panel_input)
+	shapes_panel.tooltip_text = "Click for the names and rules"
 	threat_dialog = $ThreatDialog
 	threat_dialog_text = $ThreatDialog/ThreatDialogBox/ThreatDialogText
 	threat_dialog_shapes = $ThreatDialog/ThreatDialogBox/ThreatDialogShapes
@@ -1587,7 +1585,7 @@ func relayout() -> void:
 		return
 	if map_overlay.visible:
 		_build_map_rows()
-	_update_threat_panel()
+	_update_shapes_panel()
 	_fill_chips()
 	if reward_dialog.visible:
 		_show_rewards()
@@ -1607,7 +1605,7 @@ func update_run_ui() -> void:
 		main.layout.sync_run()
 	if not active:
 		_update_rule_label()
-	_update_threat_panel()
+	_update_shapes_panel()
 	update_items_ui()
 	if not active:
 		return
@@ -1625,16 +1623,15 @@ func update_run_ui() -> void:
 		if run.tier > 0:
 			who += " · Tier %d" % run.tier
 	run_seed_label.text = "Seed %d · %s" % [run.run_seed, who]
-	run_you_label.text = "You score: %s" % run.player_shapes_text(spec)
 	_update_rule_label()
 	_fill_chips()
 
-# Show the readout and the computer's extra shapes, or not: as the player last
-# chose, or if they haven't, the readout only when there's `room`.
+# Show the readout and what each side scores, or not: as the player last chose,
+# or if they haven't, the readout only when there's `room`.
 func show_info(room: bool) -> void:
 	var choice := profile.run_info
 	run_build.visible = run != null and (choice == "show" or choice == "" and room)
-	threat_panel.visible = threat_shapes.get_child_count() > 0 and choice != "hide"
+	shapes_panel.visible = run != null and choice != "hide"
 	info_button.text = "Hide info" if run_build.visible else "Show info"
 
 func _on_info_pressed() -> void:
@@ -1736,10 +1733,7 @@ func _show_rules() -> void:
 		flow.add_theme_constant_override("h_separation", 18)
 		flow.add_theme_constant_override("v_separation", 8)
 		rules_box.add_child(flow)
-		var points: Dictionary = {}
-		for kind in side[1]:
-			points[kind] = int(side[1][kind]["points"])
-		_fill_shapes(flow, points, 36, 17, side[2])
+		_fill_shapes(flow, _shape_points(side[1]), 36, 17, side[2])
 	for entry in rule_entries():
 		var pair := VBoxContainer.new()
 		pair.add_theme_constant_override("separation", 0)
@@ -1758,29 +1752,30 @@ func _add_rules_text(text: String, px: int, color: Color = Color.WHITE, into: Co
 	label.add_theme_color_override("font_color", color)
 	into.add_child(label)
 
-# ---- The computer's extra shapes ----
+# ---- What each side scores ----
 
-func _update_threat_panel() -> void:
-	var extra: Dictionary = run.computer_extra_shapes(run.current_round()) if run != null else {}
-	# On a phone it's a single line, to leave the board its room: the names go
-	# when there are too many to fit, and a tap brings up the full warning.
-	var compact: bool = main.layout != null and main.layout.compact
-	threat_panel.get_theme_stylebox("panel").set_content_margin_all(3 if compact else 8)
-	threat_title.visible = not compact
-	threat_shapes.add_theme_constant_override("h_separation", 12 if compact else 16)
-	_fill_shapes(threat_shapes, extra, 26 if compact else 44, 17, true, not compact or extra.size() <= 2)
+func _update_shapes_panel() -> void:
+	if run != null:
+		var spec: Dictionary = run.current_round()
+		var compact: bool = main.layout != null and main.layout.compact
+		shapes_panel.get_theme_stylebox("panel").set_content_margin_all(4 if compact else 8)
+		var px := 26 if compact else 30
+		_fill_shapes(you_shapes, _shape_points(run.player_shape_config(spec)), px, 17, false, false)
+		_fill_shapes(cpu_shapes, _shape_points(run.computer_shape_config(spec)), px, 17, true, false)
 	show_info(main.layout == null or not main.layout.build_folded)
-	if compact and not extra.is_empty():
-		var caption := Label.new()
-		caption.text = "CPU also:"
-		caption.add_theme_font_size_override("font_size", main.layout.text_px(17))
-		caption.add_theme_color_override("font_color", PatternIconScript.COLOR_CPU)
-		threat_shapes.add_child(caption)
-		threat_shapes.move_child(caption, 0)
 
-func _on_threat_panel_input(event: InputEvent) -> void:
+# A side's shape config as kind -> points, always in the same order, so your
+# shapes and the computer's are easy to compare.
+func _shape_points(config: Dictionary) -> Dictionary:
+	var points: Dictionary = {}
+	for kind in Main.PATTERN_DIAGRAMS:
+		if config.has(kind):
+			points[kind] = int(config[kind]["points"])
+	return points
+
+func _on_shapes_panel_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_show_threats()
+		_show_rules()
 
 # One diagram, name and value per shape in `shapes` (kind -> points), in the
 # computer's color or yours. Without `names` there's just the diagram and
@@ -1792,7 +1787,8 @@ func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: 
 	var copied: String = run.copied_shape(run.current_round()) if run != null else ""
 	for kind in shapes:
 		var entry := HBoxContainer.new()
-		entry.add_theme_constant_override("separation", 8)
+		entry.add_theme_constant_override("separation", 8 if names else 5)
+		entry.tooltip_text = "%s: %d" % [GameLogic.KIND_NAMES[kind], int(shapes[kind])]
 		var icon := Control.new()
 		icon.set_script(PatternIconScript)
 		icon.custom_minimum_size = Vector2(icon_px, icon_px)

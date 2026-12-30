@@ -325,7 +325,6 @@ func test_shape_configs_for_each_side() -> void:
 		"a shape the round doesn't list should be worth its default")
 	var theirs := RunState.enemy_shape_config(round4)
 	_expect_eq(theirs.size(), (round4["shapes"] as Dictionary).size(), "the computer scores the round's shapes")
-	_expect_true(run.player_shapes_text(round4).contains("L shape"), "the run bar text should list your shapes")
 
 func test_quiver_adds_an_arrow() -> void:
 	var run := RunState.new(1)

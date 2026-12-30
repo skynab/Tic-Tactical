@@ -899,10 +899,6 @@ static func _shape_list(config: Dictionary) -> String:
 		parts.append("%s %d" % [GameLogic.KIND_NAMES.get(kind, kind), int(config[kind]["points"])])
 	return ", ".join(parts)
 
-# The shapes you score this round, as text, for the run bar.
-func player_shapes_text(spec: Dictionary) -> String:
-	return _shape_list(player_shape_config(spec))
-
 # ---------------------------------------------------------------------------
 # Rewards
 # ---------------------------------------------------------------------------

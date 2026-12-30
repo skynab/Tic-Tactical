@@ -1616,7 +1616,7 @@ func test_each_side_scores_its_own_shapes(root: Window) -> void:
 	var their_kinds: Array = theirs.keys()
 	their_kinds.sort()
 	_expect_eq(their_kinds, round_kinds, "the computer should score its round's shapes")
-	_expect_true(main.run_mode.run_you_label.text.contains("In a row"), "the run bar should list your shapes")
+	_expect_true(_shape_names(main.run_mode.you_shapes).has("In a row"), "the run bar should list your shapes")
 	main.run_mode._show_rules()
 	_expect_true(_rules_text(main).contains("Four corners"), "the Rules screen should list the computer's")
 	_free_main(root, main)
@@ -1636,8 +1636,8 @@ func test_taking_a_shape_reward_adds_it(root: Window) -> void:
 			scored = true
 			break
 	_expect_true(scored, "round 2 should score the %s you took" % kind)
-	_expect_true(main.run_mode.run_you_label.text.contains(String(GameLogic.KIND_NAMES[kind])),
-		"the run bar should list the new shape, got: %s" % main.run_mode.run_you_label.text)
+	_expect_true(_shape_names(main.run_mode.you_shapes).has(String(GameLogic.KIND_NAMES[kind])),
+		"the run bar should list the new shape, got: %s" % str(_shape_names(main.run_mode.you_shapes)))
 	_free_main(root, main)
 
 func test_reward_screen_fits(root: Window) -> void:
@@ -2134,24 +2134,29 @@ func test_copycat_rival(root: Window) -> void:
 			copied = true
 			break
 	_expect_true(copied, "the Copycat should score your newest shape, the L")
-	_expect_true(main.run_mode.threat_panel.visible, "and the run bar should say so")
+	_expect_true(_shape_names(main.run_mode.cpu_shapes).has("L shape"), "and the run bar should say so")
 	_free_main(root, main)
 
 func test_extra_shapes_are_announced(root: Window) -> void:
 	var main := _make_main(root)
-	_expect_false(main.run_mode.threat_panel.visible, "free play has no warning panel")
+	_expect_false(main.run_mode.shapes_panel.visible, "free play has no shapes panel")
 	main.run_mode.run_result_delay = 0.0
 	main.run_mode.start_run(1)
 	_expect_true(main.run_mode.threat_dialog.visible, "round 1 should announce the computer's corners")
-	_expect_true(main.run_mode.threat_panel.visible, "and keep them on screen")
-	_expect_eq(main.run_mode.threat_shapes.get_child_count(), 1, "one diagram per extra shape")
+	_expect_true(main.run_mode.shapes_panel.visible, "and what each side scores stays on screen")
+	_expect_eq(_shape_names(main.run_mode.you_shapes), ["In a row"], "you start with lines")
+	_expect_eq(_shape_names(main.run_mode.cpu_shapes), ["In a row", "Four corners"], "the computer has corners too")
 	main._end_round(RunState.COMPUTER)
 	main.run_mode._on_run_result_closed()
 	_expect_false(main.run_mode.threat_dialog.visible, "a replay isn't announced again")
-	_expect_true(main.run_mode.threat_panel.visible, "but the panel stays")
+	_expect_true(main.run_mode.shapes_panel.visible, "but the panel stays")
 	main.run_mode.end_run()
-	_expect_false(main.run_mode.threat_panel.visible, "the panel goes with the run")
+	_expect_false(main.run_mode.shapes_panel.visible, "the panel goes with the run")
 	_free_main(root, main)
+
+# The shapes in one row of the run's win-condition panel.
+func _shape_names(row: Node) -> Array:
+	return row.get_children().map(func(entry): return entry.tooltip_text.get_slice(":", 0))
 
 # The names on the run bar's chips.
 func _rule_names(main: Node) -> Array:
@@ -2190,14 +2195,14 @@ func test_every_rule_can_be_looked_up(root: Window) -> void:
 func test_run_info_can_be_hidden(root: Window) -> void:
 	var main := _with_twist(root, "", "quake")
 	var run_mode: Node = main.run_mode
-	_expect_true(run_mode.run_build.visible and run_mode.threat_panel.visible, "the info shows to start with")
+	_expect_true(run_mode.run_build.visible and run_mode.shapes_panel.visible, "the info shows to start with")
 	run_mode.info_button.pressed.emit()
 	run_mode.update_run_ui()
-	_expect_false(run_mode.run_build.visible or run_mode.threat_panel.visible, "Hide info should clear it away")
+	_expect_false(run_mode.run_build.visible or run_mode.shapes_panel.visible, "Hide info should clear it away")
 	_expect_true(run_mode.run_rule_label.visible, "but the quake countdown stays")
 	_expect_eq(Profile.open(run_mode.profile.path).run_info, "hide", "and the choice is remembered")
 	run_mode.info_button.pressed.emit()
-	_expect_true(run_mode.run_build.visible and run_mode.threat_panel.visible, "Show info brings it back")
+	_expect_true(run_mode.run_build.visible and run_mode.shapes_panel.visible, "Show info brings it back")
 	run_mode.profile.run_info = ""
 	run_mode.profile.save()
 	_free_main(root, main)
@@ -2209,7 +2214,11 @@ func test_threat_warning_fits_the_boss(root: Window) -> void:
 	var main := _make_run_main(root, 1)
 	main.run_mode.run.round_index = RunState.ROUNDS.size() - 1
 	main.run_mode._start_run_round()
-	_expect_eq(main.run_mode.threat_shapes.get_child_count(), 5, "every boss shape but lines is extra")
+	for kind in ["l_shape", "t_shape", "knight"]:
+		main.run_mode.run.apply_reward({"type": "shape", "kind": kind})
+	main.run_mode.update_run_ui()
+	_expect_eq(main.run_mode.cpu_shapes.get_child_count(), 6, "every boss shape is shown")
+	_expect_eq(main.run_mode.you_shapes.get_child_count(), 4, "and every one of yours")
 	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
 		root.size = size
 		main.layout.update()
