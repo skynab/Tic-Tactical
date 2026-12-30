@@ -137,7 +137,7 @@ const RIVALS := {
 	"mirror": {"name": "The Mirror", "text": "Answers each mark you place with one on the opposite cell, unless it spots a threat or a win."},
 	"shifter": {"name": "The Shifter", "text": "Carries 8 arrows and is quick to use them."},
 	"hoarder": {"name": "The Hoarder", "text": "Starts the round with a mark already on the board."},
-	"thief": {"name": "The Thief", "text": "Once a round, steals one of your marks instead of placing."},
+	"thief": {"name": "The Thief", "text": "Carries no arrows, but once a round it steals one of your marks instead of placing."},
 	"twins": {"name": "The Twins", "text": "Every fifth turn, the second twin drops an extra mark at random."},
 	"copycat": {"name": "The Copycat", "text": "Learns the newest shape you've picked up and scores it too."},
 	"banker": {"name": "The Banker", "text": "Each time it scores, it takes 2 of your coins."},
@@ -155,7 +155,7 @@ const BOSS_RULES := {
 	"gravity": {"name": "Gravity", "text": "Marks fall straight down from where they're placed until they land on something."},
 	"fog": {"name": "Fog", "text": "You can't see the computer's marks unless they're next to one of yours."},
 	"closing": {"name": "Closing In", "text": "Every 4 turns a wall rises on an empty cell near the edge, and the board closes in."},
-	"sudden_death": {"name": "Sudden Death", "text": "No points race: the first shape completed wins the round, and the computer starts with a mark already down."},
+	"sudden_death": {"name": "Sudden Death", "text": "No points race: the first shape completed wins the round."},
 }
 const QUAKE_EVERY := 3
 const CLOSING_EVERY := 4
@@ -368,6 +368,9 @@ const TIERS := [
 # target is one line's worth, so completing a line takes the round. A pit cuts
 # up so much of a 4x4 that half of round 3's games ended 0-0, so it has none.
 #
+# The computer steps up a level at a time: Easy, Easy, Medium, Hard, Hard. A
+# Hard one in round 3 ended more weak players' runs than the boss did.
+#
 # The terrain ramps up too: plain, then gold, ice, a board with a hole in the
 # middle, and walls, traps and a bolt for the boss.
 const ROUNDS := [
@@ -386,7 +389,7 @@ const ROUNDS := [
 		"shapes": {"line": 4, "square": 2, "diamond": 2},
 		"shared": ["square", "diamond"],
 		"target": 4,
-		"ai": AIPlayer.MEDIUM,
+		"ai": AIPlayer.EASY,
 		"player_arrows": 3, "enemy_arrows": 2,
 		"bonus": "random",
 		"terrain": {"gold": 2},
@@ -398,7 +401,7 @@ const ROUNDS := [
 		"shapes": {"line": 4, "square": 2, "diamond": 2},
 		"shared": ["square", "diamond"],
 		"target": 4,
-		"ai": AIPlayer.HARD,
+		"ai": AIPlayer.MEDIUM,
 		"player_arrows": 3, "enemy_arrows": 2,
 		"bonus": "random",
 		"terrain": {"ice": 3},
@@ -1019,11 +1022,15 @@ func player_arrows(spec: Dictionary) -> int:
 		n -= 1
 	return maxi(0, n)
 
-# The computer's arrow uses in round `spec`; the Shifter carries plenty.
+# The computer's arrow uses in round `spec`; the Shifter carries plenty
+# and the Thief none (a steal is worth two moves as it is).
 func enemy_arrows(spec: Dictionary) -> int:
 	var n := int(spec["enemy_arrows"])
-	if rival_for(spec) == "shifter":
-		n = maxi(n, SHIFTER_ARROWS)
+	match rival_for(spec):
+		"shifter":
+			n = maxi(n, SHIFTER_ARROWS)
+		"thief":
+			n = 0
 	return n
 
 func has_curse(id: String) -> bool:

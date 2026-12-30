@@ -2568,7 +2568,7 @@ func test_sudden_death_boss_rule(root: Window) -> void:
 	var main := _with_twist(root, "", "sudden_death")
 	_expect_eq(main.win_mode, main.WinMode.FIRST, "Sudden Death is a first-shape-wins round")
 	_expect_false(main.points_row.visible, "so there's no points race to show")
-	_expect_eq(main.board.count(2), RunState.HOARDER_MARKS, "the computer starts with a mark down")
+	_expect_eq(main.board.count(2), 0, "the computer gets no head start")
 	main.ai_move_delay = 60.0
 	var free: Array = []
 	for row in [[0, 1, 2], [3, 4, 5], [6, 7, 8]]:

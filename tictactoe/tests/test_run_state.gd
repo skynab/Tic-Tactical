@@ -510,6 +510,9 @@ func test_twins_and_shifter_numbers() -> void:
 	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), int(spec["shapes"]["line"]), "the Twins' shapes pay in full")
 	run.rivals[1] = "shifter"
 	_expect_eq(run.enemy_arrows(spec), RunState.SHIFTER_ARROWS, "the Shifter carries extra arrows")
+	run.rivals[1] = "thief"
+	_expect_eq(run.enemy_arrows(spec), 0, "the Thief carries no arrows")
+	run.rivals[1] = "shifter"
 	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), int(spec["shapes"]["line"]), "the Shifter's shapes pay in full")
 
 func test_curses() -> void:

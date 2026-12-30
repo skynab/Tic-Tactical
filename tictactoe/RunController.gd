@@ -666,8 +666,7 @@ func _bolt(cell: int) -> void:
 func _roll_quake_dir() -> String:
 	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
 
-# A head start of marks on random plain, empty cells (the Hoarder, and
-# the Sudden Death boss rule).
+# The Hoarder's head start of marks, on random plain, empty cells.
 func _place_hoard() -> void:
 	var hoard_rng := RandomNumberGenerator.new()
 	hoard_rng.seed = hash("%d:hoard" % run.round_seed())
@@ -1005,10 +1004,6 @@ func _start_run_round(announce: bool = true) -> void:
 	if boss_rule == "closing":
 		_closing_rng.seed = hash("%d:closing" % round_seed)
 		_closing_countdown = RunState.CLOSING_EVERY
-	# Sudden Death: one shape decides it, and you'd usually finish first
-	# (you move first), so the computer gets a mark's head start.
-	if boss_rule == "sudden_death":
-		_place_hoard()
 	main._update_shift_ui()
 	main._update_points_ui()
 	main._update_status()
