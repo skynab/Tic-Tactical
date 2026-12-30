@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3 uid="uid://main"]
+[gd_scene load_steps=6 format=3 uid="uid://main"]
 
 [ext_resource type="Script" path="res://Main.gd" id="1"]
 [ext_resource type="Script" path="res://Cell.gd" id="2"]
 [ext_resource type="Script" path="res://PatternIcon.gd" id="3"]
 [ext_resource type="Script" path="res://RunController.gd" id="4"]
+[ext_resource type="Script" path="res://MapRoad.gd" id="5"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -1245,9 +1246,15 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 17
 theme_override_colors/font_color = Color(0.75, 0.75, 0.82, 1)
 
-[node name="MapLayers" type="VBoxContainer" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
+[node name="MapRoad" type="Control" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
+script = ExtResource("5")
+
+[node name="MapLegend" type="HFlowContainer" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/h_separation = 18
+theme_override_constants/v_separation = 4
 
 [node name="MapCloseButton" type="Button" parent="RunMode/MapOverlay/MapCenter/MapPanel/MapBox"]
 layout_mode = 2

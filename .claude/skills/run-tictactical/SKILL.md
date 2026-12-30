@@ -41,7 +41,8 @@ bash .claude/skills/run-tictactical/run.sh drive \
 | `state` | Prints the visible labels, the board and every clickable button. |
 
 - Arrows are `ShiftUpButton`, `ShiftDownButton`, `ShiftLeftButton` and
-  `ShiftRightButton`; the map is `RunMapButton`. Use `state` to find others.
+  `ShiftRightButton`; the map is `RunMapButton`, and
+  the stops you can pick on it are `MapStop0`, `MapStop1`, ... Use `state` to find others.
 - A run round usually opens with a popup over the board: `"click=Got it"`.
 - `click` and `cell` wait up to 8 seconds for the button to be enabled and
   uncovered. A step that can't be done prints why, prints the state, and exits 1.

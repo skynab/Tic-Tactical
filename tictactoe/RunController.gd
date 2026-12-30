@@ -143,9 +143,17 @@ const ITEM_BUTTON_HEIGHT := 40
 # ---- The map, and its shops, events and rests ----
 var map_overlay: Control
 var map_hint: Label
-var map_layers: VBoxContainer
+var map_road: Control
+var map_legend: HFlowContainer
 var map_close_button: Button
 var run_map_button: Button
+const MapIconScript = preload("res://MapIcon.gd")
+# Height between one stop on the road and the next, and the height the map
+# screen needs besides the road (title, hint, legend, button, margins).
+const MAP_STEP_MIN := 54.0
+const MAP_STEP_MAX := 90.0
+const MAP_CHROME := 205.0
+const MAP_CHROME_COMPACT := 290.0
 # True while the map is waiting for you to pick where to go.
 var _choosing := false
 # The shop / event / rest screen, and what it's showing.
@@ -236,7 +244,9 @@ func setup(board_owner: Main) -> void:
 	# The map and its stops.
 	map_overlay = $MapOverlay
 	map_hint = $MapOverlay/MapCenter/MapPanel/MapBox/MapHint
-	map_layers = $MapOverlay/MapCenter/MapPanel/MapBox/MapLayers
+	map_road = $MapOverlay/MapCenter/MapPanel/MapBox/MapRoad
+	map_road.stop_pressed.connect(_on_map_node_pressed)
+	map_legend = $MapOverlay/MapCenter/MapPanel/MapBox/MapLegend
 	map_close_button = $MapOverlay/MapCenter/MapPanel/MapBox/MapCloseButton
 	map_close_button.pressed.connect(_on_map_closed)
 	# A solid panel, so the game behind doesn't show through the road.
@@ -1166,7 +1176,7 @@ func _show_map(choosing: bool) -> void:
 	map_hint.text = ("The road forks. Pick where to go before the next fight."
 		if choosing else "Where you've been, and what's ahead.")
 	map_close_button.visible = not choosing
-	_build_map_rows()
+	_build_map()
 	map_overlay.visible = true
 
 func _on_map_closed() -> void:
@@ -1174,59 +1184,30 @@ func _on_map_closed() -> void:
 		return
 	map_overlay.visible = false
 
-func _build_map_rows() -> void:
-	for child in map_layers.get_children():
-		map_layers.remove_child(child)
-		child.queue_free()
-	for i in range(run.map.size()):
-		var layer: Dictionary = run.map[i]
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 6 if main.layout.compact else 10)
-		if String(layer["kind"]) == "fight":
-			var k := int(layer["round"])
-			var label := "%d. %s" % [k + 1, RunState.ROUNDS[k]["name"]]
-			var done := k < run.round_index
-			var here := i == run.layer and not run.in_elite
-			row.add_child(_map_chip(("✓ " if done else "") + label, here, done, false, Callable()))
-		else:
-			var picked := int(layer["picked"])
-			var nodes: Array = layer["nodes"]
-			for j in range(nodes.size()):
-				var open := _choosing and i == run.layer and picked < 0
-				var text := RunState.node_label(nodes[j])
-				if j == picked:
-					text = "✓ " + text
-				var dim := picked >= 0 and j != picked or i < run.layer and picked < 0
-				row.add_child(_map_chip(text, open, dim, open, _on_map_node_pressed.bind(j)))
-		map_layers.add_child(row)
-
-# One stop on the map. `lit` highlights it (where you are, or a stop you can
-# pick), `dim` greys it (passed by), and `clickable` makes it a button.
-func _map_chip(text: String, lit: bool, dim: bool, clickable: bool, on_press: Callable) -> Control:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(152, ScreenLayout.TOUCH_HEIGHT) if main.layout.compact else Vector2(170, 40)
-	b.add_theme_font_size_override("font_size", 16 if main.layout.compact else 17)
-	b.disabled = not clickable
-	if clickable:
-		b.pressed.connect(on_press)
-	var style := StyleBoxFlat.new()
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 5
-	style.content_margin_right = 5
-	style.set_border_width_all(2 if lit else 1)
-	style.bg_color = Color(0.2, 0.24, 0.32) if lit else Color(0.15, 0.15, 0.19)
-	style.border_color = Color(1.0, 0.85, 0.35) if lit else Color(0.32, 0.32, 0.4)
-	for state in ["normal", "disabled", "hover", "pressed"]:
-		var st: StyleBoxFlat = style.duplicate()
-		if state == "hover":
-			st.bg_color = st.bg_color.lightened(0.1)
-		b.add_theme_stylebox_override(state, st)
-	var font := Color(0.5, 0.5, 0.56) if dim else Color(0.92, 0.92, 0.96)
-	b.add_theme_color_override("font_color", font)
-	b.add_theme_color_override("font_disabled_color", font)
-	return b
+# Lay out the road (see MapRoad) as tall as the screen has room for, and the
+# legend that says what each picture means.
+func _build_map() -> void:
+	var compact: bool = main.layout.compact
+	_clear(map_legend)
+	for entry in [["fight", "Fight"], ["elite", "Elite"], ["shop", "Shop"], ["event", "Event"],
+			["rest", "Rest"], ["boss", "Boss"]]:
+		var pair := HBoxContainer.new()
+		pair.add_theme_constant_override("separation", 6)
+		var icon := Button.new()
+		icon.set_script(MapIconScript)
+		icon.setup(entry[0], "ahead", 20, "", true)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pair.add_child(icon)
+		var label := Label.new()
+		label.text = entry[1]
+		label.add_theme_font_size_override("font_size", main.layout.text_px(16))
+		label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.82))
+		pair.add_child(label)
+		map_legend.add_child(pair)
+	var room := main.get_viewport_rect().size.y - (MAP_CHROME_COMPACT if compact else MAP_CHROME)
+	var step := clampf(room / run.map.size(), MAP_STEP_MIN, MAP_STEP_MAX)
+	map_road.setup(run, _choosing, int(minf(step - 18, 60)), step, main.layout.text_px(16))
 
 # You picked stop `index` at the fork.
 func _on_map_node_pressed(index: int) -> void:
@@ -1584,7 +1565,7 @@ func relayout() -> void:
 	if run == null:
 		return
 	if map_overlay.visible:
-		_build_map_rows()
+		_build_map()
 	_update_shapes_panel()
 	_fill_chips()
 	if reward_dialog.visible:

@@ -2764,12 +2764,22 @@ func test_the_fork_shows_the_map(root: Window) -> void:
 	_expect_true(main.run_mode.map_overlay.visible, "after the reward the map should show")
 	_expect_true(main.run_mode._choosing, "waiting for a pick")
 	_expect_false(main.run_mode.map_close_button.visible, "with no way to close it before picking")
-	var clickable := 0
-	for row in main.run_mode.map_layers.get_children():
-		for chip in row.get_children():
-			if not (chip as Button).disabled:
-				clickable += 1
-	_expect_eq(clickable, main.run_mode.run.fork_nodes().size(), "only this fork's stops can be picked")
+	var clickable: Array = []
+	for row in main.run_mode.map_road.stops:
+		for icon in row:
+			if not icon.disabled:
+				clickable.append(icon.kind)
+	var nodes: Array = main.run_mode.run.fork_nodes()
+	_expect_eq(clickable, nodes.map(func(node): return node["type"]),
+		"only this fork's stops can be picked, each with its own picture")
+	_expect_eq(main.run_mode.map_road.stops[0][0].state, "done", "the fight you won is behind you")
+	_expect_eq(main.run_mode.map_road.stops[-1][0].kind, "boss", "the road ends at the boss")
+	main.run_mode.map_road.stops[1][1].pressed.emit()
+	_expect_eq(int(main.run_mode.run.map[1]["picked"]), 1, "pressing a picture goes to that stop")
+	_expect_false(main.run_mode.map_overlay.visible, "and puts the map away")
+	main.run_mode._show_map(false)
+	_expect_eq(main.run_mode.map_road.stops[1].map(func(icon): return icon.state), ["missed", "here", "missed"],
+		"the map should show the way you went")
 	_expect_true(main.run_mode.run_hearts_label.text.contains("coins"), "the run bar should show your coins")
 	_free_main(root, main)
 
@@ -2873,12 +2883,17 @@ func test_blowouts_cost_more(root: Window) -> void:
 	_free_main(root, main)
 
 func test_map_fits_the_screen(root: Window) -> void:
+	var before := root.size
 	var main := _at_first_fork(root)
 	var panel: Control = main.get_node("RunMode/MapOverlay/MapCenter/MapPanel")
-	var needed: Vector2 = panel.get_combined_minimum_size()
-	var design := _design_viewport()
-	_expect_true(needed.y <= design.y and needed.x <= design.x,
-		"the map needs %s but the design viewport is %s" % [str(needed), str(design)])
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		var needed: Vector2 = panel.get_combined_minimum_size()
+		_expect_true(needed.y <= size.y and needed.x <= size.x, "the map needs %s of %s" % [needed, size])
+		_expect_true(main.run_mode.map_road.stops[1][0].size.x >= ScreenLayout.TOUCH_HEIGHT, "stops should be easy to tap")
+	root.size = before
+	main.layout.update()
 	_free_main(root, main)
 
 # ---------------------------------------------------------------------------
