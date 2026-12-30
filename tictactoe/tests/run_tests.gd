@@ -27,6 +27,7 @@ const GAME_SCRIPTS := [
 	"res://Profile.gd",
 	"res://Cell.gd",
 	"res://PatternIcon.gd",
+	"res://IconButton.gd",
 	"res://MapIcon.gd",
 	"res://MapRoad.gd",
 	"res://SessionLink.gd",

@@ -159,13 +159,17 @@ func _apply(on: bool) -> void:
 	for spacer in ["Spacer1", "Spacer1b", "Spacer2", "Spacer4", "Spacer5"]:
 		main.get_node("VBox/" + spacer).visible = false
 
-	# The buttons share the width: one line of four, or two of two.
+	# The buttons share the width in one line. The speaker goes in the bottom
+	# right corner: the end of that line on a phone, or the screen's own corner.
 	var row: GridContainer = main.get_node("%ButtonRow")
-	row.columns = 4 if on else 2
+	_place_in_corner(main.sound_button, row if on else main, Control.PRESET_BOTTOM_RIGHT)
+	row.columns = 4 if on else 3
 	row.size_flags_horizontal = Control.SIZE_FILL
 	row.add_theme_constant_override("h_separation", 6 if on else 10)
 	row.add_theme_constant_override("v_separation", 10)
 	for button in row.get_children():
+		if button == main.sound_button:
+			continue
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size = Vector2(0, 56 if on else 50)
 		button.add_theme_font_size_override("font_size", 17 if on else 19)
@@ -188,6 +192,23 @@ func _apply(on: bool) -> void:
 	main.run_mode.run_seed_label.visible = not on
 	sync_run()
 	main.run_mode.relayout()
+
+# Move an icon button into `parent`: a row places it itself, and on Main it's
+# pinned to the screen's `corner`, under the map and dialogs.
+func _place_in_corner(button: Button, parent: Node, corner: Control.LayoutPreset) -> void:
+	if button.get_parent() != parent:
+		button.reparent(parent, false)
+	button.custom_minimum_size = Vector2(TOUCH_HEIGHT, TOUCH_HEIGHT)
+	if parent == main:
+		main.move_child(button, _side.get_index() + 1)
+		button.set_anchors_preset(corner)
+		var top := corner == Control.PRESET_TOP_RIGHT
+		button.offset_left = -MARGIN - TOUCH_HEIGHT
+		button.offset_right = -MARGIN
+		button.offset_top = MARGIN if top else -MARGIN - TOUCH_HEIGHT
+		button.offset_bottom = button.offset_top + TOUCH_HEIGHT
+	else:
+		button.size_flags_horizontal = Control.SIZE_FILL
 
 # Everything but the board and what goes with it lives in the side panel in the
 # wide layout, and in the column, in its scene order, in the compact one.

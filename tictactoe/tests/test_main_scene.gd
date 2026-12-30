@@ -1070,7 +1070,17 @@ func test_sound_button(root: Window) -> void:
 	_expect_true(main.board_fx.sound_on, "sound starts on")
 	main.sound_button.button_pressed = false
 	_expect_false(main.board_fx.sound_on, "the Sound button turns it off")
-	_expect_eq(main.sound_button.text, "Sound: Off", "and says so")
+	_expect_eq(main.sound_button.tooltip_text, "Sound is off", "and says so")
+	var before := root.size
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		_expect_eq(main.sound_button.get_parent() == main, not main.layout.compact, "a screen corner, or the button row on a phone")
+		if not main.layout.compact:
+			_expect_eq(main.sound_button.get_global_rect().end, main.size - Vector2.ONE * ScreenLayout.MARGIN,
+				"it should sit in the bottom right corner")
+	root.size = before
+	main.layout.update()
 	for sound in BoardFX.SOUNDS:
 		var stream: AudioStreamWAV = BoardFX.make_sound(sound)
 		_expect_true(stream != null and stream.data.size() > 100, "the %s sound should synthesize" % sound)

@@ -943,7 +943,7 @@ func _visible_board() -> Array:
 
 func _on_sound_toggled(on: bool) -> void:
 	board_fx.sound_on = on
-	sound_button.text = "Sound: On" if on else "Sound: Off"
+	sound_button.tooltip_text = "Sound is on" if on else "Sound is off"
 
 # ---------------------------------------------------------------------------
 # Computer opponent
