@@ -59,7 +59,7 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 				state = "done"
 			elif i == run.layer:
 				state = "here"
-			var title := String(RunState.ROUNDS[k]["name"])
+			var title := String(run.round_spec(k)["name"])
 			var icon := _add_stop("boss" if boss else "fight", state, icon_px, "Round %d: %s" % [k + 1, title])
 			icons.append(icon)
 			_add_name(icon, title.trim_prefix("Boss: "), state, text_px)

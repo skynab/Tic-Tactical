@@ -163,7 +163,12 @@ func _apply(on: bool) -> void:
 	# right corner: the end of that line on a phone, or the screen's own corner.
 	var row: GridContainer = main.get_node("%ButtonRow")
 	_place_in_corner(main.sound_button, row if on else main, Control.PRESET_BOTTOM_RIGHT)
-	_place_in_corner(main.help_button, main, Control.PRESET_TOP_LEFT)
+	# How to Play: the top left corner on a phone. In the wide layout the side
+	# panel starts there, so it sits above the speaker instead.
+	_place_in_corner(main.help_button, main, Control.PRESET_TOP_LEFT if on else Control.PRESET_BOTTOM_RIGHT)
+	if not on:
+		main.help_button.offset_top -= TOUCH_HEIGHT + MARGIN
+		main.help_button.offset_bottom -= TOUCH_HEIGHT + MARGIN
 	row.columns = 4 if on else 3
 	row.size_flags_horizontal = Control.SIZE_FILL
 	row.add_theme_constant_override("h_separation", 6 if on else 10)

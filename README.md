@@ -40,6 +40,9 @@ separate small Node.js service used only for online play.
   | 3. Ice Rink | 4x4, 4 in a row | 3 ice | line 4, square 2, diamond 2 | 4 | Hard | 3 / 2 |
   | 4. The Donut | 5x5, 4 in a row | a hole in the middle, 2 gold | line 4, square 2, diamond 2, corners 3 | 9 | Hard | 3 / 3 |
   | 5. Boss: The Grandmaster | 5x5, 4 in a row | 2 walls, 2 traps, 1 bolt | as round 4, plus T shape 2 and X cross 3 | 9 | Hard | 1 / 3 |
+  | *or* 5. Boss: The Warden | 5x5, 4 in a row | a wall in the middle, a bolt in each corner, 1 trap | In a row 4, 2x2 square 2, Four corners 4, L shape 2, Ring 5 | 9 | Hard | 2 / 4 |
+
+  Each run is dealt one of the two bosses from its seed, and the map names it from the start.
 
     The 4x4 rounds use free play's 4x4 rules: 4 in a row, 2x2 squares and diamonds, and **you score the squares and diamonds there too**, even if they aren't in your build. If one is, it pays you 1 more on those boards. A completed line is worth the whole target, so it takes the round.
 
@@ -96,6 +99,12 @@ separate small Node.js service used only for online play.
        | First Strike | Place two marks on your first turn of every round. |
        | Lucky Charm | The next round you lose costs no heart. Used up when it saves you. |
        | Anchor | The first mark you place on plain ground each round is bolted there: arrows can't move it. |
+       | Deep Pockets | Every win pays 2 more coins. |
+       | Haggler | Everything in shops costs 1 coin less. |
+       | Bandage | Get 1 heart back each time you win a fight. |
+       | Thick Skin | Losing a fight costs 1 heart less, but always at least 1. |
+       | Tinkerer | Find a random item each time you win a fight. |
+       | Grudge | Whenever the computer scores, you get an extra arrow use. |
 
     3. **An item**, or (half the time, when you've lost some) **3 hearts back**, or, from the third reward screen on, sometimes a **cursed bargain**: two rewards at once (a shape and a relic) for a curse that sticks for the rest of the run. Items stack, carry between rounds, and sit in an **item bar** above the board; using one doesn't end your turn, and they only work on your turn:
 
@@ -133,7 +142,7 @@ separate small Node.js service used only for online play.
 
     - **Elite**: an optional, harder rematch of the fight you just won (Hard computer, +2 target, +1 computer arrow, and a rival of its own). Win it for double coins and **two** reward picks; lose it and you take the hearts, but it isn't replayed: you move on either way.
     - **Shop**: spend coins on a shape (6), an upgrade (4), relics (8 each), items (3 each), 3 hearts back (4, when you're hurt) and lifting a curse (6, when you're cursed). Each slot sells once.
-    - **Event**: a short story with a choice, dealt from the seed without repeats. *The Dealer* (a relic for a curse), *Dice Game* (stake 4 coins, double or nothing), *Forgotten Cache* (6 coins or an item), *Blood Shrine* (3 hearts for +1 on every shape), *Golden Idol* (12 coins and a curse). Choices you can't afford are greyed out; leaving without choosing changes nothing.
+    - **Event**: a short story with a choice, dealt from the seed without repeats. *The Dealer* (a relic for a curse), *Dice Game* (stake 4 coins, double or nothing), *Forgotten Cache* (6 coins or an item), *Blood Shrine* (3 hearts for +1 on every shape), *Golden Idol* (12 coins and a curse), *The Smith* (coins for points on your shapes), *Wishing Fountain* (all your coins to heal fully, 3 to lift a curse, or a free sip), *The Pawnbroker* (sell your newest relic or an item), *The Shapeshifter* (your newest shape for a different one worth 2 more), *Lost Wanderer* (an item for a new shape) and *The Trial* (even odds of a relic or losing 2 hearts). Choices you can't afford are greyed out; leaving without choosing changes nothing.
     - **Rest**: get 4 hearts back, or train one of your shapes (+1 point for the rest of the run).
   - **Coins**: you start with 4. Every win pays 2 plus the margin you won by (your points minus theirs, up to 3), and an elite pays double. The reward screen says what a win paid; the run bar shows your total.
   - **Progress between runs**: a saved profile remembers your record (runs, wins, best score, furthest round), what you've unlocked, the difficulty tiers open to you, and your daily-run bests. The **Start Run** screen shows it all, with what's still to unlock and how. It's a `ConfigFile` saved as `user://profile.cfg` (on Windows, `%APPDATA%\Godot\app_userdata\Tic Tac Toe\profile.cfg`); delete that file to start your progress over.
@@ -201,7 +210,7 @@ separate small Node.js service used only for online play.
   - **Dropped connections:** the game pauses, says who it's waiting for, and reconnects by itself. Reloading the page puts you back in your seat too. The host's seat is kept for five minutes and the guest's for one; after that the next person to open the link plays O. If the host leaves or doesn't come back, the game ends.
   - Browsers pause a page that isn't on screen, so someone joining waits until the host's tab is in front again.
   - It needs a relay server: until `RELAY_URL` in `Multiplayer.gd` points at one, Host and Join are disabled. `relay_server/README.md` covers deploying one on a free tier.
-- **How to play** *(the **?** in the top left corner)*: the rules in short, for anyone new.
+- **How to play** *(the **?**, in the top left corner on a phone and above the speaker on a wide screen)*: the rules in short, for anyone new.
 - **Presets** *(in the New Game dialog)*: the **Preset** dropdown at the top fills in the whole dialog with a ready-made game. Change anything you like afterwards; the dropdown then reads **Custom**. A preset never changes the opponent. They live in `GamePresets.gd`, one dictionary each.
 
   | Preset | Board | What's different |

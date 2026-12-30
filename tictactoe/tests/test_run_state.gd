@@ -56,6 +56,10 @@ func run_all() -> Array:
 	test_elites()
 	test_shops()
 	test_events()
+	test_new_events()
+	test_event_choices_can_all_be_made()
+	test_run_relics()
+	test_bosses()
 	test_rests()
 	# Characters, tiers, locks, score, daily
 	test_characters()
@@ -116,7 +120,7 @@ func test_winning_every_round_wins_the_run() -> void:
 	_expect_eq(outcome, RunState.RUN_WON, "winning the last round should win the run")
 	_expect_true(run.is_won(), "the run should be won")
 	_expect_eq(run.round_number(), run.round_count(), "round number should stop at the last round")
-	_expect_eq(run.current_round()["name"], RunState.ROUNDS[-1]["name"],
+	_expect_eq(run.current_round()["name"], run.round_spec(RunState.ROUNDS.size() - 1)["name"],
 		"current_round should stay on the last round once the run is won")
 
 func test_results_after_the_run_ends_change_nothing() -> void:
@@ -162,7 +166,7 @@ func test_random_seed_is_six_digits() -> void:
 func test_ladder_rounds_are_playable() -> void:
 	_expect_true(RunState.ROUNDS.size() >= 2, "a run needs more than one round")
 	var known_kinds := GameLogic.KIND_NAMES.keys()
-	for spec in RunState.ROUNDS:
+	for spec in RunState.ROUNDS + RunState.OTHER_BOSSES:
 		var round_name := String(spec.get("name", "?"))
 		var cols := int(spec["cols"])
 		var rows := int(spec["rows"])
@@ -755,6 +759,117 @@ func test_shops() -> void:
 	worn.buy(lift)
 	_expect_false(worn.has_curse("brittle"), "the lift should remove the curse")
 	_expect_eq(worn.max_hearts, max_before + RunState.BRITTLE_LOSS, "lifting Brittle Heart gives the maximum back")
+
+func test_new_events() -> void:
+	var run := RunState.new(1)
+	run.coins = 10
+	run.resolve_event("smith", 0)
+	_expect_eq([run.coins, int(run.shapes["line"])], [7, 1], "the smith sharpens your lines for 3 coins")
+	run.resolve_event("smith", 1)
+	_expect_eq([run.coins, int(run.shapes["line"])], [0, 2], "or everything for 7")
+	_expect_false(run.event_choice_open("fountain", 0), "an empty purse buys no wish")
+	run.hearts = 2
+	run.coins = 5
+	run.resolve_event("fountain", 0)
+	_expect_eq([run.coins, run.hearts], [0, run.max_hearts], "the fountain takes every coin and heals you")
+	run.coins = 5
+	_expect_false(run.event_choice_open("fountain", 1), "with no curse there's nothing to lift")
+	run.add_curse("crooked")
+	run.resolve_event("fountain", 1)
+	_expect_eq([run.coins, run.curses], [2, []], "3 coins lift a curse")
+	_expect_false(run.event_choice_open("pawnbroker", 0) or run.event_choice_open("pawnbroker", 1), "nothing to pawn")
+	run.apply_reward({"type": "relic", "id": "quiver"})
+	run.apply_reward({"type": "relic", "id": "anchor"})
+	run.apply_reward({"type": "item", "id": "swap"})
+	run.resolve_event("pawnbroker", 0)
+	_expect_eq([run.coins, run.relics], [12, ["quiver"]], "the newest relic sells for 10")
+	run.resolve_event("pawnbroker", 1)
+	_expect_eq([run.coins, run.items], [16, {}], "and an item for 4")
+	_expect_false(run.event_choice_open("wanderer", 0), "you need an item to give")
+	run.apply_reward({"type": "item", "id": "swap"})
+	run.resolve_event("wanderer", 0)
+	_expect_eq([run.items.size(), run.shapes.size()], [0, 2], "the wanderer trades an item for a shape")
+	var old: String = run.shapes.keys()[-1]
+	run.resolve_event("shapeshifter", 0)
+	_expect_false(run.shapes.has(old), "the shapeshifter takes your newest shape")
+	_expect_eq(int(run.shapes[run.shapes.keys()[-1]]), 2, "for one worth 2 more")
+	_expect_false(RunState.new(1).event_choice_open("shapeshifter", 0), "but never your lines")
+	var won := 0
+	for s in range(1, 41):
+		var brave := RunState.new(s)
+		brave.resolve_event("trial", 0)
+		won += brave.relics.size()
+		_expect_eq(brave.hearts, brave.max_hearts - (0 if brave.relics.size() == 1 else 2), "the trial gives a relic or costs 2 hearts")
+	_expect_true(won >= 10 and won <= 30, "at about even odds: %d of 40" % won)
+
+# Whatever state you're in, a choice that's open can be taken, never costs more
+# than you have, and there's always one that's open.
+func test_event_choices_can_all_be_made() -> void:
+	for id in RunState.EVENTS:
+		var choices: Array = RunState.EVENTS[id]["choices"]
+		for rich in [false, true]:
+			var open := 0
+			for c in range(choices.size()):
+				var run := RunState.new(3)
+				if rich:
+					run.coins = 20
+					run.add_curse("crooked")
+					run.apply_reward({"type": "relic", "id": "anchor"})
+					run.apply_reward({"type": "item", "id": "pin"})
+					run.apply_reward({"type": "shape", "kind": "square"})
+				else:
+					run.coins = 0
+					run.hearts = 1
+				if not run.event_choice_open(id, c):
+					_expect_false(rich, "%s, choice %d should be open with plenty in hand" % [id, c])
+					continue
+				open += 1
+				_expect_true(run.resolve_event(id, c) != "", "%s, choice %d should say what happened" % [id, c])
+				_expect_true(run.coins >= 0 and run.hearts >= 1 and run.shapes.has("line"), "%s, choice %d takes too much" % [id, c])
+			_expect_true(open > 0, "%s should always leave a way out" % id)
+
+func test_run_relics() -> void:
+	var run := RunState.new(1)
+	for id in ["purse", "bandage", "thick_skin", "tinkerer", "haggler"]:
+		run.apply_reward({"type": "relic", "id": id})
+	run.record_result(RunState.COMPUTER, 30)
+	_expect_eq(run.hearts, run.max_hearts - 2, "Thick Skin takes 1 off a blowout")
+	run.record_result(RunState.COMPUTER, 0)
+	_expect_eq(run.hearts, run.max_hearts - 3, "but a near miss still costs 1")
+	run.record_result(RunState.PLAYER, 2)
+	_expect_eq(run.last_coins, RunState.COIN_BASE + 2 + RunState.PURSE_COINS, "Deep Pockets pays extra")
+	_expect_eq(run.hearts, run.max_hearts - 2, "the Bandage gives a heart back")
+	_expect_eq(run.items.size(), 1, "the Tinkerer finds an item")
+	_expect_eq(run.last_perks.size(), 2, "and the reward screen can say so")
+	run.skip_offers()
+	for j in run.open_stops():
+		if String(run.fork_nodes()[j]["type"]) == "shop":
+			run.choose_node(j)
+			break
+	_expect_false(run.shop.is_empty(), "the first fork has a shop")
+	for slot in run.shop:
+		_expect_eq(int(slot["price"]), int(RunState.PRICES[slot["reward"]["type"]]) - 1, "the Haggler takes 1 off")
+
+func test_bosses() -> void:
+	var seen: Dictionary = {}
+	var last := RunState.ROUNDS.size() - 1
+	for s in range(1, 41):
+		var run := RunState.new(s)
+		var spec := run.round_spec(last)
+		seen[spec["name"]] = int(seen.get(spec["name"], 0)) + 1
+		_expect_eq(RunState.new(s).boss, run.boss, "a seed always has the same boss")
+		_expect_true(run.boss_rule_for(spec) != "", "%s should get a boss rule" % spec["name"])
+		var back := RunState.from_save(run.to_save())
+		_expect_eq(back.boss, run.boss, "a saved run keeps its boss")
+	_expect_eq(seen.size(), 1 + RunState.OTHER_BOSSES.size(), "every boss should turn up: %s" % str(seen))
+	# A run from before there was a second boss.
+	var warden := RunState.new(1)
+	warden.boss = 1
+	var old := warden.to_save()
+	old.erase("boss")
+	_expect_eq(RunState.from_save(old).round_spec(last)["name"], RunState.ROUNDS[last]["name"], "an older save meets the first boss")
+	var tiles := warden.round_tiles(warden.round_spec(last))
+	_expect_eq([tiles[0], tiles[12], tiles[24], tiles.count("trap")], ["bolt", "wall", "bolt", 1], "the Warden's yard is laid out")
 
 func test_events() -> void:
 	var run := RunState.new(1)

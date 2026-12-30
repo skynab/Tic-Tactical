@@ -103,7 +103,14 @@ const RELICS := {
 	"first_strike": {"name": "First Strike", "text": "Place two marks on your first turn of every round."},
 	"lucky_charm": {"name": "Lucky Charm", "text": "The next round you lose costs no heart. Used up when it saves you."},
 	"anchor": {"name": "Anchor", "text": "The first mark you place on plain ground each round is bolted there: arrows can't move it."},
+	"purse": {"name": "Deep Pockets", "text": "Every win pays 2 more coins."},
+	"haggler": {"name": "Haggler", "text": "Everything in shops costs 1 coin less."},
+	"bandage": {"name": "Bandage", "text": "Get 1 heart back each time you win a fight."},
+	"thick_skin": {"name": "Thick Skin", "text": "Losing a fight costs 1 heart less, but always at least 1."},
+	"tinkerer": {"name": "Tinkerer", "text": "Find a random item each time you win a fight."},
+	"grudge": {"name": "Grudge", "text": "Whenever the computer scores, you get an extra arrow use."},
 }
+const PURSE_COINS := 2
 
 # Items: one-shot moves, used on your turn from the item bar. Using one
 # doesn't end your turn. "target" items need you to pick a mark after
@@ -220,6 +227,36 @@ const EVENTS := {
 		"title": "Golden Idol",
 		"text": "A golden idol, heavy with coins. It feels like it's watching you.",
 		"choices": ["Take it: +12 coins and a curse", "Leave it"],
+	},
+	"smith": {
+		"title": "The Smith",
+		"text": "Sparks fly from a roadside forge. \"I can put an edge on that,\" says the smith, nodding at your lines.",
+		"choices": ["Pay 3 coins: In a row +1 point", "Pay 7 coins: +1 point on every shape", "Move along"],
+	},
+	"fountain": {
+		"title": "Wishing Fountain",
+		"text": "Clear water over a bed of old coins. Travelers say it takes away what ails you.",
+		"choices": ["Throw in all your coins (3 or more): heal fully", "Throw in 3 coins: lift a curse", "Take a sip and go: +1 heart"],
+	},
+	"pawnbroker": {
+		"title": "The Pawnbroker",
+		"text": "\"Everything has a price,\" the pawnbroker says, eyeing your pack.",
+		"choices": ["Sell your newest relic: +10 coins", "Sell an item: +4 coins", "Keep your things"],
+	},
+	"shapeshifter": {
+		"title": "The Shapeshifter",
+		"text": "It has your face, and then it doesn't. It offers to teach you a new trick, if you forget an old one.",
+		"choices": ["Trade your newest shape for a different one, +2 points", "Decline"],
+	},
+	"wanderer": {
+		"title": "Lost Wanderer",
+		"text": "A wanderer with an empty pack asks for help. They have nothing to give but what they know.",
+		"choices": ["Give an item: learn a new shape", "Wish them well"],
+	},
+	"trial": {
+		"title": "The Trial",
+		"text": "A stone door, and a warning carved over it: the worthy leave richer, the rest just leave.",
+		"choices": ["Go in: a relic, or lose 2 hearts (even odds)", "Walk on"],
 	},
 }
 
@@ -403,7 +440,38 @@ const ROUNDS := [
 	},
 ]
 
+# Bosses that can stand in for the last of ROUNDS, in the same shape. Each run
+# is dealt one from its seed: see `boss` and `round_spec`.
+#
+# The Warden's yard is always laid out the same: a wall in the middle, which no
+# line or shape can cross, and a bolt in each corner to hold what lands there.
+const OTHER_BOSSES := [
+	{
+		"name": "Boss: The Warden",
+		"cols": 5, "rows": 5, "k": 4,
+		"shapes": {
+			"line": 4, "square": 2, "corners": 4, "l_shape": 2, "ring": 5,
+		},
+		"target": 9,
+		"ai": AIPlayer.HARD,
+		"player_arrows": 2, "enemy_arrows": 4,
+		"bonus": "off",
+		"map": [
+			"+...+",
+			".....",
+			"..#..",
+			".....",
+			"+...+",
+		],
+		"terrain": {"trap": 1},
+		"boss_rule": "random",
+	},
+]
+
 var run_seed: int = 0
+# Which boss waits at the end: 0 for the one in ROUNDS, or 1 + an index into
+# OTHER_BOSSES.
+var boss: int = 0
 var hearts: int = STARTING_HEARTS
 # Index into ROUNDS of the round being played. Equal to ROUNDS.size() once
 # the run is won.
@@ -447,6 +515,8 @@ var elites_beaten: int = 0
 var max_coins: int = COINS_START
 # What the last win paid, for the reward screen.
 var last_coins: int = 0
+# What your relics gave you for it, in words.
+var last_perks: Array = []
 # How many rewards the current offers let you take (2 after an elite).
 var picks_left: int = 0
 
@@ -498,7 +568,7 @@ func _init(seed_value: int = 0, options: Dictionary = {}) -> void:
 const SAVED := [
 	"hearts", "round_index", "attempt", "last_outcome", "last_round_index", "heart_saved", "max_hearts",
 	"shapes", "relics", "items", "curses", "coins", "shapes_taken", "elites_beaten", "max_coins",
-	"last_coins", "picks_left", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers",
+	"last_coins", "picks_left", "boss", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers",
 ]
 
 # The run as plain data, for `from_save`.
@@ -516,6 +586,10 @@ static func from_save(data: Variant) -> RunState:
 		return null
 	var run := RunState.new(data["seed"], data["options"])
 	for field in SAVED:
+		# Runs saved before there was a second boss are up against the first.
+		if field == "boss" and not data.has("boss"):
+			run.boss = 0
+			continue
 		if typeof(data.get(field)) != typeof(run.get(field)):
 			return null
 		run.set(field, data[field])
@@ -587,6 +661,7 @@ func score() -> int:
 # Deal each round its boss rule from the run seed, and its rival if it names
 # one. A "random" rival depends on the lane you take: see `_build_map`.
 func _deal_twists() -> void:
+	boss = absi(hash("%d:boss" % run_seed)) % (1 + OTHER_BOSSES.size())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:twists" % run_seed)
 	var rule_pool: Array = BOSS_RULES.keys()
@@ -611,11 +686,20 @@ func rival_for(spec: Dictionary) -> String:
 func boss_rule_for(spec: Dictionary) -> String:
 	return String(boss_rules.get(_index_of(spec), ""))
 
-# Where `spec` sits in ROUNDS, found by its (unique) name.
+# Round `index` of this run: ROUNDS', except that the last is this run's boss.
+func round_spec(index: int) -> Dictionary:
+	if index == ROUNDS.size() - 1 and boss > 0 and boss <= OTHER_BOSSES.size():
+		return OTHER_BOSSES[boss - 1]
+	return ROUNDS[index]
+
+# Where `spec` comes in the ladder, found by its (unique) name.
 static func _index_of(spec: Dictionary) -> int:
 	for i in range(ROUNDS.size()):
 		if String(ROUNDS[i]["name"]) == String(spec.get("name", "")):
 			return i
+	for other in OTHER_BOSSES:
+		if String(other["name"]) == String(spec.get("name", "")):
+			return ROUNDS.size() - 1
 	return -1
 
 func round_count() -> int:
@@ -626,14 +710,14 @@ func round_count() -> int:
 func current_round() -> Dictionary:
 	if in_elite:
 		return _tuned(current_node().get("spec", ROUNDS[0]))
-	return _tuned(ROUNDS[mini(round_index, ROUNDS.size() - 1)])
+	return _tuned(round_spec(mini(round_index, ROUNDS.size() - 1)))
 
 # The round the last outcome was for (see `last_round_index`), or the
 # current round before any has been played.
 func last_round() -> Dictionary:
 	if last_round_index < 0:
 		return current_round()
-	return ROUNDS[last_round_index]
+	return round_spec(last_round_index)
 
 # 1-based number of the current round, for display.
 func round_number() -> int:
@@ -705,10 +789,23 @@ func _pay(margin: int, elite: bool) -> void:
 	last_coins = (base + clampi(margin, 0, COIN_MARGIN_MAX)) * (2 if elite else 1)
 	if has_perk("coin_bonus"):
 		last_coins += COIN_BONUS
+	if has_relic("purse"):
+		last_coins += PURSE_COINS
 	coins += last_coins
 	if elite:
 		elites_beaten += 1
 	_note_coins()
+	# Relics that pay out on a win.
+	last_perks = []
+	if has_relic("bandage") and hearts < max_hearts:
+		hearts += 1
+		last_perks.append("Your Bandage gives back a heart.")
+	if has_relic("tinkerer"):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash("%d:tinkerer:%d:%s" % [run_seed, round_index, elite])
+		var found := _pick_item(rng)
+		apply_reward({"type": "item", "id": found})
+		last_perks.append("Your Tinkerer found: %s." % ITEMS[found]["name"])
 
 # Keep `max_coins` up with the purse.
 func _note_coins() -> void:
@@ -719,7 +816,11 @@ func _take_loss(margin: int) -> void:
 		relics.erase("lucky_charm")
 		heart_saved = true
 	else:
-		hearts -= loss_damage(margin)
+		hearts -= damage_for(margin)
+
+# What a loss by `margin` points costs you, Thick Skin included.
+func damage_for(margin: int) -> int:
+	return maxi(1, loss_damage(margin) - (1 if has_relic("thick_skin") else 0))
 
 # Hearts a loss by `margin` points costs: 1 for a near miss, more the worse
 # it went, at most MAX_LOSS_DAMAGE. (Tuned with whole-run simulations: most
@@ -1350,7 +1451,8 @@ func _stock_shop() -> void:
 		_stock({"type": "cleanse", "curse": curses[rng.randi_range(0, curses.size() - 1)]})
 
 func _stock(reward: Dictionary) -> void:
-	shop.append({"reward": reward, "price": int(PRICES.get(String(reward["type"]), 5)), "sold": false})
+	var price := int(PRICES.get(String(reward["type"]), 5)) - (1 if has_relic("haggler") else 0)
+	shop.append({"reward": reward, "price": price, "sold": false})
 
 # Buy shop slot `index`. Fails (and spends nothing) if it's sold or you
 # can't afford it.
@@ -1379,7 +1481,30 @@ func event_choice_open(id: String, choice: int) -> bool:
 			return hearts > 3
 		["dealer", 0], ["idol", 0]:
 			return _open_curses().size() > 0
+		["smith", 0], ["fountain", 0]:
+			return coins >= 3
+		["smith", 1]:
+			return coins >= 7
+		["fountain", 1]:
+			return coins >= 3 and not curses.is_empty()
+		["pawnbroker", 0]:
+			return not relics.is_empty()
+		["pawnbroker", 1]:
+			return not items.is_empty()
+		["shapeshifter", 0]:
+			return shapes.size() > 1 and not _new_shapes().is_empty()
+		["wanderer", 0]:
+			return not items.is_empty() and not _new_shapes().is_empty()
+		["trial", 0]:
+			return hearts > 2 and not _new_relics().is_empty()
 	return true
+
+# Shapes and relics that could turn up and that you don't have.
+func _new_shapes() -> Array:
+	return _shape_pool().filter(func(kind): return not shapes.has(kind))
+
+func _new_relics() -> Array:
+	return _relic_pool().filter(func(id): return not relics.has(id))
 
 # Carry out choice `choice` of event `id`, and say what happened. The dice
 # roll and the relic, item and curse handed out are drawn from the run seed.
@@ -1428,7 +1553,67 @@ func resolve_event(id: String, choice: int) -> String:
 			var curse := _random_curse(rng)
 			add_curse(curse)
 			return "Heavy, and cold: +12 coins, and %s." % CURSES[curse]["name"]
+		["smith", 0]:
+			coins -= 3
+			apply_reward({"type": "upgrade", "kind": GameLogic.KIND_LINE})
+			return "The hammer rings. Your lines pay 1 more from now on."
+		["smith", 1]:
+			coins -= 7
+			for kind in shapes:
+				shapes[kind] = int(shapes[kind]) + 1
+			return "It takes all afternoon. Every shape you know pays 1 more."
+		["fountain", 0]:
+			coins = 0
+			hearts = max_hearts
+			return "The water closes over your coins, and you feel brand new (♥ %d/%d)." % [hearts, max_hearts]
+		["fountain", 1]:
+			coins -= 3
+			var lifted := String(curses[rng.randi_range(0, curses.size() - 1)])
+			remove_curse(lifted)
+			return "Something lets go of you. %s is gone." % CURSES[lifted]["name"]
+		["fountain", 2]:
+			hearts = mini(hearts + 1, max_hearts)
+			return "Cold and sweet (♥ %d/%d)." % [hearts, max_hearts]
+		["pawnbroker", 0]:
+			var sold := String(relics.pop_back())
+			coins += 10
+			_note_coins()
+			return "%s goes under the counter: +10 coins." % RELICS[sold]["name"]
+		["pawnbroker", 1]:
+			var item := _give_item(rng)
+			coins += 4
+			_note_coins()
+			return "One %s, slightly used: +4 coins." % ITEMS[item]["name"]
+		["shapeshifter", 0]:
+			var fresh := _new_shapes()
+			var old := String(shapes.keys()[-1])
+			var learned := String(fresh[rng.randi_range(0, fresh.size() - 1)])
+			shapes.erase(old)
+			shapes[learned] = 2
+			return "You forget %s, and know %s as if you always had. It pays 2 more than usual." % [
+				GameLogic.KIND_NAMES[old], GameLogic.KIND_NAMES[learned]]
+		["wanderer", 0]:
+			var fresh := _new_shapes()
+			var given := _give_item(rng)
+			var taught := String(fresh[rng.randi_range(0, fresh.size() - 1)])
+			apply_reward({"type": "shape", "kind": taught})
+			return "They pocket your %s and draw a shape in the dust: you've learned %s." % [
+				ITEMS[given]["name"], GameLogic.KIND_NAMES[taught]]
+		["trial", 0]:
+			if rng.randf() < 0.5:
+				hearts -= 2
+				return "The floor gives way. You climb out with nothing but bruises (♥ %d/%d)." % [hearts, max_hearts]
+			var fresh := _new_relics()
+			var prize := String(fresh[rng.randi_range(0, fresh.size() - 1)])
+			apply_reward({"type": "relic", "id": prize})
+			return "At the heart of the maze, on a plinth: %s. %s" % [RELICS[prize]["name"], RELICS[prize]["text"]]
 	return "You move on."
+
+# Hand over one of your items, drawn at random, and say which.
+func _give_item(rng: RandomNumberGenerator) -> String:
+	var id := String(items.keys()[rng.randi_range(0, items.size() - 1)])
+	use_item(id)
+	return id
 
 func _open_curses() -> Array:
 	var open: Array = []

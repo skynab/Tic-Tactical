@@ -135,6 +135,10 @@ func run_all(root: Window) -> Array:
 	test_powers_against_the_computer(root)
 	test_powers_sit_out_a_run(root)
 	test_the_computer_uses_its_items(root)
+	test_grudge(root)
+	test_events_fit_the_screen(root)
+	test_help_button_is_clear_of_the_run_bar(root)
+	test_the_warden(root)
 	test_help(root)
 	test_powers_in_online_games(root)
 	test_hosting_opens_a_connection(root)
@@ -2343,6 +2347,7 @@ func test_a_finished_run_is_not_saved(root: Window) -> void:
 func test_threat_warning_fits_the_boss(root: Window) -> void:
 	var before := root.size
 	var main := _make_run_main(root, 1)
+	main.run_mode.run.boss = 0
 	main.run_mode.run.round_index = RunState.ROUNDS.size() - 1
 	main.run_mode._start_run_round()
 	for kind in ["l_shape", "t_shape", "knight"]:
@@ -2723,6 +2728,66 @@ func test_the_computer_uses_its_items(root: Window) -> void:
 			used += 7 - main.run_mode._items_of(2).size()
 			_free_main(root, main)
 		_expect_true(used > 0, "level %d should use some of its items" % level)
+
+func test_events_fit_the_screen(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		for id in RunState.EVENTS:
+			main.run_mode._open_event(id)
+			var dialog: Window = main.run_mode.node_dialog
+			var needed: Vector2 = dialog.get_contents_minimum_size()
+			_expect_true(needed.x <= size.x and needed.y <= size.y, "%s needs %s but the screen is %s" % [id, str(needed), str(size)])
+			dialog.hide()
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
+func test_help_button_is_clear_of_the_run_bar(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		var help: Rect2 = main.help_button.get_global_rect()
+		_expect_true(Rect2(Vector2.ZERO, main.size).encloses(help), "the ? should be on screen at %s" % str(size))
+		_expect_false(help.intersects(main.sound_button.get_global_rect()), "and clear of the speaker")
+		if not main.layout.compact:
+			_expect_true(help.position.x > main.size.x / 2, "and of the side panel, where the run bar is")
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
+func test_grudge(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run_mode.run.apply_reward({"type": "relic", "id": "grudge"})
+	var arrows: int = main.shifts_left[1]
+	var before: Dictionary = main.round_points.duplicate()
+	main.round_points[2] = 2
+	var notes: Array = main.run_mode.after_scoring(2, before, false)
+	_expect_eq(main.shifts_left[1], arrows + 1, "the computer scoring should give you an arrow")
+	_expect_eq(notes, ["Grudge: +1 arrow"], "and say so")
+	main.run_mode.after_scoring(1, main.round_points.duplicate(), false)
+	_expect_eq(main.shifts_left[1], arrows + 1, "nothing happens when it doesn't")
+	_free_main(root, main)
+
+func test_the_warden(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	var run: RunState = main.run_mode.run
+	run.boss = 1
+	run.round_index = RunState.ROUNDS.size() - 1
+	run.layer = run.map.size() - 1
+	main.run_mode._start_run_round()
+	_expect_true(main.run_mode.run_round_label.text.contains("The Warden"), "the run bar names the boss")
+	_expect_true(main.cells[12].disabled, "the yard's wall can't be played on")
+	_expect_true(main.run_mode.threat_dialog.visible, "and it's announced")
+	for i in range(main.board.size()):
+		if not main.game_over and main.current_player == 1:
+			main._on_cell_pressed(_quiet_cell(main))
+	_expect_true(main.board.count(2) > 0, "the Warden plays")
+	main.run_mode._show_map(false)
+	_expect_true(main.run_mode.map_road.stops[-1][0].tooltip_text.contains("The Warden"), "the map names it too")
+	_free_main(root, main)
 
 func test_help(root: Window) -> void:
 	for size in [_design_viewport(), Vector2(ScreenLayout.COMPACT_SIZE)]:

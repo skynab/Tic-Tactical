@@ -413,6 +413,10 @@ func after_scoring(mover: int, before: Dictionary, by_shift: bool) -> Array:
 		run.coins -= taken
 		notes.append("The Banker takes %d coin%s" % [taken, "" if taken == 1 else "s"])
 		update_run_ui()
+	# Grudge: you get an arrow whenever the computer scores.
+	if run != null and computer_scored and run.has_relic("grudge"):
+		main.shifts_left[RunState.PLAYER] = int(main.shifts_left.get(RunState.PLAYER, 0)) + 1
+		notes.append("Grudge: +1 arrow")
 	# Momentum: an arrow press of yours that scored gives the arrow back.
 	if by_shift and _player_relic(mover, "momentum") and int(main.round_points.get(mover, 0)) > int(before.get(mover, 0)):
 		main.shifts_left[mover] = int(main.shifts_left.get(mover, 0)) + 1
@@ -1157,11 +1161,11 @@ func _hearts_text(n: int) -> String:
 
 # Hearts the last loss cost, worked out from the margin it was lost by.
 func _last_damage() -> int:
-	return RunState.loss_damage(int(main.round_points.get(2, 0)) - int(main.round_points.get(1, 0)))
+	return run.damage_for(int(main.round_points.get(2, 0)) - int(main.round_points.get(1, 0)))
 
 # The next fight on the road (not an elite).
 func _next_fight_spec() -> Dictionary:
-	return RunState.ROUNDS[mini(run.round_index, RunState.ROUNDS.size() - 1)]
+	return run.round_spec(mini(run.round_index, run.round_count() - 1))
 
 # ---- Rewards ----
 
@@ -1177,6 +1181,8 @@ func _show_rewards(again: bool = false) -> void:
 	else:
 		reward_dialog.title = "Round won! Choose a reward"
 	var pay := "+%d coins (you have %d). " % [run.last_coins, run.coins] if run.last_coins > 0 and not again else ""
+	if not run.last_perks.is_empty() and not again:
+		pay += " ".join(run.last_perks) + " "
 	reward_intro_label.text = "You beat %s. %sPick %s to keep for the rest of the run.\n\nNext, round %d of %d: %s\n%s" % [
 		beaten, pay, "two" if run.picks_left > 1 else "one",
 		run.round_number(), run.round_count(), next["name"], run.describe(next)]
@@ -1389,6 +1395,8 @@ func _add_node_option(headline: String, detail: String, button_text: String, ena
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var head := Label.new()
 	head.text = headline
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.custom_minimum_size = Vector2(340 if main.layout.compact else 480, 0)
 	head.add_theme_font_size_override("font_size", main.layout.text_px(18))
 	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
 	words.add_child(head)
