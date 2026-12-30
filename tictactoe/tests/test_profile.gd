@@ -91,12 +91,12 @@ func test_each_milestone() -> void:
 	var run := RunState.new(1)
 	run.shapes_taken = 3
 	run.elites_beaten = 1
-	run.max_coins = 25
+	run.max_coins = 15
 	run.round_index = run.round_count() - 1   # at the boss
 	run.hearts = 0                            # and lost there
 	_expect_true(Profile._met("shapes3", run), "3 shapes taken")
 	_expect_true(Profile._met("elite", run), "an elite beaten")
-	_expect_true(Profile._met("coins25", run), "25 coins held")
+	_expect_true(Profile._met("coins15", run), "15 coins held")
 	_expect_true(Profile._met("boss", run), "the boss reached")
 	_expect_false(Profile._met("won", run), "not won")
 	var p := Profile.open(FILE)

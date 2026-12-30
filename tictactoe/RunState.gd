@@ -22,8 +22,8 @@ class_name RunState
 # The map
 #   - Between each pair of fights the road forks: you pick one stop from a
 #     choice layer (a shop, an event, a rest, or an elite fight). See `map`.
-#   - Wins pay coins: a base amount plus your winning margin (double for an
-#     elite). Coins buy things in shops and pay for some event choices.
+#   - Wins pay coins: a base amount plus your winning margin, up to a cap
+#     (double for an elite). Coins buy things in shops and pay for some event choices.
 #
 # Your build
 #   - You start with one scoring shape, In a row. The computer scores the
@@ -58,9 +58,10 @@ const MEND_HEAL := 3
 const REST_HEAL := 4
 
 # Coins: you start with some; every win pays COIN_BASE plus the margin you
-# won by, and an elite pays double.
+# won by (up to COIN_MARGIN_MAX), and an elite pays double.
 const COINS_START := 4
-const COIN_BASE := 4
+const COIN_BASE := 2
+const COIN_MARGIN_MAX := 3
 
 # Outcomes returned by `record_result`.
 const ROUND_WON := "round_won"
@@ -83,6 +84,11 @@ const SHAPE_REWARDS := [
 	GameLogic.KIND_L, GameLogic.KIND_T, GameLogic.KIND_X, GameLogic.KIND_RING,
 	GameLogic.KIND_KNIGHT,
 ]
+
+# Shapes worth something different in a run than GameLogic.DEFAULT_POINTS. A
+# knight's move is only three marks, fits all over the bigger boards and pays
+# for every separate copy, so at its usual 3 it ran away with the round.
+const RUN_POINTS := {GameLogic.KIND_KNIGHT: 1}
 
 # Relics: rules that bend your way for the rest of the run. Main.gd applies
 # them; see `has_relic` call sites there. Each can be held once.
@@ -284,7 +290,7 @@ const TIERS := [
 #                           -> points (GameLogic.KIND_*). The points also set
 #                           what that shape is worth to you on this board if
 #                           you have it; shapes not listed are worth their
-#                           GameLogic.DEFAULT_POINTS to you.
+#                           RUN_POINTS or GameLogic.DEFAULT_POINTS to you.
 #   shared                — (optional) kinds from `shapes` that you score on
 #                           this board too, whether or not they're in your
 #                           build. Ones that are pay you SHARED_BONUS more.
@@ -662,7 +668,7 @@ func _record_elite(winner: int, margin: int) -> String:
 
 func _pay(margin: int, elite: bool) -> void:
 	var base := COIN_BASE - (1 if tier >= 2 else 0)
-	last_coins = (base + maxi(0, margin)) * (2 if elite else 1)
+	last_coins = (base + clampi(margin, 0, COIN_MARGIN_MAX)) * (2 if elite else 1)
 	if has_perk("coin_bonus"):
 		last_coins += COIN_BONUS
 	coins += last_coins
@@ -804,10 +810,11 @@ func use_item(id: String) -> bool:
 	return true
 
 # What `kind` is worth on the board `spec` describes, before upgrades: the
-# round's own value for it if the round lists it, otherwise the default.
+# round's own value for it if the round lists it, otherwise the run's value
+# (RUN_POINTS), otherwise the default.
 static func base_points(spec: Dictionary, kind: String) -> int:
 	var spec_shapes: Dictionary = spec.get("shapes", {})
-	return int(spec_shapes.get(kind, GameLogic.DEFAULT_POINTS.get(kind, 1)))
+	return int(spec_shapes.get(kind, RUN_POINTS.get(kind, GameLogic.DEFAULT_POINTS.get(kind, 1))))
 
 # The shapes you score in round `spec`, as a GameLogic.build_patterns config:
 # your build, plus any the board shares with both sides.

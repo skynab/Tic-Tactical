@@ -69,6 +69,7 @@ func run_all(root: Window) -> Array:
 	test_covered_cells_keep_their_state(root)
 	test_new_game_drops_animations(root)
 	test_arrow_hover_previews_the_shift(root)
+	test_preview_ends_when_the_finger_lifts(root)
 	test_preview_only_for_arrows_you_can_press(root)
 	test_preview_uses_wraparound_and_terrain(root)
 	test_preview_hides_fogged_marks(root)
@@ -922,6 +923,33 @@ func test_arrow_hover_previews_the_shift(root: Window) -> void:
 		str(GameLogic.shift_board(main.board, 3, 3, "right", [], [])), "the preview should follow the board")
 	main.shift_right_button.mouse_exited.emit()
 	_expect_false(main.board_fx.has_preview(), "leaving the arrow takes the preview down")
+	_free_main(root, main)
+
+# On a phone the emulated mouse stays on the arrow after a tap, with no
+# mouse_exited: the preview must not come back on the next turn.
+func test_preview_ends_when_the_finger_lifts(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4, 2])
+	var tap := InputEventMouseButton.new()
+	tap.device = InputEvent.DEVICE_ID_EMULATION
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	main._input(tap)
+	main.shift_right_button.mouse_entered.emit()
+	_expect_true(main.board_fx.has_preview(), "holding a finger on an arrow should preview it")
+	tap.pressed = false
+	main._input(tap)
+	main._on_shift("right")
+	_expect_false(main.board_fx.has_preview(), "lifting the finger takes the preview down")
+	main._on_cell_pressed(main.board.find(0))
+	_expect_false(main.board_fx.has_preview(), "and it stays down on the next turn")
+	tap.pressed = true
+	main._input(tap)
+	_expect_true(main.board_fx.has_preview(), "touching the same arrow again previews it again")
+	tap.pressed = false
+	main._input(tap)
+	main._input(InputEventMouseMotion.new())
+	_expect_true(main.board_fx.has_preview(), "a real mouse on the arrow still previews")
 	_free_main(root, main)
 
 func test_preview_only_for_arrows_you_can_press(root: Window) -> void:

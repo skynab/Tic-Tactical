@@ -49,6 +49,7 @@ func run_all() -> Array:
 	# The map and economy
 	test_map_layout()
 	test_wins_pay_coins()
+	test_knight_is_cheap_in_runs()
 	test_loss_damage_scales()
 	test_forks_and_stops()
 	test_elites()
@@ -591,6 +592,15 @@ func test_wins_pay_coins() -> void:
 	run.record_result(RunState.PLAYER, 3)
 	_expect_eq(run.last_coins, RunState.COIN_BASE + 3, "a win pays the base plus the margin")
 	_expect_eq(run.coins, RunState.COINS_START + RunState.COIN_BASE + 3, "and it's banked")
+	var rout := RunState.new(1)
+	rout.record_result(RunState.PLAYER, 30)
+	_expect_eq(rout.last_coins, RunState.COIN_BASE + RunState.COIN_MARGIN_MAX, "a blowout's margin is capped")
+
+# A knight's move is cheap in a run, but keeps its usual value elsewhere.
+func test_knight_is_cheap_in_runs() -> void:
+	for spec in RunState.ROUNDS:
+		_expect_eq(RunState.base_points(spec, GameLogic.KIND_KNIGHT), 1, "a knight's move pays 1 in %s" % spec["name"])
+	_expect_eq(int(GameLogic.DEFAULT_POINTS[GameLogic.KIND_KNIGHT]), 3, "and 3 in an ordinary game")
 
 func test_loss_damage_scales() -> void:
 	_expect_eq(RunState.loss_damage(0), 1, "a dead-even loss costs 1")

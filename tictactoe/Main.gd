@@ -196,6 +196,9 @@ var board_fx: BoardFX
 # The arrow the mouse is over ("up", "down", "left", "right"), whose shift the
 # board previews, or "" for none.
 var _preview_dir := ""
+# True from a finger lifting until the next touch or real mouse event. The
+# emulated mouse stays where the finger was, so nothing is really hovered.
+var _finger_lifted := false
 var sound_button: Button
 
 var cells: Array = []
@@ -892,6 +895,18 @@ func _arrow_buttons() -> Dictionary:
 		"right": shift_right_button,
 	}
 
+# Touch reaches us as emulated mouse events. Lifting the finger sends no
+# mouse_exited, so without this the arrow just tapped would go on previewing
+# on the next turn.
+func _input(event: InputEvent) -> void:
+	if not event is InputEventMouse:
+		return
+	var lifted: bool = event.device == InputEvent.DEVICE_ID_EMULATION \
+		and event is InputEventMouseButton and not event.pressed
+	if lifted != _finger_lifted:
+		_finger_lifted = lifted
+		_refresh_preview()
+
 func _on_arrow_hovered(direction: String) -> void:
 	_preview_dir = direction
 	_refresh_preview()
@@ -906,7 +921,7 @@ func _refresh_preview() -> void:
 	if board_fx == null:
 		return
 	var arrow: Button = _arrow_buttons().get(_preview_dir, null)
-	if arrow == null or arrow.disabled or game_over or cells.size() != board.size():
+	if _finger_lifted or arrow == null or arrow.disabled or game_over or cells.size() != board.size():
 		board_fx.hide_preview()
 		return
 	var seen := _visible_board()

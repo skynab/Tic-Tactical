@@ -24,7 +24,7 @@ const MILESTONES := [
 	{"id": "lucky_charm", "kind": "relic", "label": "Relic: Lucky Charm", "goal": "Finish a run.", "check": "finished"},
 	{"id": "ring", "kind": "shape", "label": "Shape: Ring", "goal": "Take 3 new shapes in one run.", "check": "shapes3"},
 	{"id": "x_cross", "kind": "shape", "label": "Shape: X cross", "goal": "Beat an elite.", "check": "elite"},
-	{"id": "first_strike", "kind": "relic", "label": "Relic: First Strike", "goal": "Hold 25 coins at once.", "check": "coins25"},
+	{"id": "first_strike", "kind": "relic", "label": "Relic: First Strike", "goal": "Hold 15 coins at once.", "check": "coins15"},
 	{"id": "architect", "kind": "character", "label": "Character: The Architect", "goal": "Reach the boss.", "check": "boss"},
 	{"id": "gambler", "kind": "character", "label": "Character: The Gambler", "goal": "Win a run.", "check": "won"},
 ]
@@ -162,8 +162,8 @@ static func _met(check: String, run: RunState) -> bool:
 			return run.shapes_taken >= 3
 		"elite":
 			return run.elites_beaten >= 1
-		"coins25":
-			return run.max_coins >= 25
+		"coins15":
+			return run.max_coins >= 15
 		"boss":
 			return run.furthest_round() >= run.round_count()
 		"won":
