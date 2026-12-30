@@ -21,7 +21,9 @@ class_name RunState
 #
 # The map
 #   - Between each pair of fights the road forks: you pick one stop from a
-#     choice layer (a shop, an event, a rest, or an elite fight). See `map`.
+#     choice layer (a shop, an event, a rest, or an elite fight). The road runs
+#     in lanes: what you pick decides which rival is next, and which stops you
+#     can get to after that. See `map`.
 #   - Wins pay coins: a base amount plus your winning margin, up to a cap
 #     (double for an elite). Coins buy things in shops and pay for some event choices.
 #
@@ -157,16 +159,18 @@ const BRITTLE_LOSS := 3
 # ---------------------------------------------------------------------------
 
 # What can turn up at each fork between fights, in order: after fight 1,
-# after fight 2, and so on. Each fork shows FORK_SIZE of its kinds (or all of
-# them if it has fewer), drawn from the run seed; "elite" is always kept
-# when it's listed.
+# after fight 2, and so on. Each fork shows LANES of its kinds, drawn from the
+# run seed; "elite" is always kept when it's listed.
 const FORKS := [
 	["shop", "event", "rest"],
 	["elite", "event", "shop", "rest"],
 	["elite", "event", "shop", "rest"],
-	["rest", "shop"],
+	["rest", "shop", "event"],
 ]
-const FORK_SIZE := 3
+# The road runs in this many lanes, side by side, between the first fight and
+# the boss: a stop leads to the fight in its own lane, and from there you can
+# keep to your lane or step one across.
+const LANES := 3
 
 const NODE_NAMES := {
 	"shop": "Shop",
@@ -304,8 +308,8 @@ const TIERS := [
 #                           gap, which is how odd-shaped boards are made
 #   terrain               — (optional) random terrain: tile kind -> how many,
 #                           scattered over plain cells, fresh each attempt
-#   rival                 — (optional) a RIVALS id, or "random" for one drawn
-#                           per run (no two rounds share one)
+#   rival                 — (optional) a RIVALS id, or "random" for one that
+#                           depends on the road (a different one in each lane)
 #   boss_rule             — (optional) a BOSS_RULES id, or "random"
 #
 # Tuned against AI-vs-AI play, with a Medium AI standing in for a reasonable
@@ -423,7 +427,8 @@ var shapes: Dictionary = STARTING_SHAPES.duplicate()
 var relics: Array = []
 var items: Dictionary = {}
 var curses: Array = []
-# Which rival and boss rule each round has this run: round index -> id.
+# Which rival and boss rule each round has this run: round index -> id. A
+# random rival is only here once you've picked the lane that leads to it.
 var rivals: Dictionary = {}
 var boss_rules: Dictionary = {}
 
@@ -446,8 +451,10 @@ var last_coins: int = 0
 var picks_left: int = 0
 
 # The map: one layer per step, alternating fight and fork. A fight layer is
-# {"kind": "fight", "round": index into ROUNDS}; a fork is {"kind": "fork",
-# "nodes": [node, ...], "picked": index or -1}, where a node is
+# {"kind": "fight", "round": index into ROUNDS}, with "rivals", one per lane, if
+# who you meet depends on the road; a fork is {"kind": "fork", "nodes": [node,
+# ...], "picked": index or -1}, with "from", the stops each lane leads to,
+# unless they're all open. A stop's index is its lane, and a node is
 # {"type": "shop" | "event" | "rest" | "elite", ...}: an event node carries
 # its "event" id, an elite its "spec" (a round Dictionary like ROUNDS').
 var map: Array = []
@@ -482,6 +489,37 @@ func _init(seed_value: int = 0, options: Dictionary = {}) -> void:
 	_deal_twists()
 	_build_map()
 	_apply_loadout()
+
+# ---- Saving ----
+
+# Everything about a run besides its seed and options. The map, rivals and boss
+# rules are kept rather than dealt again, so a run under way stays the same run
+# even if a later version of the game would deal it differently.
+const SAVED := [
+	"hearts", "round_index", "attempt", "last_outcome", "last_round_index", "heart_saved", "max_hearts",
+	"shapes", "relics", "items", "curses", "coins", "shapes_taken", "elites_beaten", "max_coins",
+	"last_coins", "picks_left", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers",
+]
+
+# The run as plain data, for `from_save`.
+func to_save() -> Dictionary:
+	var out := {"seed": run_seed, "options": {
+		"character": character, "tier": tier, "locked": locked.duplicate(), "daily": daily_key}}
+	for field in SAVED:
+		var value: Variant = get(field)
+		out[field] = value.duplicate(true) if value is Array or value is Dictionary else value
+	return out
+
+# The run `data` came from, or null if it isn't a whole one.
+static func from_save(data: Variant) -> RunState:
+	if not data is Dictionary or not data.get("seed") is int or not data.get("options") is Dictionary:
+		return null
+	var run := RunState.new(data["seed"], data["options"])
+	for field in SAVED:
+		if typeof(data.get(field)) != typeof(run.get(field)):
+			return null
+		run.set(field, data[field])
+	return run
 
 # The character's starting build and the tier's rules.
 func _apply_loadout() -> void:
@@ -546,21 +584,17 @@ func score() -> int:
 		total += 500
 	return total
 
-# Deal each round its rival and boss rule from the run seed. Random rivals
-# are drawn without repeats; a round naming one keeps it.
+# Deal each round its boss rule from the run seed, and its rival if it names
+# one. A "random" rival depends on the lane you take: see `_build_map`.
 func _deal_twists() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:twists" % run_seed)
-	var rival_pool: Array = RIVALS.keys()
 	var rule_pool: Array = BOSS_RULES.keys()
 	for i in range(ROUNDS.size()):
 		var spec: Dictionary = ROUNDS[i]
 		var rival := String(spec.get("rival", ""))
-		if rival == "random" and not rival_pool.is_empty():
-			rivals[i] = rival_pool.pop_at(rng.randi_range(0, rival_pool.size() - 1))
-		elif RIVALS.has(rival):
+		if RIVALS.has(rival):
 			rivals[i] = rival
-			rival_pool.erase(rival)
 		var rule := String(spec.get("boss_rule", ""))
 		if rule == "random" and not rule_pool.is_empty():
 			boss_rules[i] = rule_pool[rng.randi_range(0, rule_pool.size() - 1)]
@@ -724,6 +758,8 @@ func describe(spec: Dictionary) -> String:
 	var rival := rival_for(spec)
 	if rival != "":
 		text += "\nRival: %s. %s" % [RIVALS[rival]["name"], RIVALS[rival]["text"]]
+	elif String(spec.get("rival", "")) == "random":
+		text += "\nRival: depends on the road you take."
 	var rule := boss_rule_for(spec)
 	if rule != "":
 		text += "\nBoss rule: %s. %s" % [BOSS_RULES[rule]["name"], BOSS_RULES[rule]["text"]]
@@ -1128,7 +1164,7 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 # ---------------------------------------------------------------------------
 
 # Lay out the road from the run seed: a fight layer for each round, with a
-# fork between each pair (see FORKS). Events are dealt without repeats, and
+# fork between each pair (see FORKS and LANES). Events are dealt without repeats, and
 # each elite is a harder rematch of the fight before it with a rival of its
 # own.
 func _build_map() -> void:
@@ -1136,8 +1172,17 @@ func _build_map() -> void:
 	rng.seed = hash("%d:map" % run_seed)
 	var events: Array = EVENTS.keys()
 	map = []
+	var last_rivals: Array = []
 	for k in range(ROUNDS.size()):
-		map.append({"kind": "fight", "round": k})
+		var fight: Dictionary = {"kind": "fight", "round": k}
+		if k > 0 and String(ROUNDS[k].get("rival", "")) == "random":
+			# A different rival in each lane, and never the ones just met.
+			var pool: Array = RIVALS.keys().filter(func(id): return not last_rivals.has(id))
+			fight["rivals"] = []
+			for lane in range(LANES):
+				fight["rivals"].append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+			last_rivals = fight["rivals"]
+		map.append(fight)
 		if k >= FORKS.size() or k == ROUNDS.size() - 1:
 			continue
 		var kinds: Array = (FORKS[k] as Array).duplicate()
@@ -1145,8 +1190,18 @@ func _build_map() -> void:
 		if kinds.has("elite"):
 			keep.append("elite")
 			kinds.erase("elite")
-		while keep.size() < mini(FORK_SIZE, FORKS[k].size()) and not kinds.is_empty():
+		while keep.size() < LANES and not kinds.is_empty():
 			keep.append(kinds.pop_at(rng.randi_range(0, kinds.size() - 1)))
+		# Shuffled across the lanes, except that the last stop before the boss
+		# has its rest in the middle, where every lane can get to it.
+		for n in range(keep.size() - 1, 0, -1):
+			var m := rng.randi_range(0, n)
+			var held: String = keep[n]
+			keep[n] = keep[m]
+			keep[m] = held
+		if k == ROUNDS.size() - 2:
+			keep.erase("rest")
+			keep.insert(1, "rest")
 		var nodes: Array = []
 		for kind in keep:
 			var node: Dictionary = {"type": kind}
@@ -1157,7 +1212,43 @@ func _build_map() -> void:
 			elif kind == "elite":
 				node["spec"] = _elite_spec(k, rng)
 			nodes.append(node)
-		map.append({"kind": "fork", "nodes": nodes, "picked": -1})
+		var fork: Dictionary = {"kind": "fork", "nodes": nodes, "picked": -1}
+		# Which stops each lane leads to. The first fork is open to all.
+		if k > 0:
+			var side := 2 * rng.randi_range(0, 1)
+			fork["from"] = [[0, 1], [mini(1, side), maxi(1, side)], [1, 2]]
+		map.append(fork)
+
+# The stops of fork `at` that lead on from `lane`.
+func _ways_on(at: int, lane: int) -> Array:
+	var fork: Dictionary = map[at]
+	return fork["from"][lane] if fork.has("from") else range(fork["nodes"].size())
+
+# The stops you can go to from here, as indices into `fork_nodes`.
+func open_stops() -> Array:
+	if not at_fork():
+		return []
+	return _ways_on(layer, int(map[layer - 2]["picked"]) if layer >= 2 else 0)
+
+# The lanes of each layer of the map that you've been down or can still get to.
+func road() -> Array:
+	var out: Array = []
+	for at in range(map.size()):
+		var lanes: Array = []
+		if String(map[at]["kind"]) == "fork":
+			if int(map[at]["picked"]) >= 0:
+				lanes = [int(map[at]["picked"])]
+			else:
+				for lane in out[at - 1]:
+					for way in _ways_on(at, lane):
+						if not lanes.has(way):
+							lanes.append(way)
+		elif map[at].has("rivals"):
+			lanes = out[at - 1]
+		else:
+			lanes = [0]
+		out.append(lanes)
+	return out
 
 # A harder rematch of ROUNDS[`k`]: the Hard computer, a higher target, an
 # extra arrow, and a rival.
@@ -1194,9 +1285,13 @@ func current_node() -> Dictionary:
 # like a round: see `current_round`); a shop gets its stock. Returns the
 # node, or {} if there's no such stop.
 func choose_node(index: int) -> Dictionary:
-	if not at_fork() or index < 0 or index >= fork_nodes().size():
+	if not open_stops().has(index):
 		return {}
 	map[layer]["picked"] = index
+	# The lane you're in now decides who's waiting in the next fight.
+	var ahead: Dictionary = map[layer + 1]
+	if ahead.has("rivals") and not rivals.has(int(ahead["round"])):
+		rivals[int(ahead["round"])] = ahead["rivals"][index]
 	var node: Dictionary = current_node()
 	match String(node["type"]):
 		"elite":

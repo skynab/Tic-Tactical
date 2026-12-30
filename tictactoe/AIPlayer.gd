@@ -123,6 +123,187 @@ static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictio
 			best_move = move
 	return best_move
 
+# ---------------------------------------------------------------------------
+# Items
+# ---------------------------------------------------------------------------
+
+# How much better an item has to leave things before it's worth using up:
+# more than a point's worth, so it's kept for a threat, a win or a good score.
+const ITEM_COST := 14.0
+# How often each difficulty thinks to look at its items on a turn.
+const ITEM_CHANCE := {EASY: 0.35, MEDIUM: 0.85, HARD: 1.0}
+# How many of the uses that look best get played out in full.
+const ITEM_SHORTLIST := 4
+# On a big board all that would hold the game up, so past this many patterns x
+# moves it plays out fewer, less deeply, and only looks at as many uses as fit
+# in ITEM_WORK (patterns x uses), picked at random.
+const ITEM_DEEP_WORK := 3000
+const ITEM_SHORTLIST_BIG := 2
+const ITEM_WORK := 12000
+# And past this many cells it goes by how the board looks alone.
+const ITEM_PLAY_OUT_CELLS := 64
+
+# The item to use before moving, if any: `items` is id -> how many it holds.
+# Returns {} to keep them, or {"id", "index", "from", "dir"} as
+# RunController._play_item takes them. A Double Move also has "then", the
+# first of the two cells it had in mind.
+#
+# Each use is played out on a copy of the round, then judged by the best move
+# it leaves; it has to beat the best move without it by ITEM_COST.
+static func choose_item(state: Dictionary, items: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var difficulty := int(state.get("difficulty", MEDIUM))
+	if items.is_empty() or rng.randf() >= float(ITEM_CHANCE.get(difficulty, 1.0)):
+		return {}
+	var profile: Dictionary = PROFILES.get(difficulty, PROFILES[MEDIUM])
+	var patterns := (state["patterns"] as Array).size()
+	var big := patterns * _candidate_cells(state).size() > ITEM_DEEP_WORK
+	var me := int(state["player"])
+	var huge := (state["board"] as Array).size() > ITEM_PLAY_OUT_CELLS
+	var without := potential(state["board"], state["patterns"], state["claimed"], me) if huge \
+		else _best_value(state, profile, not big)
+	if without >= WIN_SCORE:
+		return {}
+	var looks: Array = []
+	var uses := _item_uses(state, items)
+	var most := maxi(12, ITEM_WORK / maxi(1, patterns))
+	for n in range(mini(most, uses.size())):
+		if uses.size() > most:
+			var pick := rng.randi_range(n, uses.size() - 1)
+			var swapped: Dictionary = uses[n]
+			uses[n] = uses[pick]
+			uses[pick] = swapped
+		var use: Dictionary = uses[n]
+		var after := _after_item(state, use)
+		var winner := int(after["winner"])
+		if winner == me:
+			return use
+		if winner != 0:
+			continue
+		var banked := _banked(state, after["state"])
+		looks.append({"use": use, "state": after["state"], "banked": banked,
+			"look": banked + potential(after["state"]["board"], state["patterns"], after["state"]["claimed"], me)})
+	looks.sort_custom(func(a, b): return a["look"] > b["look"])
+	var best: Dictionary = {}
+	var best_value := without + ITEM_COST
+	for entry in looks.slice(0, ITEM_SHORTLIST_BIG if big else ITEM_SHORTLIST):
+		var value: float = entry["look"] if huge \
+			else entry["banked"] + _best_value(entry["state"], profile, not big)
+		if value > best_value:
+			best_value = value
+			best = entry["use"]
+	return best
+
+# Points the player has gained on their opponent between two states, as a score.
+static func _banked(before: Dictionary, after: Dictionary) -> float:
+	var me := int(before["player"])
+	var gain := 0
+	for player in [me, 3 - me]:
+		var points := int(after["round_points"].get(player, 0)) - int(before["round_points"].get(player, 0))
+		gain += points if player == me else -points
+	return float(gain) * POINT_WEIGHT
+
+static func _best_value(state: Dictionary, profile: Dictionary, deep: bool) -> float:
+	var best := -INF
+	for move in legal_moves(state):
+		best = maxf(best, score_move(state, move, profile, true, deep))
+	return best if best > -INF else 0.0
+
+# Every use of the items held that would change something.
+static func _item_uses(state: Dictionary, items: Dictionary) -> Array:
+	var board: Array = state["board"]
+	var cols := int(state["cols"])
+	var rows := int(state["rows"])
+	var me := int(state["player"])
+	var mine: Array = []
+	var theirs: Array = []
+	for i in range(board.size()):
+		if int(board[i]) == me:
+			mine.append(i)
+		elif int(board[i]) != 0:
+			theirs.append(i)
+	var out: Array = []
+	for id in items:
+		if int(items[id]) <= 0:
+			continue
+		match String(id):
+			"eraser", "convert":
+				for i in theirs:
+					out.append({"id": id, "index": i})
+			"swap":
+				for from in mine:
+					for i in theirs:
+						out.append({"id": id, "index": i, "from": from})
+			"pin":
+				for i in mine:
+					if GameLogic.tile_at(_tiles(state), i) == "":
+						out.append({"id": id, "index": i})
+			"rotate":
+				if cols == rows:
+					out.append({"id": id})
+			"nudge":
+				# Any open cell in a row or column stands for the whole of it.
+				for dir in GameLogic.SHIFT_DIRECTIONS:
+					for line in GameLogic.shift_lines(cols, rows, dir):
+						for i in line:
+							if GameLogic.is_open(_tiles(state), i):
+								if GameLogic.shift_board(board, cols, rows, dir, _wraps(state), _tiles(state), i) != board:
+									out.append({"id": id, "index": i, "dir": dir})
+								break
+			"double_move":
+				for i in _candidate_cells(state):
+					out.append({"id": id, "then": i})
+	return out
+
+# The round once `use` has been played: {"winner", "state"}.
+static func _after_item(state: Dictionary, use: Dictionary) -> Dictionary:
+	var me := int(state["player"])
+	var cols := int(state["cols"])
+	var rows := int(state["rows"])
+	var index := int(use.get("index", -1))
+	var before: Array = state["board"]
+	var board: Array = before.duplicate()
+	var tiles := _tiles(state)
+	var points: Dictionary = state["round_points"]
+	# Where marks went, so what they've been paid for goes with them.
+	var moved: Dictionary = {}
+	match String(use["id"]):
+		"eraser":
+			board[index] = 0
+		"convert":
+			board[index] = me
+		"swap":
+			board[int(use["from"])] = 3 - me
+			board[index] = me
+			moved = {int(use["from"]): index, index: int(use["from"])}
+		"pin":
+			tiles = tiles.duplicate()
+			if tiles.is_empty():
+				tiles.resize(board.size())
+				tiles.fill("")
+			tiles[index] = GameLogic.TILE_BOLT
+		"rotate":
+			board = GameLogic.rotate_board(board, cols, tiles)
+			moved = BoardMotion.moved_cells(BoardMotion.rotate_moves(before, cols, tiles))
+		"nudge":
+			board = GameLogic.shift_board(board, cols, rows, String(use["dir"]), _wraps(state), tiles, index)
+			moved = BoardMotion.moved_cells(BoardMotion.shift_moves(
+				before, cols, rows, String(use["dir"]), _wraps(state), tiles, index))
+		"double_move":
+			index = int(use["then"])
+			board[index] = me
+			if GameLogic.tile_at(tiles, index) == GameLogic.TILE_TRAP:
+				points = points.duplicate()
+				points[3 - me] = int(points.get(3 - me, 0)) + 1
+	var result: Dictionary = GameLogic.resolve_round(
+		board, state["patterns"], GameLogic.carry_claims(state["claimed"], moved), points,
+		bool(state["points_mode"]), int(state["target"]), me, tiles, _arrows(state, state.get("shifts_left", {}), me))
+	var after := state.duplicate()
+	after["board"] = board
+	after["tiles"] = tiles
+	after["claimed"] = result["claimed"]
+	after["round_points"] = result["points"]
+	return {"winner": int(result["winner"]), "state": after}
+
 # Every move worth considering: each empty cell, plus each arrow that would
 # actually change the board, while the player has arrow uses left. On boards
 # bigger than PRUNE_ABOVE_CELLS, far-off empty cells are left out (see

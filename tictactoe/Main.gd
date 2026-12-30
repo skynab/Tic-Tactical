@@ -203,6 +203,7 @@ var _preview_dir := ""
 # True from a finger lifting until the next touch or real mouse event. The
 # emulated mouse stays where the finger was, so nothing is really hovered.
 var _finger_lifted := false
+var help_button: Button
 var sound_button: Button
 
 var cells: Array = []
@@ -348,6 +349,8 @@ func _ready() -> void:
 	board_fx.setup(self)
 	sound_button = $VBox/ButtonRow/SoundButton
 	sound_button.toggled.connect(_on_sound_toggled)
+	help_button = $VBox/ButtonRow/HelpButton
+	help_button.pressed.connect(func(): run_mode.show_help())
 	_on_sound_toggled(sound_button.button_pressed)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
@@ -787,6 +790,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
+	run_mode.save_board()
 	# Keep this last: with no move delay (the tests) the computer replies
 	# synchronously, re-entering this function for its own move.
 	_maybe_schedule_ai()
@@ -953,6 +957,9 @@ func _visible_board() -> Array:
 	return seen
 
 func _on_sound_toggled(on: bool) -> void:
+	if run_mode != null and run_mode.profile.sound != on:
+		run_mode.profile.sound = on
+		run_mode.profile.save()
 	board_fx.sound_on = on
 	sound_button.tooltip_text = "Sound is on" if on else "Sound is off"
 
@@ -993,6 +1000,10 @@ func _take_ai_turn(token: int) -> void:
 	# In a run the round's rival may move in the computer's place (the
 	# Twins' random second mark) or change the move it picks (the Mirror).
 	var move: Dictionary = run_mode.rival_move()
+	if move.is_empty() and run_mode.ai_use_item(state):
+		return
+	if move.is_empty():
+		move = run_mode.ai_planned_move()
 	if move.is_empty():
 		move = AIPlayer.choose_move(state, ai_rng)
 	move = run_mode.adjust_ai_move(state, move)
@@ -1729,7 +1740,7 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 		"points_target": preset["target"] if preset["target"] > 0 else 5,
 		"pattern_config": config,
 		"tiles": preset.get("tiles", {}),
-		"powers": {},
+		"powers": preset.get("powers", {}),
 	}
 
 # Point the dropdown at the preset the controls add up to, or Custom.

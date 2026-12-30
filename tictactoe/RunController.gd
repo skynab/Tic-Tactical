@@ -189,6 +189,7 @@ func setup(board_owner: Main) -> void:
 	run_intro_label = $RunStartDialog/RunStartBox/RunIntroLabel
 	run_intro_label.text = _run_intro_text()
 	profile = Profile.open()
+	main.sound_button.button_pressed = profile.sound
 	run_character_option = $RunStartDialog/RunStartBox/RunCharacterRow/RunCharacterOption
 	run_character_text = $RunStartDialog/RunStartBox/RunCharacterText
 	run_tier_option = $RunStartDialog/RunStartBox/RunTierRow/RunTierOption
@@ -289,6 +290,7 @@ func reset_round_state() -> void:
 	_targeting_item = ""
 	_swap_from = -1
 	_nudge_cell = -1
+	_ai_plan = -1
 	_anchored = {}
 	# Free play's powers, the same for both sides. X is up first.
 	var each: Dictionary = {}
@@ -569,7 +571,7 @@ func on_round_ending() -> void:
 func update_run_button(in_lobby: bool) -> void:
 	if run_button == null:
 		return
-	run_button.text = "Abandon Run" if run != null else "Start Run"
+	run_button.text = "Abandon Run" if run != null else "Continue Run" if profile.has_saved_run() else "Start Run"
 	# Runs are single-player: none can start while connected to a room.
 	run_button.disabled = in_lobby and run == null
 
@@ -735,7 +737,7 @@ func _on_run_button_pressed() -> void:
 	if run != null:
 		main.layout.popup(run_abandon_dialog)
 		return
-	if main.multiplayer_enabled:
+	if main.multiplayer_enabled or resume_run():
 		return
 	run_seed_edit.text = ""
 	_fill_start_dialog()
@@ -820,12 +822,119 @@ func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 	_start_run_round()
 	main._update_mp_ui()
 
+# ---- Saving a run in progress ----
+#
+# The run is saved at every screen and after every move, with the board and the
+# state of every dice roll, so closing the game and coming back changes
+# nothing: a round going badly is still going badly.
+
+# Which of this script's variables a round in play depends on.
+const SAVED_ROUND := [
+	"_extra_placements", "_anchored", "_last_placement", "steals_left", "_ai_extra", "_twins_second",
+	"_twins_turns", "_quake_countdown", "_quake_dir", "_closing_countdown",
+]
+# And of Main's.
+const SAVED_BOARD := [
+	"board", "tiles", "bonus_armed", "current_player", "shifts_left", "round_points",
+	"claimed_patterns", "last_score_note",
+]
+# True while a saved run is being put back, when nothing should be saved.
+var _resuming := false
+
+# Save the run as it stands on `screen`: "board", "result", "rewards", "map" or
+# "node" (a shop, event or rest).
+func _save_run(screen: String) -> void:
+	if run == null or _resuming:
+		return
+	var data := {"run": run.to_save(), "screen": screen}
+	if screen == "node":
+		data["node_done"] = _node_done
+	if screen == "board":
+		data["round"] = {}
+		for field in SAVED_ROUND:
+			data["round"][field] = get(field)
+		data["board"] = {}
+		for field in SAVED_BOARD:
+			data["board"][field] = main.get(field)
+		data["dice"] = [main.rng.state, main.ai_rng.state, _quake_rng.state, _closing_rng.state]
+	profile.save_run(data)
+
+# Main calls this whenever a move has settled.
+func save_board() -> void:
+	if not main.game_over:
+		_save_run("board")
+
+# Pick up the saved run where it was left. False if there isn't one.
+func resume_run() -> bool:
+	if run != null or main.multiplayer_enabled:
+		return false
+	var data := profile.saved_run()
+	var saved := RunState.from_save(data.get("run"))
+	if saved == null:
+		profile.clear_run()
+		return false
+	_free_play_settings = main._capture_settings()
+	run = saved
+	_run_recorded = false
+	_resuming = true
+	_start_run_round(false)
+	var screen := String(data.get("screen", ""))
+	if screen == "board":
+		_restore_board(data)
+	_resuming = false
+	main._update_mp_ui()
+	match screen:
+		"board":
+			main._maybe_schedule_ai()
+		"rewards":
+			_show_rewards(run.in_elite and run.picks_left == 1)
+		"map":
+			_show_map(true)
+		"node":
+			if bool(data.get("node_done", false)):
+				_node_open = true
+				_on_node_left()
+			else:
+				_enter_node(run.current_node())
+		_:
+			if run.is_over() or not run.offers.is_empty():
+				_show_run_result(_run_token)
+			else:
+				_run_result_open = true
+				_on_run_result_closed()
+	return true
+
+func _restore_board(data: Dictionary) -> void:
+	for field in SAVED_ROUND:
+		if data["round"].has(field):
+			set(field, data["round"][field])
+	for field in SAVED_BOARD:
+		if field != "claimed_patterns" and data["board"].has(field):
+			main.set(field, data["board"][field])
+	var dice: Array = data["dice"]
+	main.rng.state = dice[0]
+	main.ai_rng.state = dice[1]
+	_quake_rng.state = dice[2]
+	_closing_rng.state = dice[3]
+	# The tiles may have changed since the round began (a wall, a bolt).
+	main._rebuild_patterns()
+	main.claimed_patterns = data["board"]["claimed_patterns"]
+	main._apply_tile_visuals()
+	main._refresh_cells()
+	main._refresh_bonus_icons()
+	main._update_shift_ui()
+	main._update_points_ui()
+	main._refresh_turn_indicator()
+	main._update_status()
+	update_run_ui()
+
 # Put a finished run into the profile (once) and say what it earned: the
 # score, anything unlocked, a new difficulty tier, a daily best.
 func _record_finished_run() -> String:
 	if _run_recorded or run == null or not run.is_over():
 		return ""
 	_run_recorded = true
+	profile.clear_run()
 	var record := profile.record_run(run)
 	profile.save()
 	var text := "\n\nScore: %d" % int(record["score"])
@@ -840,8 +949,9 @@ func _record_finished_run() -> String:
 		text += "\nNew difficulty open: %s." % RunState.TIERS[int(record["tier_up"])]["name"]
 	return text
 
-# Set up the run's current round on a fresh board.
-func _start_run_round() -> void:
+# Set up the run's current round on a fresh board, and `announce` what's
+# special about it if this is the first go at it.
+func _start_run_round(announce: bool = true) -> void:
 	_run_result_open = false
 	_reward_open = false
 	var spec: Dictionary = run.current_round()
@@ -896,8 +1006,9 @@ func _start_run_round() -> void:
 	update_run_ui()
 	main.layout.queue_fit()
 	# A replay is the same fight, so it isn't announced again.
-	if run.attempt == 0 or run.in_elite:
+	if announce and (run.attempt == 0 or run.in_elite):
 		_show_threats()
+	_save_run("board")
 
 # Leave the run (finished or abandoned) and go back to free play with the
 # settings that were in force before it started.
@@ -905,6 +1016,7 @@ func end_run() -> void:
 	if run == null:
 		return
 	run = null
+	profile.clear_run()
 	_run_token += 1
 	_run_result_open = false
 	_reward_open = false
@@ -951,6 +1063,7 @@ func on_round_over(winner: int) -> void:
 	elif winner == RunState.COMPUTER:
 		margin = int(main.round_points.get(2, 0)) - int(main.round_points.get(1, 0))
 	run.record_result(winner, margin)
+	_save_run("result")
 	# Hearts and coins have changed: show it now, not at the next round.
 	update_run_ui()
 	_run_token += 1
@@ -1075,6 +1188,7 @@ func _show_rewards(again: bool = false) -> void:
 	for i in range(run.offers.size()):
 		reward_cards.add_child(_make_reward_card(i, run.offers[i], next))
 	_reward_open = true
+	_save_run("rewards")
 	main.layout.popup(reward_dialog)
 
 # One reward card: a diagram for shape rewards, the headline, what it does,
@@ -1181,8 +1295,14 @@ func _show_map(choosing: bool) -> void:
 	if run == null:
 		return
 	_choosing = choosing
-	map_hint.text = ("The road forks. Pick where to go before the next fight."
-		if choosing else "Where you've been, and what's ahead.")
+	if choosing:
+		_save_run("map")
+	map_hint.text = "Where you've been, and what's ahead."
+	if choosing and run.round_number() == run.round_count():
+		map_hint.text = "One last stop before the boss."
+	elif choosing:
+		map_hint.text = "Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after." % [
+			run.round_number(), run.current_round()["name"]]
 	map_close_button.visible = not choosing
 	_build_map()
 	map_overlay.visible = true
@@ -1223,7 +1343,10 @@ func _on_map_node_pressed(index: int) -> void:
 		return
 	_choosing = false
 	map_overlay.visible = false
-	var node := run.choose_node(index)
+	_enter_node(run.choose_node(index))
+
+# Arrive at a stop: open its screen, or start its fight.
+func _enter_node(node: Dictionary) -> void:
 	match String(node.get("type", "")):
 		"elite":
 			_start_run_round()
@@ -1251,6 +1374,7 @@ func _open_node(kind: String, title: String, text: String, leave_text: String) -
 
 func _show_node() -> void:
 	_node_open = true
+	_save_run("node")
 	if node_dialog.visible:
 		node_dialog.reset_size()
 		node_dialog.move_to_center()
@@ -1286,6 +1410,7 @@ func _add_node_option(headline: String, detail: String, button_text: String, ena
 	node_options.add_child(row)
 
 func _open_shop() -> void:
+	_node_done = false
 	_open_node("shop", "Shop", "You have %d coins. Everything's one of a kind." % run.coins, "Leave")
 	var next := _next_fight_spec()
 	for i in range(run.shop.size()):
@@ -1578,6 +1703,7 @@ func _play_item(id: String, index: int = -1, from: int = -1, direction: String =
 			main._update_status()
 			update_items_ui()
 			main._save_online_game()
+			save_board()
 			return
 		"rotate":
 			main.board = GameLogic.rotate_board(main.board, main.grid_cols, main.tiles)
@@ -1612,6 +1738,36 @@ func _play_item(id: String, index: int = -1, from: int = -1, direction: String =
 	# spent.
 	main._resolve_board(false)
 	main._save_online_game()
+
+# Where the computer means to put the first mark of a Double Move, or -1.
+var _ai_plan := -1
+
+# Have the computer use one of its free-play items, if one would help. It's
+# still its turn afterwards, so it gets to think again: about another item, or
+# its move.
+func ai_use_item(state: Dictionary) -> bool:
+	# Half way through a double turn, just finish it.
+	if run != null or _extra_placements > 0:
+		return false
+	var use := AIPlayer.choose_item(state, _items_of(main.current_player), main.ai_rng)
+	if use.is_empty():
+		return false
+	var id := String(use["id"])
+	_ai_plan = int(use.get("then", -1))
+	main._pending_notes.append("%s used %s" % ["X" if main.current_player == 1 else "O", RunState.ITEMS[id]["name"]])
+	_play_item(id, int(use.get("index", -1)), int(use.get("from", -1)), String(use.get("dir", "")))
+	# The others settle the board, which has the computer move again.
+	if id == "double_move":
+		main._maybe_schedule_ai()
+	return true
+
+# The first mark of the Double Move the computer has just used, or {}.
+func ai_planned_move() -> Dictionary:
+	var cell := _ai_plan
+	_ai_plan = -1
+	if cell < 0 or cell >= main.board.size() or int(main.board[cell]) != 0:
+		return {}
+	return {"type": "place", "index": cell}
 
 # An item the other side of an online game has used, checked as if it were
 # picked here: only what they hold, on a target it can take.
@@ -1859,6 +2015,28 @@ func _show_rules() -> void:
 		_add_rules_text("%s: %s" % [entry["group"], entry["name"]], 18, RULE_COLORS[entry["group"]], pair)
 		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
 	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
+	main.layout.popup(rules_dialog)
+
+const HELP := [
+	["The goal", "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target."],
+	["Arrows", "Instead of placing, press an arrow beside the board to push every piece one step that way. Pieces pushed off the edge are gone. You only get a few, and an arrow usually takes your turn."],
+	["★ squares", "Place on one to earn an extra arrow."],
+	["Special tiles", "Some boards have walls, pits, ice and more. New Game lists what each one does."],
+	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
+	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
+	["Online", "Open Online play, host a game and send the link to a friend."],
+]
+
+# The ? button: how the game works, in short.
+func show_help() -> void:
+	_clear(rules_box)
+	rules_dialog.title = "How to play"
+	for part in HELP:
+		var pair := VBoxContainer.new()
+		pair.add_theme_constant_override("separation", 0)
+		rules_box.add_child(pair)
+		_add_rules_text(part[0], 19, PatternIconScript.COLOR_FILL, pair)
+		_add_rules_text(part[1], 17, Color.WHITE, pair)
 	main.layout.popup(rules_dialog)
 
 func _add_rules_text(text: String, px: int, color: Color = Color.WHITE, into: Container = rules_box) -> void:

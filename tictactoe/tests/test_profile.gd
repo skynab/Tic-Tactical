@@ -15,6 +15,7 @@ func run_all() -> Array:
 	test_finishing_a_run_unlocks_lucky_charm()
 	test_each_milestone()
 	test_tiers_climb_one_at_a_time()
+	test_a_top_tier_win_on_a_fresh_profile()
 	test_daily_bests()
 	_remove(FILE)
 	return failures
@@ -107,6 +108,13 @@ func test_each_milestone() -> void:
 	_expect_false(p.unlocks.has("gambler"), "the Gambler needs a win")
 	p.record_run(_finished_run(true))
 	_expect_true(p.unlocks.has("gambler"), "a win unlocks the Gambler")
+
+func test_a_top_tier_win_on_a_fresh_profile() -> void:
+	var profile := Profile.new()
+	var run := RunState.new(1, {"tier": RunState.TIERS.size() - 1})
+	run.round_index = run.round_count()
+	var record := profile.record_run(run)
+	_expect_eq(int(record["tier_up"]), RunState.TIERS.size() - 1, "there's no tier past the top one to open")
 
 func test_tiers_climb_one_at_a_time() -> void:
 	var p := Profile.new()

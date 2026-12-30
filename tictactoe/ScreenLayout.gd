@@ -163,6 +163,7 @@ func _apply(on: bool) -> void:
 	# right corner: the end of that line on a phone, or the screen's own corner.
 	var row: GridContainer = main.get_node("%ButtonRow")
 	_place_in_corner(main.sound_button, row if on else main, Control.PRESET_BOTTOM_RIGHT)
+	_place_in_corner(main.help_button, main, Control.PRESET_TOP_LEFT)
 	row.columns = 4 if on else 3
 	row.size_flags_horizontal = Control.SIZE_FILL
 	row.add_theme_constant_override("h_separation", 6 if on else 10)
@@ -208,9 +209,9 @@ func _place_in_corner(button: Button, parent: Node, corner: Control.LayoutPreset
 	if parent == main:
 		main.move_child(button, _side.get_index() + 1)
 		button.set_anchors_preset(corner)
-		var top := corner == Control.PRESET_TOP_RIGHT
-		button.offset_left = -MARGIN - TOUCH_HEIGHT
-		button.offset_right = -MARGIN
+		var top := corner != Control.PRESET_BOTTOM_RIGHT
+		button.offset_left = MARGIN if corner == Control.PRESET_TOP_LEFT else -MARGIN - TOUCH_HEIGHT
+		button.offset_right = button.offset_left + TOUCH_HEIGHT
 		button.offset_top = MARGIN if top else -MARGIN - TOUCH_HEIGHT
 		button.offset_bottom = button.offset_top + TOUCH_HEIGHT
 	else:

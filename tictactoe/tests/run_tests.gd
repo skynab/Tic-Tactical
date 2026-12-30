@@ -53,6 +53,7 @@ func _initialize() -> void:
 func _clear_test_profile() -> void:
 	if FileAccess.file_exists(TEST_PROFILE):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_PROFILE))
+	Profile.open(TEST_PROFILE).clear_run()
 
 # The suites run on the first idle frame rather than in _initialize: during
 # initialization the SceneTree's root window is not yet inside the tree, so

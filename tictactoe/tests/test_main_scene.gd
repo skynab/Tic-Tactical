@@ -134,7 +134,10 @@ func run_all(root: Window) -> Array:
 	test_relic_powers_in_free_play(root)
 	test_powers_against_the_computer(root)
 	test_powers_sit_out_a_run(root)
+	test_the_computer_uses_its_items(root)
+	test_help(root)
 	test_powers_in_online_games(root)
+	test_hosting_opens_a_connection(root)
 	test_power_controls(root)
 	test_presets_set_up_their_games(root)
 	test_preset_follows_the_controls(root)
@@ -162,6 +165,9 @@ func run_all(root: Window) -> Array:
 	test_rivals_are_announced(root)
 	test_every_rule_can_be_looked_up(root)
 	test_run_info_can_be_hidden(root)
+	test_a_round_survives_closing_the_game(root)
+	test_every_run_screen_can_be_resumed(root)
+	test_a_finished_run_is_not_saved(root)
 	test_banker_rival(root)
 	test_closing_in_boss_rule(root)
 	test_sudden_death_boss_rule(root)
@@ -1077,6 +1083,8 @@ func test_sound_button(root: Window) -> void:
 	main.sound_button.button_pressed = false
 	_expect_false(main.board_fx.sound_on, "the Sound button turns it off")
 	_expect_eq(main.sound_button.tooltip_text, "Sound is off", "and says so")
+	_expect_false(Profile.open(main.run_mode.profile.path).sound, "and it stays off next time")
+	main.sound_button.button_pressed = true
 	var before := root.size
 	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
 		root.size = size
@@ -2223,6 +2231,113 @@ func test_run_info_can_be_hidden(root: Window) -> void:
 	run_mode.profile.save()
 	_free_main(root, main)
 
+# Close the game and open it again, leaving what's saved.
+func _reopen(root: Window, main: Node) -> Node:
+	_free_main(root, main)
+	var again: Node = (load("res://Main.tscn") as PackedScene).instantiate()
+	root.add_child(again)
+	again.ai_move_delay = 0.0
+	return again
+
+# Every boss rule and rival, part way through a round: the round picked up again
+# has to be the same one, and go on exactly as it would have.
+func test_a_round_survives_closing_the_game(root: Window) -> void:
+	for twist in [["", "quake"], ["", "closing"], ["", "fog"], ["twins", ""], ["thief", ""], ["hoarder", ""]]:
+		var main := _with_twist(root, twist[0], twist[1])
+		main.run_mode.run.apply_reward({"type": "relic", "id": "anchor"})
+		main.run_mode.run.apply_reward({"type": "item", "id": "eraser"})
+		for i in range(2):
+			if not main.game_over:
+				main._on_cell_pressed(_quiet_cell(main))
+		if main.game_over:
+			failures.append("%s: the round ended too soon to test" % str(twist))
+			_free_main(root, main)
+			continue
+		var before := _round_state(main)
+		# What would come next, played out on a copy of the same save.
+		var file: PackedByteArray = FileAccess.get_file_as_bytes(main.run_mode.profile.run_path())
+		var cell := _quiet_cell(main)
+		main._on_cell_pressed(cell)
+		var after := _round_state(main)
+		var out := FileAccess.open(main.run_mode.profile.run_path(), FileAccess.WRITE)
+		out.store_buffer(file)
+		out.close()
+		main = _reopen(root, main)
+		_expect_eq(main.run_mode.run_button.text, "Continue Run", "a saved run should be on offer")
+		main.run_mode.run_button.pressed.emit()
+		_expect_eq(_round_state(main), before, "%s: the round should come back as it was" % str(twist))
+		main._on_cell_pressed(cell)
+		_expect_eq(_round_state(main), after, "%s: and go on as it would have" % str(twist))
+		main.run_mode.end_run()
+		_free_main(root, main)
+
+# An open cell that completes nothing for you, so the round goes on.
+func _quiet_cell(main: Node) -> int:
+	var found := -1
+	for i in range(main.board.size()):
+		if int(main.board[i]) != 0 or not GameLogic.is_open(main.tiles, i):
+			continue
+		found = i
+		var scores := false
+		for p in main.win_patterns:
+			var cells: Array = p["cells"]
+			if cells.has(i) and cells.all(func(c): return int(c) == i or int(main.board[c]) == 1):
+				scores = true
+		if not scores:
+			return i
+	return found
+
+func _round_state(main: Node) -> String:
+	var run_mode: Node = main.run_mode
+	return str([main.board, main.tiles, main.round_points, main.shifts_left, main.current_player, main.bonus_armed,
+		main.claimed_patterns, main.win_patterns.size(), run_mode.rival, run_mode.boss_rule, run_mode._quake_countdown,
+		run_mode._quake_dir, run_mode._closing_countdown, run_mode._twins_turns, run_mode._extra_placements,
+		run_mode.steals_left, run_mode._anchored, run_mode.run.to_save()])
+
+func test_every_run_screen_can_be_resumed(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main._end_round(RunState.PLAYER)
+	var offers := str(main.run_mode.run.offers)
+	main = _reopen(root, main)
+	_expect_true(main.run_mode.resume_run(), "a run can be left on the reward screen")
+	_expect_true(main.run_mode._reward_open, "and comes back to it")
+	_expect_eq(str(main.run_mode.run.offers), offers, "with the same rewards")
+	main.run_mode._skip_reward()
+	main = _reopen(root, main)
+	main.run_mode.resume_run()
+	_expect_true(main.run_mode._choosing and main.run_mode.map_overlay.visible, "the map comes back")
+	main.run_mode.run.coins = 50
+	_pick(main, "shop")
+	main.run_mode._on_buy(0)
+	var coins: int = main.run_mode.run.coins
+	main = _reopen(root, main)
+	main.run_mode.resume_run()
+	_expect_true(main.run_mode._node_open, "the shop comes back")
+	_expect_true(main.run_mode.run.coins == coins and main.run_mode.run.shop[0]["sold"], "with what you bought still bought")
+	main.run_mode._on_node_left()
+	_expect_eq(main.run_mode.run.round_number(), 2, "and leads on to the next fight")
+	main._end_round(RunState.COMPUTER)
+	var hearts: int = main.run_mode.run.hearts
+	main = _reopen(root, main)
+	main.run_mode.resume_run()
+	_expect_eq(main.run_mode.run.hearts, hearts, "a lost round stays lost")
+	_expect_eq(main.run_mode.run.attempt, 1, "and is played again")
+	main.run_mode.end_run()
+	_expect_eq(main.run_mode.run_button.text, "Start Run", "an abandoned run is gone")
+	_free_main(root, main)
+
+func test_a_finished_run_is_not_saved(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	main.run_mode.run.hearts = 1
+	main._end_round(RunState.COMPUTER)
+	_expect_true(main.run_mode.run.is_over(), "the run is lost")
+	_expect_false(main.run_mode.profile.has_saved_run(), "and can't be picked up again")
+	var junk := FileAccess.open(main.run_mode.profile.run_path(), FileAccess.WRITE)
+	junk.store_string("not a saved run at all")
+	junk.close()
+	_expect_false(main.run_mode.profile.has_saved_run(), "a file that isn't a run is ignored")
+	_free_main(root, main)
+
 # The boss has the most extra shapes; the warning and panel have to fit both
 # layouts, with the board still easy to tap.
 func test_threat_warning_fits_the_boss(root: Window) -> void:
@@ -2562,6 +2677,60 @@ func test_powers_against_the_computer(root: Window) -> void:
 	_expect_false((main.run_mode.items_row.get_child(0) as Button).disabled, "with your Eraser ready")
 	_free_main(root, main)
 
+# Each item on a board where using it is plainly right: X (you) threatens to
+# win two ways or O can win with it.
+func test_the_computer_uses_its_items(root: Window) -> void:
+	for case in [
+			# id, board before your move, your cell, what to check
+			["eraser", [1, 0, 0, 0, 2, 0, 1, 0, 2], 2, "a fork"],
+			["double_move", [1, 0, 0, 0, 2, 0, 0, 0, 0], 8, "two marks to win"],
+			["convert", [2, 0, 1, 0, 2, 0, 1, 0, 0], 8, "taking the winning cell"],
+		]:
+		var main := _make_main(root)
+		_select_opponent(main, main.Opponent.HARD)
+		main._show_powers({case[0]: 1})
+		main.shift_limit_spin.value = 0
+		main.bonus_option.select(main.bonus_option.get_item_index(main.BonusMode.OFF))
+		main._on_restart_pressed()
+		main.board = case[1].duplicate()
+		main._refresh_cells()
+		main._on_cell_pressed(case[2])
+		_expect_eq(int(main.run_mode._items_of(2).get(case[0], 0)), 0, "the computer should use its %s: %s" % [case[0], case[3]])
+		_expect_true(main.current_player == 1 or main.game_over, "and then finish its turn")
+		_expect_eq(int(main.run_mode._items_of(1).get(case[0], 0)), 1, "leaving you yours")
+		_free_main(root, main)
+	# Whole games with every item, to see that none of them gets it stuck.
+	for level in [1, 2, 3]:
+		var main := _make_main(root)
+		_select_opponent(main, [main.Opponent.EASY, main.Opponent.MEDIUM, main.Opponent.HARD][level - 1])
+		_pick_preset(main, "Chaos")
+		main._show_powers({"eraser": 1, "double_move": 1, "rotate": 1, "convert": 1, "pin": 1, "swap": 1, "nudge": 1})
+		main._on_restart_pressed()
+		for turn in range(60):
+			if main.game_over:
+				break
+			_expect_eq(main.current_player, 1, "level %d: the computer should have finished its turn" % level)
+			var cell := _quiet_cell(main)
+			if cell < 0:
+				break
+			main._on_cell_pressed(cell)
+		var used := 7
+		for id in main.run_mode._items_of(2):
+			used -= 1
+		_expect_true(used > 0, "level %d should use some of its items" % level)
+		_free_main(root, main)
+
+func test_help(root: Window) -> void:
+	for size in [_design_viewport(), Vector2(ScreenLayout.COMPACT_SIZE)]:
+		var main := _make_main(root)
+		root.size = Vector2i(size)
+		main.layout.queue_fit()
+		main.help_button.pressed.emit()
+		_expect_true(main.run_mode.rules_dialog.visible, "the ? button should open How to Play")
+		_expect_true(main.run_mode.rules_dialog.size.y <= size.y, "and it should fit the screen")
+		_free_main(root, main)
+	root.size = Vector2i(_design_viewport())
+
 func test_powers_sit_out_a_run(root: Window) -> void:
 	var main := _with_powers(root, {"eraser": 2, "wraparound": 1})
 	main.run_mode.start_run(1)
@@ -2603,6 +2772,20 @@ func test_powers_in_online_games(root: Window) -> void:
 	_disconnect(guest)
 	_free_main(root, guest)
 	_free_main(root, host)
+
+# There's no relay to answer here, but the socket has to get as far as trying,
+# and give up in the end.
+func test_hosting_opens_a_connection(root: Window) -> void:
+	var before := OS.get_environment(Multiplayer.RELAY_VARIABLE)
+	OS.set_environment(Multiplayer.RELAY_VARIABLE, "ws://localhost:9")
+	var main := _make_main(root)
+	main._on_host_pressed()
+	_expect_eq(Multiplayer.state, Multiplayer.ConnState.CONNECTING, "hosting should start connecting")
+	_expect_true(Multiplayer._ws != null and Multiplayer.is_processing(), "with a socket that's being polled")
+	Multiplayer._process(Multiplayer.CONNECT_TIMEOUT + 1.0)
+	_expect_eq(Multiplayer.state, Multiplayer.ConnState.IDLE, "and give up once it's taken too long")
+	OS.set_environment(Multiplayer.RELAY_VARIABLE, before)
+	_free_main(root, main)
 
 func test_power_controls(root: Window) -> void:
 	var main := _make_main(root)
@@ -2915,6 +3098,8 @@ func _at_first_fork(root: Window, seed_value: int = 1) -> Node:
 # Pick the fork's stop of `kind`, returning its index or -1.
 func _pick(main: Node, kind: String) -> int:
 	var nodes: Array = main.run_mode.run.fork_nodes()
+	# Whichever lane the test came by, let it lead there.
+	main.run_mode.run.map[main.run_mode.run.layer].erase("from")
 	for j in range(nodes.size()):
 		if String(nodes[j]["type"]) == kind:
 			main.run_mode._on_map_node_pressed(j)
@@ -2943,6 +3128,17 @@ func test_the_fork_shows_the_map(root: Window) -> void:
 	main.run_mode._show_map(false)
 	_expect_eq(main.run_mode.map_road.stops[1].map(func(icon): return icon.state), ["missed", "here", "missed"],
 		"the map should show the way you went")
+	_expect_eq(main.run_mode.map_road.stops[2].map(func(icon): return icon.state), ["missed", "ahead", "missed"],
+		"and that it leads to the fight in the same lane")
+	_expect_eq(main.run_mode.map_road.stops[3].filter(func(icon): return icon.state == "missed").size(), 1,
+		"with one of the stops after it out of reach")
+	# As wide as it is on a phone, where there's least room.
+	main.run_mode.map_road.size = Vector2(ScreenLayout.COMPACT_SIZE.x - 50, 800)
+	main.run_mode.map_road._place()
+	for icon in main.run_mode.map_road._names:
+		var label: Label = main.run_mode.map_road._names[icon]
+		var width := label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+		_expect_true(label.position.x + width <= main.run_mode.map_road.size.x + 1.0, "%s should fit on the map" % label.text)
 	_expect_true(main.run_mode.run_hearts_label.text.contains("coins"), "the run bar should show your coins")
 	_free_main(root, main)
 
@@ -3175,7 +3371,7 @@ func _go_to_next_fight(main: Node) -> void:
 	if main.run_mode.run == null or not main.run_mode.run.at_fork():
 		return
 	var nodes: Array = main.run_mode.run.fork_nodes()
-	for j in range(nodes.size()):
+	for j in main.run_mode.run.open_stops():
 		if String(nodes[j]["type"]) != "elite":
 			main.run_mode._on_map_node_pressed(j)
 			main.run_mode._on_node_left()
@@ -3228,6 +3424,8 @@ func _make_main(root: Window) -> Node:
 	root.size = Vector2i(_design_viewport())
 	var scene: PackedScene = load("res://Main.tscn")
 	var main: Node = scene.instantiate()
+	# A run an earlier test left part way through isn't this one's to continue.
+	Profile.open().clear_run()
 	root.add_child(main)
 	main.ai_move_delay = 0.0
 	return main

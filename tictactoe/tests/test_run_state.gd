@@ -48,6 +48,7 @@ func run_all() -> Array:
 	test_bargains()
 	# The map and economy
 	test_map_layout()
+	test_roads_branch()
 	test_wins_pay_coins()
 	test_knight_is_cheap_in_runs()
 	test_loss_damage_scales()
@@ -461,29 +462,35 @@ func test_rivals_and_boss_rules_are_dealt() -> void:
 	var dealt: Array = []
 	for i in range(RunState.ROUNDS.size()):
 		var spec: Dictionary = RunState.ROUNDS[i]
-		var rival := run.rival_for(spec)
+		_expect_eq(run.rival_for(spec), "", "%s: nobody's waiting until you pick a road" % spec["name"])
+		var here: Array = run.map[2 * i].get("rivals", [])
 		if String(spec.get("rival", "")) == "random":
-			_expect_true(RunState.RIVALS.has(rival), "%s should get a rival" % spec["name"])
-			dealt.append(rival)
+			_expect_eq(here.size(), RunState.LANES, "%s should have a rival in each lane" % spec["name"])
+			var unique: Dictionary = {}
+			for r in here:
+				_expect_true(RunState.RIVALS.has(r), "%s's rivals should be real" % spec["name"])
+				_expect_false(dealt.has(r), "%s shouldn't repeat a rival from the fight before" % spec["name"])
+				unique[r] = true
+			_expect_eq(unique.size(), here.size(), "and all different")
+			dealt = here
 		else:
-			_expect_eq(rival, "", "%s shouldn't get a rival" % spec["name"])
+			_expect_eq(here, [], "%s shouldn't get a rival" % spec["name"])
 		if String(spec.get("boss_rule", "")) == "random":
 			_expect_true(RunState.BOSS_RULES.has(run.boss_rule_for(spec)), "%s should get a boss rule" % spec["name"])
-	var unique: Dictionary = {}
-	for r in dealt:
-		unique[r] = true
-	_expect_eq(unique.size(), dealt.size(), "no two rounds should share a rival")
 
 func test_twists_are_seeded() -> void:
-	_expect_eq(str(RunState.new(42).rivals), str(RunState.new(42).rivals), "the same seed deals the same rivals")
+	_expect_eq(str(RunState.new(42).map), str(RunState.new(42).map), "the same seed deals the same rivals")
 	var deals: Dictionary = {}
 	for s in range(1, 11):
-		deals[str(RunState.new(s).rivals) + str(RunState.new(s).boss_rules)] = true
+		deals[str(RunState.new(s).map) + str(RunState.new(s).boss_rules)] = true
 	_expect_true(deals.size() > 1, "different seeds should deal different twists")
 
 func test_describe_mentions_the_twists() -> void:
 	var run := RunState.new(5)
 	var mid: Dictionary = RunState.ROUNDS[1]
+	_expect_true(run.describe(mid).contains("depends on the road"), "before you pick, the preview should say it's open")
+	_win(run)
+	run.choose_node(0)
 	var rival: String = run.rival_for(mid)
 	_expect_true(run.describe(mid).contains(String(RunState.RIVALS[rival]["name"])),
 		"the preview should name the rival: %s" % run.describe(mid))
@@ -567,7 +574,7 @@ func test_map_layout() -> void:
 			continue
 		var fork: Array = RunState.FORKS[i / 2]
 		var nodes: Array = layer["nodes"]
-		_expect_eq(nodes.size(), mini(RunState.FORK_SIZE, fork.size()), "fork %d's size" % (i / 2))
+		_expect_eq(nodes.size(), RunState.LANES, "fork %d should have a stop in each lane" % (i / 2))
 		var kinds: Array = []
 		for node in nodes:
 			kinds.append(String(node["type"]))
@@ -585,6 +592,34 @@ func test_map_layout() -> void:
 		unique[e] = true
 	_expect_eq(unique.size(), events.size(), "no event should turn up twice in a run")
 	_expect_eq(str(RunState.new(3).map), str(run.map), "the same seed lays out the same road")
+
+# Every road, on a lot of seeds: you always have a choice, where it leads
+# depends on where you've been, and there's a way to rest before the boss.
+func test_roads_branch() -> void:
+	for s in range(1, 41):
+		var run := RunState.new(s)
+		var narrowed := false
+		for k in range(RunState.ROUNDS.size() - 1):
+			_win(run)
+			var open := run.open_stops()
+			_expect_true(open.size() >= 2, "seed %d: every fork is a choice" % s)
+			if k > 0:
+				_expect_eq(open.size(), 2, "seed %d: after the first, you can't get to every stop" % s)
+				narrowed = true
+				for lane in range(RunState.LANES):
+					if not open.has(lane):
+						_expect_eq(run.choose_node(lane), {}, "seed %d: a stop you can't reach can't be picked" % s)
+						_expect_false(run.road()[run.layer].has(lane), "and it isn't on your road")
+			_expect_true(open.any(func(j): return run.fork_nodes()[j]["type"] != "elite"), "seed %d: an elite is never forced on you" % s)
+			if k == RunState.ROUNDS.size() - 2:
+				_expect_true(open.any(func(j): return run.fork_nodes()[j]["type"] == "rest"), "seed %d: you can always rest before the boss" % s)
+			var pick: int = open[s % open.size()]
+			var ahead: Dictionary = run.map[run.layer + 1]
+			run.choose_node(pick)
+			run.finish_node()
+			if ahead.has("rivals"):
+				_expect_eq(run.rival_for(RunState.ROUNDS[k + 1]), ahead["rivals"][pick], "seed %d: your lane decides the rival" % s)
+		_expect_true(narrowed and run.layer == run.map.size() - 1, "seed %d: every road ends at the boss" % s)
 
 func test_wins_pay_coins() -> void:
 	var run := RunState.new(1)
@@ -635,6 +670,8 @@ func _at_elite_fork(seed_value: int) -> RunState:
 	run.choose_node(0)
 	run.finish_node()
 	_win(run)
+	# Whichever lane that was, let it lead to the elite.
+	run.map[run.layer].erase("from")
 	return run
 
 func _elite_index(run: RunState) -> int:

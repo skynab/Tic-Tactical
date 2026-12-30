@@ -20,6 +20,9 @@ func _initialize() -> void:
 func _clear_profile() -> void:
 	if FileAccess.file_exists(profile_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(profile_path))
+	var run_path := profile_path.get_basename() + "_run.dat"
+	if FileAccess.file_exists(run_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(run_path))
 
 func _run() -> void:
 	main = load("res://Main.tscn").instantiate()

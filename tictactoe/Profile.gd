@@ -45,6 +45,8 @@ var daily: Dictionary = {}
 # Whether to show a run's info on the board screen: "show", "hide", or "" to
 # show it wherever there's room.
 var run_info: String = ""
+# Whether the game's sounds are on.
+var sound: bool = true
 
 # The profile file this session should use.
 static func session_path() -> String:
@@ -71,6 +73,7 @@ static func open(file: String = "") -> Profile:
 	var saved_daily: Variant = cfg.get_value(SECTION, "daily", {})
 	profile.daily = (saved_daily as Dictionary).duplicate() if saved_daily is Dictionary else {}
 	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
+	profile.sound = bool(cfg.get_value(SECTION, "sound", true))
 	return profile
 
 func save() -> Error:
@@ -84,7 +87,48 @@ func save() -> Error:
 	cfg.set_value(SECTION, "tier_unlocked", tier_unlocked)
 	cfg.set_value(SECTION, "daily", daily)
 	cfg.set_value(SECTION, "run_info", run_info)
+	cfg.set_value(SECTION, "sound", sound)
 	return cfg.save(path)
+
+# ---------------------------------------------------------------------------
+# The run in progress
+# ---------------------------------------------------------------------------
+#
+# Kept in a file of its own beside the profile, written after every move, so
+# closing the game doesn't lose the run. Raise RUN_VERSION when a change to the
+# game means an older save can't be played on; it's then ignored.
+
+const RUN_VERSION := 1
+
+func run_path() -> String:
+	return path.get_basename() + "_run.dat"
+
+func has_saved_run() -> bool:
+	return not saved_run().is_empty()
+
+func save_run(data: Dictionary) -> void:
+	var file := FileAccess.open(run_path(), FileAccess.WRITE)
+	if file != null:
+		file.store_var({"version": RUN_VERSION, "run": data})
+		file.close()
+
+# What `save_run` was last given, or {} if there's nothing that can be used.
+func saved_run() -> Dictionary:
+	if not FileAccess.file_exists(run_path()):
+		return {}
+	var file := FileAccess.open(run_path(), FileAccess.READ)
+	# It starts with the length of what follows; if that's off, it was cut short.
+	if file == null or file.get_length() < 8 or file.get_32() != file.get_length() - 4:
+		return {}
+	file.seek(0)
+	var data: Variant = file.get_var()
+	if not data is Dictionary or data.get("version") != RUN_VERSION or not data.get("run") is Dictionary:
+		return {}
+	return data["run"]
+
+func clear_run() -> void:
+	if FileAccess.file_exists(run_path()):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(run_path()))
 
 # ---------------------------------------------------------------------------
 # What's open
@@ -145,7 +189,8 @@ func record_run(run: RunState) -> Dictionary:
 			unlocked.append(m)
 	var tier_up := -1
 	if won and run.tier >= tier_unlocked and tier_unlocked < RunState.TIERS.size() - 1:
-		tier_unlocked = run.tier + 1
+		# (A saved run can outrank a profile that has been reset since.)
+		tier_unlocked = mini(run.tier + 1, RunState.TIERS.size() - 1)
 		tier_up = tier_unlocked
 	var day_best := false
 	if run.daily_key != "" and score > daily_best(run.daily_key):

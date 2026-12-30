@@ -12,11 +12,16 @@ const MapIconScript = preload("res://MapIcon.gd")
 const PATH_AHEAD := Color(0.46, 0.46, 0.56)
 const PATH_MISSED := Color(0.27, 0.27, 0.33)
 const LABEL_WIDTH := 190.0
+# Kept clear on the right, for the names beside the last lane.
+const NAME_ROOM := 44.0
 
 # Every stop, one Array of icons per layer of the map.
 var stops: Array = []
 var _run: RunState
+# A stop -> the Label naming it.
 var _names: Dictionary = {}
+# The lanes of each layer still in play (RunState.road).
+var lanes: Array = []
 
 func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: int) -> void:
 	for child in get_children():
@@ -25,11 +30,28 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 	_run = run
 	stops = []
 	_names = {}
+	lanes = run.road()
+	var small_px := maxi(13, int(text_px * 0.85))
 	custom_minimum_size.y = step * run.map.size()
 	for i in range(run.map.size()):
 		var layer: Dictionary = run.map[i]
 		var icons: Array = []
-		if String(layer["kind"]) == "fight":
+		if String(layer["kind"]) == "fight" and layer.has("rivals"):
+			var k := int(layer["round"])
+			for j in range(layer["rivals"].size()):
+				var state := "ahead"
+				if not lanes[i].has(j):
+					state = "missed"
+				elif k < run.round_index:
+					state = "done"
+				elif i == run.layer:
+					state = "here"
+				var rival: Dictionary = RunState.RIVALS[layer["rivals"][j]]
+				var icon := _add_stop("fight", state, icon_px, "Round %d: %s\n%s: %s" % [
+					k + 1, RunState.ROUNDS[k]["name"], rival["name"], rival["text"]])
+				icons.append(icon)
+				_add_name(icon, String(rival["name"]).trim_prefix("The "), state, small_px)
+		elif String(layer["kind"]) == "fight":
 			var k := int(layer["round"])
 			var boss := k == RunState.ROUNDS.size() - 1
 			var state := "ahead"
@@ -38,19 +60,9 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 			elif i == run.layer:
 				state = "here"
 			var title := String(RunState.ROUNDS[k]["name"])
-			icons.append(_add_stop("boss" if boss else "fight", state, icon_px, "Round %d: %s" % [k + 1, title]))
-			var label := Label.new()
-			label.text = title.trim_prefix("Boss: ")
-			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			label.size = Vector2(LABEL_WIDTH, icon_px)
-			label.add_theme_font_size_override("font_size", text_px)
-			label.add_theme_color_override("font_color", MapIconScript.GOLD if state == "here"
-				else Color(0.55, 0.55, 0.62) if state == "done" else Color(0.86, 0.86, 0.92))
-			# The path passes behind the name.
-			label.add_theme_color_override("font_outline_color", Color(0.11, 0.11, 0.15))
-			label.add_theme_constant_override("outline_size", 8)
-			add_child(label)
-			_names[i] = label
+			var icon := _add_stop("boss" if boss else "fight", state, icon_px, "Round %d: %s" % [k + 1, title])
+			icons.append(icon)
+			_add_name(icon, title.trim_prefix("Boss: "), state, text_px)
 		else:
 			var picked := int(layer["picked"])
 			var nodes: Array = layer["nodes"]
@@ -58,7 +70,7 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 				var state := "ahead"
 				if j == picked:
 					state = "here" if i == run.layer else "done"
-				elif picked >= 0 or i < run.layer:
+				elif not lanes[i].has(j):
 					state = "missed"
 				elif choosing and i == run.layer:
 					state = "open"
@@ -69,6 +81,23 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 				icons.append(icon)
 		stops.append(icons)
 	_place()
+
+# Write a fight's name beside it: the round's, or the rival's in its lane.
+func _add_name(icon: Button, text: String, state: String, px: int) -> void:
+	var label := Label.new()
+	label.text = text
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.size = Vector2(LABEL_WIDTH, icon.custom_minimum_size.y)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", px)
+	label.add_theme_color_override("font_color", MapIconScript.GOLD if state == "here"
+		else Color(0.55, 0.55, 0.62) if state == "done"
+		else Color(0.4, 0.4, 0.46) if state == "missed" else Color(0.86, 0.86, 0.92))
+	# The path passes behind the name.
+	label.add_theme_color_override("font_outline_color", Color(0.11, 0.11, 0.15))
+	label.add_theme_constant_override("outline_size", 8)
+	add_child(label)
+	_names[icon] = label
 
 func _add_stop(kind: String, state: String, px: int, tip: String) -> Button:
 	var icon := Button.new()
@@ -81,7 +110,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_place()
 
-# Fights go up the middle and each fork's stops spread out across the road, all
+# The first fight and the boss are in the middle and the lanes between them spread
+# out across the road, all
 # nudged off the grid a little (the same way every time for a given run) so it
 # looks like a path and not a table.
 func _place() -> void:
@@ -95,19 +125,27 @@ func _place() -> void:
 		for j in range(row.size()):
 			var icon: Button = row[j]
 			var px: Vector2 = icon.custom_minimum_size
-			var x := size.x * (j + 0.5) / row.size() + rng.randf_range(-0.03, 0.03) * size.x
+			var x := (size.x - NAME_ROOM) * ((j + 0.5) / row.size() + rng.randf_range(-0.03, 0.03))
 			var slack := maxf(0.0, step - px.y - 6.0) / 2
 			var y := size.y - step * (i + 0.5) + rng.randf_range(-slack, slack)
 			icon.position = Vector2(x, y) - px / 2
-			if _names.has(i):
-				_names[i].position = icon.position + Vector2(px.x + 10, 0)
+			if _names.has(icon):
+				_names[icon].position = icon.position + Vector2(px.x + 8, 0)
 	queue_redraw()
 
 func _draw() -> void:
 	for i in range(stops.size() - 1):
-		for from in stops[i]:
-			for to in stops[i + 1]:
-				_draw_path(from, to)
+		for a in range(stops[i].size()):
+			for b in range(stops[i + 1].size()):
+				if _leads_on(i, a, b):
+					_draw_path(stops[i][a], stops[i + 1][b])
+
+# Whether there's a path from stop `a` of layer `i` to stop `b` of the next.
+func _leads_on(i: int, a: int, b: int) -> bool:
+	var next: Dictionary = _run.map[i + 1]
+	if next.has("from"):
+		return next["from"][a].has(b)
+	return a == b or not next.has("rivals")
 
 func _draw_path(from: Button, to: Button) -> void:
 	var a := from.position + from.size / 2

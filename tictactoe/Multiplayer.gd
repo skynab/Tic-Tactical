@@ -89,6 +89,8 @@ var _ws: WebSocketPeer = null
 var _request: Dictionary = {}
 var _retries := 0
 var _timer := 0.0
+# How much longer the socket has to open.
+var _opening := 0.0
 # Why we're leaving, for `ended`.
 var _reason := ""
 # A room to join as soon as we're out of this one.
@@ -195,12 +197,12 @@ func _start(request: Dictionary) -> void:
 
 func _open_socket() -> bool:
 	_ws = WebSocketPeer.new()
-	_ws.handshake_timeout = CONNECT_TIMEOUT
 	_ws.inbound_buffer_size = BUFFER_SIZE
 	_ws.outbound_buffer_size = BUFFER_SIZE
 	if _ws.connect_to_url(relay_url()) != OK:
 		_ws = null
 		return false
+	_opening = CONNECT_TIMEOUT
 	set_process(true)
 	return true
 
@@ -225,6 +227,12 @@ func _process(delta: float) -> void:
 	var ws := _ws
 	ws.poll()
 	match ws.get_ready_state():
+		WebSocketPeer.STATE_CONNECTING:
+			_opening -= delta
+			if _opening <= 0.0:
+				ws.close()
+				_on_closed(-1, "")
+				return
 		WebSocketPeer.STATE_OPEN:
 			if not _request.is_empty():
 				_send_envelope(_request)

@@ -4,6 +4,7 @@ extends Button
 #   sound — the speaker that turns the sound on and off, with a red slash
 #           through it when it's off
 #   map   — the folded map that opens a run's road
+#   help  — the question mark that opens How to Play
 
 const COLOR := Color(0.82, 0.82, 0.9)
 const PAPER := Color(0.93, 0.8, 0.55)
@@ -30,6 +31,8 @@ func _draw() -> void:
 			_draw_speaker(unit)
 		"map":
 			_draw_map(unit)
+		"help":
+			_draw_question(unit)
 
 func _draw_speaker(unit: float) -> void:
 	var color := COLOR if button_pressed else COLOR.darkened(0.35)
@@ -39,6 +42,15 @@ func _draw_speaker(unit: float) -> void:
 		draw_arc(Vector2(0.12, 0) * unit, r * unit, -PI / 4, PI / 4, 16, color, 0.17 * unit, true)
 	if not button_pressed:
 		draw_line(Vector2(-0.95, 0.95) * unit, Vector2(0.95, -0.95) * unit, SLASH, 0.24 * unit, true)
+
+func _draw_question(unit: float) -> void:
+	var line := PackedVector2Array()
+	for n in range(17):
+		line.append((Vector2(0, -0.42) + Vector2.from_angle(PI + n * PI * 1.42 / 16) * 0.46) * unit)
+	line.append(Vector2(0, 0.22) * unit)
+	line.append(Vector2(0, 0.42) * unit)
+	draw_polyline(line, COLOR, 0.24 * unit, true)
+	draw_circle(Vector2(0, 0.82) * unit, 0.17 * unit, COLOR, true, -1.0, true)
 
 func _draw_map(unit: float) -> void:
 	# Three folded panels, a dotted trail and an X at the end of it.

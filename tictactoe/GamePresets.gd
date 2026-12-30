@@ -14,6 +14,8 @@ class_name GamePresets
 #   target          — points needed to win, or 0 for "first win condition"
 #   shapes          — the win conditions that count: kind -> points
 #   tiles           — (optional) special tiles to scatter: kind -> how many
+#   powers          — (optional) bonus powers for both sides: item id -> how
+#                     many each, relic id -> 1
 const LIST := [
 	{
 		"name": "Classic",
@@ -75,6 +77,22 @@ const LIST := [
 		"rows": 5, "cols": 5, "k": 4,
 		"arrows": 3, "stars": "corners", "target": 10,
 		"shapes": {"l_shape": 2, "t_shape": 2, "x_cross": 3, "ring": 4, "knight": 3},
+	},
+	{
+		"name": "Chaos",
+		"text": "Nothing stays put. Pieces wrap round the edges, and everyone has a Swap, a Rotate and two Nudges.",
+		"rows": 5, "cols": 5, "k": 4,
+		"arrows": 5, "stars": "random", "target": 10,
+		"shapes": {"line": 4, "square": 2, "diamond": 2},
+		"powers": {"swap": 1, "rotate": 1, "nudge": 2, "wraparound": 1},
+	},
+	{
+		"name": "Heist",
+		"text": "Few arrows, but you can erase or take each other's marks, and bolt down your own.",
+		"rows": 4, "cols": 4, "k": 4,
+		"arrows": 1, "stars": "off", "target": 7,
+		"shapes": {"line": 4, "square": 2, "l_shape": 2},
+		"powers": {"eraser": 1, "convert": 1, "pin": 1, "anchor": 1},
 	},
 	{
 		"name": "Five in a Row",
