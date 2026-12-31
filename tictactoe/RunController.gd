@@ -2074,6 +2074,8 @@ func update_items_ui() -> void:
 func relayout() -> void:
 	update_items_ui()
 	if run == null:
+		# The layout has resized its text, so lay it out again.
+		_free_shown = ""
 		update_free_shapes()
 		return
 	if map_overlay.visible:
@@ -2350,15 +2352,14 @@ func _add_rules_text(text: String, px: int, color: Color = Color.WHITE, into: Co
 func _update_shapes_panel() -> void:
 	if run != null:
 		var spec: Dictionary = run.current_round()
-		var compact: bool = main.layout != null and main.layout.compact
-		shapes_panel.get_theme_stylebox("panel").set_content_margin_all(4 if compact else 8)
-		var px := 26 if compact else 30
-		_fill_shapes(you_shapes, _shape_points(run.player_shape_config(spec)), px, 17, false, false)
-		_fill_shapes(cpu_shapes, _shape_points(run.computer_shape_config(spec)), px, 17, true, false)
+		var yours := _shape_points(run.player_shape_config(spec))
+		var theirs := _shape_points(run.computer_shape_config(spec))
 		_set_shapes_caption("You", Main.CellScript.color_x)
 		cpu_shapes.get_parent().visible = true
 		_free_shown = ""
-		_center_shapes()
+		_lay_out_shapes(func(icon_px: int, text_px: int):
+			_fill_shapes(you_shapes, yours, icon_px, text_px, false, false)
+			_fill_shapes(cpu_shapes, theirs, icon_px, text_px, true, false))
 	else:
 		update_free_shapes()
 	show_info(main.layout == null or not main.layout.build_folded)
@@ -2367,11 +2368,15 @@ func _update_shapes_panel() -> void:
 var _free_shown := ""
 # With no more shapes than this, there's room for their names.
 const FREE_NAMES_MAX := 3
-# On a phone, more shapes than FREE_ROW_MAX wrap onto a second row. A board
-# with this many rows needs that height, so there they're drawn small enough
-# to stay on one.
-const FREE_ROW_MAX := 6
-const FREE_TIGHT_ROWS := 6
+# The sizes the panel's shapes can be drawn at, largest first, as [diagram,
+# text, space between shapes, whether there's a caption]. It takes the first
+# that gets everything on one line. The largest is for a wide screen, and the
+# smallest are for a phone: a side panel has height to spare for a second line.
+const SHAPE_SIZES := [[30, 17, 12, true], [26, 17, 10, true], [24, 15, 8, true], [22, 14, 6, true],
+	[22, 13, 6, false], [20, 13, 4, false]]
+# Between your shapes and the computer's when they share a line.
+const SIDES_GAP := 18
+const CAPTION_WIDTH := 42
 
 # The same panel in free play: one row, since both sides score the same shapes.
 # When the first shape made wins, what they're worth makes no difference, so
@@ -2381,49 +2386,86 @@ func update_free_shapes() -> void:
 		return
 	var points := _free_points()
 	var compact: bool = main.layout != null and main.layout.compact
-	var tight: bool = compact and points.size() > FREE_ROW_MAX and main.grid_rows >= FREE_TIGHT_ROWS
-	var shown := str([points, main.win_mode, main.win_length, compact, tight])
+	var shown := str([points, main.win_mode, main.win_length, compact])
 	if shown == _free_shown:
 		return
 	_free_shown = shown
-	shapes_panel.get_theme_stylebox("panel").set_content_margin_all(4 if compact else 8)
 	_set_shapes_caption("Avoid" if main.is_notakto() else "Shapes", Color(0.75, 0.75, 0.82))
-	you_shapes.get_parent().get_node("Caption").visible = not tight
-	you_shapes.add_theme_constant_override("h_separation", 6 if tight else 12)
 	cpu_shapes.get_parent().visible = false
 	var scored: bool = main.win_mode == Main.WinMode.POINTS
-	_fill_shapes(you_shapes, points, 22 if tight else (26 if compact else 30), 13 if tight else 17, false, false)
-	_name_free_shapes(you_shapes, points, scored, not scored and points.size() <= FREE_NAMES_MAX)
-	_center_shapes()
+	_lay_out_shapes(func(icon_px: int, text_px: int):
+		_fill_shapes(you_shapes, points, icon_px, text_px, false, false)
+		_name_free_shapes(you_shapes, points, scored, not scored and points.size() <= FREE_NAMES_MAX))
 	if main.layout != null:
 		main.layout.queue_fit()
 
-# Center the panel's rows, captions included. Both sides' shapes get the width
-# the longer row needs, so in a run the two rows still line up; past what the
-# panel has room for, they wrap.
-func _center_shapes() -> void:
+# Draw the panel's shapes with `fill` (which takes the diagrams' size and the
+# text's), as large as gets them all on one line, a run's two sides next to each
+# other. When even the smallest doesn't, each side has a line of its own, and one
+# too long for that wraps.
+func _lay_out_shapes(fill: Callable) -> void:
 	var compact: bool = main.layout != null and main.layout.compact
-	var panel_width: float = ScreenLayout.COMPACT_SIZE.x - 2 * ScreenLayout.MARGIN if compact else ScreenLayout.SIDE_WIDTH
-	var room := panel_width - shapes_panel.get_theme_stylebox("panel").get_minimum_size().x
+	var style := shapes_panel.get_theme_stylebox("panel")
+	style.set_content_margin_all(4 if compact else 8)
+	var room: float = (ScreenLayout.COMPACT_SIZE.x - 2 * ScreenLayout.MARGIN if compact else ScreenLayout.SIDE_WIDTH) \
+		- style.get_minimum_size().x
+	var sides: BoxContainer = you_shapes.get_parent().get_parent()
 	var flows := [you_shapes, cpu_shapes].filter(func(flow): return flow.get_parent().visible)
+	var sizes := SHAPE_SIZES.slice(1) if compact else SHAPE_SIZES.slice(0, 4)
+	for apart in [false, true] if flows.size() > 1 else [false]:
+		sides.vertical = apart
+		sides.add_theme_constant_override("separation", 4 if apart else SIDES_GAP)
+		for size in sizes:
+			var widths := _size_shapes(fill, size, flows, apart)
+			var longest: float = widths.max() if apart else widths.reduce(func(a, b): return a + b) + SIDES_GAP * (flows.size() - 1)
+			if longest <= room:
+				_center_shapes(flows, room, apart)
+				return
+	sides.vertical = true
+	_size_shapes(fill, sizes[-1], flows, true)
+	_center_shapes(flows, room, true)
+
+# Draw the shapes at one of SHAPE_SIZES. Returns how wide each side then is on
+# one line, its caption included.
+func _size_shapes(fill: Callable, size: Array, flows: Array, apart: bool) -> Array:
+	fill.call(size[0], size[1])
+	var widths: Array = []
 	for flow in flows:
+		flow.add_theme_constant_override("h_separation", size[2])
 		var caption: Label = flow.get_parent().get_node("Caption")
-		if caption.visible:
-			room = minf(room, panel_width - shapes_panel.get_theme_stylebox("panel").get_minimum_size().x
-				- caption.get_combined_minimum_size().x - flow.get_parent().get_theme_constant("separation"))
-	# The longest line there will be, wrapping as the row does.
-	var needed := 0.0
+		caption.visible = size[3]
+		caption.custom_minimum_size.x = CAPTION_WIDTH if apart else 0
+		var width: float = size[2] * maxi(0, flow.get_child_count() - 1)
+		for entry in flow.get_children():
+			width += entry.get_combined_minimum_size().x
+		widths.append(width + _caption_width(flow))
+	return widths
+
+func _caption_width(flow: Control) -> float:
+	var caption: Label = flow.get_parent().get_node("Caption")
+	if not caption.visible:
+		return 0.0
+	return caption.get_combined_minimum_size().x + flow.get_parent().get_theme_constant("separation")
+
+# Center the panel's lines, captions included. When the sides are on lines of
+# their own (`apart`) both get the width the longer needs, so they still line up.
+func _center_shapes(flows: Array, room: float, apart: bool) -> void:
+	var needed: Array = []
 	for flow in flows:
+		# The longest line there will be, wrapping as the row does.
+		var longest := 0.0
 		var line := 0.0
 		for entry in flow.get_children():
 			var width: float = entry.get_combined_minimum_size().x
 			var longer: float = line + flow.get_theme_constant("h_separation") + width if line > 0.0 else width
-			line = longer if longer <= room else width
-			needed = maxf(needed, line)
-	for flow in [you_shapes, cpu_shapes]:
-		flow.get_parent().alignment = BoxContainer.ALIGNMENT_CENTER
-		flow.size_flags_horizontal = Control.SIZE_FILL
-		flow.custom_minimum_size.x = ceilf(needed)
+			line = longer if longer <= room - _caption_width(flow) else width
+			longest = maxf(longest, line)
+		needed.append(ceilf(longest))
+	for i in range(flows.size()):
+		flows[i].get_parent().alignment = BoxContainer.ALIGNMENT_CENTER
+		flows[i].size_flags_horizontal = Control.SIZE_FILL
+		flows[i].custom_minimum_size.x = needed.max() if apart else needed[i]
+	(you_shapes.get_parent().get_parent() as BoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
 
 # Put free play's words on the shapes _fill_shapes has laid out in `into`: what
 # each pays if that counts (`scored`), and its name if there's room (`names`).
@@ -2452,7 +2494,6 @@ func _set_shapes_caption(text: String, color: Color) -> void:
 	var caption: Label = you_shapes.get_parent().get_node("Caption")
 	caption.text = text
 	caption.visible = true
-	you_shapes.add_theme_constant_override("h_separation", 12)
 	caption.add_theme_color_override("font_color", color)
 
 # A side's shape config as kind -> points, always in the same order, so your

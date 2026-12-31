@@ -107,8 +107,9 @@ theme_override_constants/v_separation = 6
 visible = false
 layout_mode = 2
 
-[node name="Sides" type="VBoxContainer" parent="VBox/RunShapes"]
+[node name="Sides" type="BoxContainer" parent="VBox/RunShapes"]
 layout_mode = 2
+vertical = true
 theme_override_constants/separation = 8
 
 [node name="YouRow" type="HBoxContainer" parent="VBox/RunShapes/Sides"]

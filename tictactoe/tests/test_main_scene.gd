@@ -209,6 +209,7 @@ func run_all(root: Window) -> Array:
 	test_free_play_lists_its_shapes(root)
 	test_free_play_shapes_fit(root)
 	test_shapes_are_centered(root)
+	test_shapes_share_a_line(root)
 	test_threat_warning_fits_the_boss(root)
 	test_rivals_are_announced(root)
 	test_every_rule_can_be_looked_up(root)
@@ -2772,6 +2773,48 @@ func test_free_play_lists_its_shapes(root: Window) -> void:
 	_free_main(root, guest)
 	_free_main(root, main)
 
+func test_shapes_share_a_line(root: Window) -> void:
+	var main := _make_run_main(root, 1)
+	var run_mode: Node = main.run_mode
+	var sides: BoxContainer = run_mode.you_shapes.get_parent().get_parent()
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		var room: float = (ScreenLayout.COMPACT_SIZE.x - 16.0) if main.layout.compact else float(ScreenLayout.SIDE_WIDTH)
+		run_mode.run.round_index = 4
+		run_mode.run.boss = 0
+		for mine in [["line"], ["line", "square"], ["line", "square", "l_shape", "ring", "corners", "x_cross", "diamond", "t_shape"]]:
+			run_mode.run.shapes = {}
+			for kind in mine:
+				run_mode.run.shapes[kind] = 0
+			run_mode._start_run_round(false)
+			# The boss scores 6. A wide screen has the height for a line each.
+			_expect_eq(sides.vertical, mine.size() > (2 if main.layout.compact else 1), "%d and 6 shapes at %s" % [mine.size(), size])
+			_expect_true(run_mode.shapes_panel.get_combined_minimum_size().x <= room, "%d and 6 shapes should fit %d" % [mine.size(), room])
+			for flow in [run_mode.you_shapes, run_mode.cpu_shapes]:
+				var line := -flow.get_theme_constant("h_separation") as float
+				for entry in flow.get_children():
+					line += entry.get_combined_minimum_size().x + flow.get_theme_constant("h_separation")
+				_expect_true(flow.custom_minimum_size.x >= line, "neither should wrap")
+		main.size_button.button_pressed = true
+		_expect_true(run_mode.shapes_panel.visible, "they stay with the bigger board")
+		main.size_button.button_pressed = false
+	run_mode.end_run()
+	main.size_button.button_pressed = true
+	_expect_true(run_mode.shapes_panel.visible, "in free play too")
+	_pick_preset(main, "Shape Hunt")
+	main._on_restart_pressed()
+	for on in [false, true, false]:
+		main.size_button.button_pressed = on
+		var line := 0.0
+		for entry in run_mode.you_shapes.get_children():
+			line += entry.get_combined_minimum_size().x + run_mode.you_shapes.get_theme_constant("h_separation")
+		_expect_true(run_mode.you_shapes.custom_minimum_size.x >= line - run_mode.you_shapes.get_theme_constant("h_separation"),
+			"and they stay on one line as the board changes size")
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
 func test_shapes_are_centered(root: Window) -> void:
 	var main := _make_main(root)
 	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
@@ -2792,7 +2835,7 @@ func test_shapes_are_centered(root: Window) -> void:
 			_expect_true(you.custom_minimum_size.x >= wide, "with its shapes on one line")
 			_expect_true(row.get_combined_minimum_size().x < size.x / 2.0, "and only as wide as they need")
 			if in_run:
-				_expect_eq(you.custom_minimum_size.x, main.run_mode.cpu_shapes.custom_minimum_size.x, "the two sides line up")
+				_expect_false(row.get_parent().vertical, "the two sides share a line")
 	# Turning a phone redoes free play's panel for the new layout.
 	main.run_mode.end_run()
 	root.size = ScreenLayout.COMPACT_SIZE
@@ -2819,6 +2862,8 @@ func test_free_play_shapes_fit(root: Window) -> void:
 				main.win_mode_option.select(main.win_mode_option.get_item_index(mode))
 				main._on_restart_pressed()
 				main.layout.fit()
+				# Until the next frame the status has no width and wraps at every letter.
+				main.status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 				var needed: Vector2 = main.get_node("VBox").get_combined_minimum_size()
 				_expect_true(needed.y <= size.y and needed.x <= size.x,
 					"%s with every shape needs %s but the screen is %s" % [str(board), str(needed), str(size)])

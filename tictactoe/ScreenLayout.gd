@@ -426,8 +426,7 @@ func _fold_build() -> void:
 		var without := cell_size(room, main.grid_cols, main.grid_rows)
 		var with := cell_size(room - Vector2(0, height), main.grid_cols, main.grid_rows)
 		build_folded = with < maxf(MIN_TOUCH_CELL, without * MIN_CELL_SHARE)
-	# On a phone the free-play shapes make way too; the ? button has them.
-	run_mode.show_info(not build_folded and not (big and compact and not run_mode.is_active()))
+	run_mode.show_info(not build_folded)
 
 # The largest square cell that fits a `cols` x `rows` board in `room`.
 # `narrow` of the columns are only NARROW of a cell wide.
