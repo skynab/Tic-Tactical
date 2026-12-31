@@ -126,3 +126,9 @@ const LIST := [
 		"shapes": {"line": 3},
 	},
 ]
+
+# "Ice Rink · 5x5", for the dropdown: the name and the board's size (each
+# board's, in Notakto).
+static func title(preset: Dictionary) -> String:
+	var size := "3x3" if preset.has("notakto") else "%dx%d" % [preset["cols"], preset["rows"]]
+	return "%s · %s" % [String(preset["name"]).trim_suffix(" " + size), size]

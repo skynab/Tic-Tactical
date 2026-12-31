@@ -3071,8 +3071,8 @@ func test_free_play_has_no_terrain(root: Window) -> void:
 	_free_main(root, main)
 
 func _pick_preset(main: Node, preset_name: String) -> void:
-	for i in range(main.preset_option.item_count):
-		if main.preset_option.get_item_text(i) == preset_name:
+	for i in range(1, main.preset_option.item_count):
+		if GamePresets.LIST[i - 1]["name"] == preset_name:
 			main.preset_option.select(i)
 			main._on_preset_selected(i)
 
@@ -3422,7 +3422,7 @@ func test_hosting_opens_a_connection(root: Window) -> void:
 func test_power_controls(root: Window) -> void:
 	var main := _make_main(root)
 	_expect_false(main.run_mode.items_row.visible, "no item bar without powers")
-	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic", "a plain game is a preset")
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic · 3x3", "a plain game is a preset")
 	var box: Node = main.config_dialog.get_node("ConfigScroll/ConfigBox")
 	main.more_button.button_pressed = true
 	_expect_false(box.get_node("Powers").visible, "More options opens on the rules")
@@ -3454,12 +3454,14 @@ func test_reward_shapes_in_free_play(root: Window) -> void:
 
 func test_presets_set_up_their_games(root: Window) -> void:
 	var main := _make_main(root)
-	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic",
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic · 3x3",
 		"the game starts out as the Classic preset")
+	_expect_eq(main.preset_option.get_item_text(2), "Classic · 4x4", "a size isn't said twice")
+	_expect_eq(main.preset_option.get_item_text(GamePresets.LIST.size()), "Notakto x3 · 3x3", "and Notakto gives each board's")
 	_select_opponent(main, main.Opponent.MEDIUM)
 	for preset in GamePresets.LIST:
 		_pick_preset(main, preset["name"])
-		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), preset["name"],
+		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), GamePresets.title(preset),
 			"the dropdown should show the preset picked")
 		_expect_eq(main._win_rule_warning(), "", "%s shouldn't warn about anything" % preset["name"])
 		_expect_eq(main.preset_text.text, preset["text"], "and say what it is")
@@ -3475,7 +3477,7 @@ func test_presets_set_up_their_games(root: Window) -> void:
 		_expect_eq(main.ai_level, main.Opponent.MEDIUM, "a preset leaves the opponent alone")
 		# Reopening the dialog still shows it.
 		main._sync_ui_to_applied_state()
-		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), preset["name"],
+		_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), GamePresets.title(preset),
 			"%s should still show once it's being played" % preset["name"])
 	_free_main(root, main)
 
@@ -3578,7 +3580,7 @@ func test_notakto_clears_and_restores_settings(root: Window) -> void:
 	_expect_eq(main.bonus_armed, {}, "no stars")
 	main.win_mode_option.select(main.win_mode_option.get_item_index(main.WinMode.POINTS))
 	main._on_win_mode_selected(0)
-	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Ice Rink",
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Ice Rink · 5x5",
 		"another rule brings back the game before")
 	_expect_true(main.shift_limit_spin.editable, "and opens its controls")
 	main._on_restart_pressed()
@@ -3665,7 +3667,7 @@ func test_preset_follows_the_controls(root: Window) -> void:
 	main.tiles = []
 	_pick_preset(main, "Ice Rink")
 	main.config_dialog.canceled.emit()
-	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic",
+	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic · 3x3",
 		"cancelling goes back to the game being played")
 	_free_main(root, main)
 

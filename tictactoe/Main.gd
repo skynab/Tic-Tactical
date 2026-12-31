@@ -2168,7 +2168,7 @@ func _setup_presets() -> void:
 	preset_option.clear()
 	preset_option.add_item("Custom")
 	for preset in GamePresets.LIST:
-		preset_option.add_item(preset["name"])
+		preset_option.add_item(GamePresets.title(preset))
 	preset_option.item_selected.connect(_on_preset_selected)
 	# The pattern, tile, grid size and win rule controls already report in.
 	for spin in [mnk_m_spin, mnk_n_spin, mnk_k_spin, shift_limit_spin, points_target_spin, notakto_boards_spin]:

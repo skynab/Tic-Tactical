@@ -223,7 +223,7 @@ separate small Node.js service used only for online play.
   - **Ctrl+Z** or **U** is undo, **1** to **9** use an item, and **Escape** puts an aimed item away.
   - **N** opens New Game, **M** opens a run's map (the arrow keys and Enter pick a stop on it), **S** opens Settings, and **H** or **?** opens How to play. **Tab** reaches the other buttons.
 - **How to play** *(the **?**, in the top left corner on a phone and above the speaker on a wide screen)*: the rules in short, for anyone new.
-- **Presets** *(in the New Game dialog)*: the **Preset** dropdown at the top fills in the whole dialog with a ready-made game. Change anything you like under **More options**; the dropdown then reads **Custom**. A preset never changes the opponent. They live in `GamePresets.gd`, one dictionary each.
+- **Presets** *(in the New Game dialog)*: the **Preset** dropdown at the top fills in the whole dialog with a ready-made game; each is listed with the size of its board. Change anything you like under **More options**; the dropdown then reads **Custom**. A preset never changes the opponent. They live in `GamePresets.gd`, one dictionary each.
 
   | Preset | Board | What's different |
   | --- | --- | --- |
