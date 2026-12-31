@@ -415,6 +415,7 @@ func _ready() -> void:
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
+	$ConfigDialog/ConfigScroll.add_child(TouchScroll.new())
 	config_dialog.confirmed.connect(_on_start_game_pressed)
 	# If the user cancels (X button, Escape, or Cancel), re-sync the dialog's
 	# controls to the currently-applied state so stray edits don't leak.

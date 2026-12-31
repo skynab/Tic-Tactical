@@ -225,6 +225,7 @@ func setup(board_owner: Main) -> void:
 	info_button = main.get_node("VBox/RunRow/RunInfoButton")
 	info_button.pressed.connect(_on_info_pressed)
 	rules_dialog = $RulesDialog
+	$RulesDialog/RulesScroll.add_child(TouchScroll.new())
 	rules_box = $RulesDialog/RulesScroll/RulesBox
 	shapes_panel = main.get_node("VBox/RunShapes")
 	you_shapes = main.get_node("VBox/RunShapes/Sides/YouRow/Shapes")

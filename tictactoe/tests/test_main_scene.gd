@@ -45,6 +45,7 @@ func run_all(root: Window) -> Array:
 	test_warning_when_nothing_is_ticked(root)
 	test_four_by_four_preset_reseeds_squares_and_diamonds(root)
 	test_config_dialog_fits_its_contents(root)
+	test_a_finger_scrolls_from_anywhere(root)
 	test_new_game_opens_on_the_preset(root)
 	test_layout_fits_the_design_viewport(root)
 	test_online_play_folds_away(root)
@@ -696,6 +697,61 @@ func test_new_game_opens_on_the_preset(root: Window) -> void:
 		_expect_false(box.get_node("Columns").visible, "it should open on the preset every time")
 		_free_main(root, main)
 	root.size = Vector2i(_design_viewport())
+
+# A finger going down on `at` in a window, moving by `by` and lifting,
+# as the engine reports it.
+func _drag_finger(window: Window, at: Vector2, by: Vector2) -> void:
+	var press := InputEventMouseButton.new()
+	press.device = InputEvent.DEVICE_ID_EMULATION
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.button_mask = MOUSE_BUTTON_MASK_LEFT
+	press.pressed = true
+	press.position = at
+	window.push_input(press, true)
+	if by != Vector2.ZERO:
+		for n in [1, 2, 3, 4]:
+			var move := InputEventMouseMotion.new()
+			move.device = InputEvent.DEVICE_ID_EMULATION
+			move.button_mask = MOUSE_BUTTON_MASK_LEFT
+			move.position = at + by * n / 4.0
+			move.relative = by / 4.0
+			window.push_input(move, true)
+	var lift: InputEventMouseButton = press.duplicate()
+	lift.pressed = false
+	lift.button_mask = 0
+	lift.position = at + by
+	window.push_input(lift, true)
+
+func test_a_finger_scrolls_from_anywhere(root: Window) -> void:
+	var main := _make_main(root)
+	for scroll in [main.config_dialog.get_node("ConfigScroll"), main.run_mode.rules_dialog.get_node("RulesScroll")]:
+		_expect_eq(scroll.find_children("*", "TouchScroll", false, false).size(), 1, "%s should scroll by touch" % scroll.name)
+	_free_main(root, main)
+	# A list of its own, laid out by hand: nothing else is until the next frame.
+	var scroll := ScrollContainer.new()
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(150, 2000)
+	scroll.add_child(box)
+	var check := CheckBox.new()
+	box.add_child(check)
+	scroll.add_child(TouchScroll.new())
+	root.add_child(scroll)
+	scroll.size = Vector2(200, 400)
+	box.size = Vector2(150, 2000)
+	check.position = Vector2(20, 200)
+	check.size = Vector2(100, 40)
+	var bar := scroll.get_v_scroll_bar()
+	bar.max_value = 2000
+	bar.page = 400
+	bar.visible = true
+	_drag_finger(root, Vector2(60, 220), Vector2.ZERO)
+	_expect_true(check.button_pressed, "a tap should tick the box")
+	# The first of the drag's four steps only shows that it is one.
+	_drag_finger(root, Vector2(60, 220), Vector2(0, -120))
+	_expect_eq(scroll.scroll_vertical, 90, "dragging it should scroll the list")
+	_expect_true(check.button_pressed, "and leave it alone")
+	root.remove_child(scroll)
+	scroll.free()
 
 func test_config_dialog_fits_its_contents(root: Window) -> void:
 	var main := _make_main(root)
