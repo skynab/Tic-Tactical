@@ -394,3 +394,26 @@ The runner exits with status 0 on success and 1 on any failure. Every pull reque
 One wrinkle worth knowing if you edit the tests: Godot exits **0** when a `--script` file fails to *parse*, because it never gets as far as running anything. The runner checks each suite script with `can_instantiate()` before using it, and the CI step additionally requires the `All tests passed.` line in the output — so a syntax error in a test file fails the build instead of sailing through green. The runner also checks that every one of the **game's** scripts compiles before running any suite: a game script with a parse error still loads (broken), and the scene tests would then hit runtime errors that abort each test without recording a failure, so a broken `Main.gd` could otherwise end in "All tests passed."
 
 The tests finish runs, and the game saves finished runs to your profile, so the runner points the profile at a throwaway `user://test_profile.cfg` (cleared before and after) instead of your real one. The scene suite refuses to run at all if that redirect is missing, rather than write to your progress.
+
+## Checking the Balance
+`tests/simulate_runs.gd` plays whole runs through the real game and reports how often they're won, with a table each for rounds, bosses, boss rules, rivals and elites. It only measures; the numbers to tune are in `RunState.gd`. From the repo root:
+
+```
+godot --headless --path tictactoe --script res://tests/simulate_runs.gd -- --runs=100 --player=all
+```
+
+| Option | What it does |
+| --- | --- |
+| `--runs=N` | Runs for each line-up (default 20). |
+| `--player=LIST` | Who plays: `careless` (the Easy computer's moves), `casual` (Easy or Medium at random each turn), `reasonable` (Medium, the default), `strong` (Hard), or `all`. |
+| `--character=LIST`, `--tier=LIST` | Characters by id and tiers 0 to 5, or `all` (default `novice` and 0). Every combination is a line-up of its own. |
+| `--elites=take` | Fight elites when at least half healthy. They're skipped otherwise. |
+| `--unlocks=none` | Only what a new player has. Everything is unlocked otherwise. |
+| `--seed=N` | The first run's seed (default 1); the rest count up from it. |
+| `--jobs=N` | How many copies of the game play at once (default: one fewer than your computer's cores). |
+| `--log` | Also print a line for each run. |
+
+- **Comparing two versions**: the same command always plays the same seeds and gives the same answer, so run it before and after a change.
+- **How sure it is**: each rate comes with its 95% range. With 100 runs that's about 10 points either way, so small differences need more runs.
+- **The stand-ins aren't people**: they all pick rewards, stops and shopping by the same simple rules (under "Between fights" in the script), and they don't plan around relics. Trust the comparisons more than the exact rates.
+- It uses a throwaway save, so your own progress is safe.
