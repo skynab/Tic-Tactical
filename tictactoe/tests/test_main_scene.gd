@@ -690,8 +690,15 @@ func test_new_game_opens_on_the_preset(root: Window) -> void:
 		for hidden in [box.get_node("Columns"), box.get_node("Powers"), main.powers_button]:
 			_expect_false(hidden.visible, "%s should wait for More options" % hidden.name)
 		var small: Vector2i = main.config_dialog.size
+		_expect_true(small.x <= size.x and small.y <= size.y, "the short menu should fit %s, not %s" % [size, small])
+		_expect_eq(main.preset_option.get_theme_font_size("font_size"), main.MENU_TEXT, "the short menu's text is large")
+		var list: PopupMenu = main.preset_option.get_popup()
+		_expect_eq(list.get_theme_font_size("font_size"), main.MENU_TEXT, "and its lists'")
+		_expect_true(list.get_contents_minimum_size().y <= size.y and list.get_contents_minimum_size().x <= size.x,
+			"the whole preset list should fit %s, not %s" % [size, list.get_contents_minimum_size()])
 		main.more_button.button_pressed = true
 		_expect_true(box.get_node("Columns").visible, "More options should show the settings")
+		_expect_true(main.preset_option.get_theme_font_size("font_size") < main.MENU_TEXT, "at the normal size")
 		_expect_eq(box.get_node("Powers").visible, main.layout.compact, "with the powers at the end on a phone")
 		_expect_true(main.config_dialog.size.y > small.y, "and the dialog should grow")
 		main.more_button.button_pressed = false

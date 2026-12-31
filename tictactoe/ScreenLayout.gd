@@ -444,13 +444,6 @@ static func cell_size(room: Vector2, cols: int, rows: int, narrow: int = 0, gap:
 func popup(dialog: AcceptDialog) -> void:
 	if not dialog.has_meta("wide_size"):
 		dialog.set_meta("wide_size", dialog.size)
-	# The dialog sizes its own buttons, from these.
-	if compact:
-		dialog.add_theme_constant_override("buttons_min_height", TOUCH_HEIGHT)
-		dialog.add_theme_constant_override("buttons_min_width", 140)
-	else:
-		dialog.remove_theme_constant_override("buttons_min_height")
-		dialog.remove_theme_constant_override("buttons_min_width")
 	_size_dialog(dialog)
 	dialog.popup_centered()
 	refit(dialog)
@@ -466,6 +459,14 @@ func refit(dialog: AcceptDialog) -> void:
 		dialog.move_to_center()
 
 func _size_dialog(dialog: AcceptDialog) -> void:
+	# The dialog sizes its own buttons, from these. One can ask for larger.
+	var tall: int = dialog.get_meta("buttons_height", 0)
+	if compact or tall > 0:
+		dialog.add_theme_constant_override("buttons_min_height", maxi(tall, TOUCH_HEIGHT))
+		dialog.add_theme_constant_override("buttons_min_width", 190 if tall > 0 else 140)
+	else:
+		dialog.remove_theme_constant_override("buttons_min_height")
+		dialog.remove_theme_constant_override("buttons_min_width")
 	_fit_scroll(dialog)
 	dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else dialog.get_meta("wide_size")
 

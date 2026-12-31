@@ -322,6 +322,11 @@ var config_dialog: ConfirmationDialog
 # and with just the preset (which is as tall as it needs).
 const CONFIG_SIZE := Vector2i(1160, 660)
 const CONFIG_SIZE_PRESET := Vector2i(600, 0)
+# The text and control height while it shows only the preset, and the space
+# between the lines of its lists. The whole preset list still fits the screen.
+const MENU_TEXT := 26
+const MENU_HEIGHT := 60
+const MENU_LIST_GAP := 14
 var more_button: Button
 
 # ---- Multiplayer (WebSocket relay) ----
@@ -2115,7 +2120,6 @@ func _build_power_controls() -> void:
 func lay_out_powers(compact: bool) -> void:
 	for id in power_hints:
 		power_hints[id].text = POWER_HINTS[id] if compact else RunController.power_text(id)
-	more_button.custom_minimum_size.y = ScreenLayout.TOUCH_HEIGHT if compact else 0
 	_show_powers_page(false)
 
 # The dialog opens on just the preset and opponent. More options brings out every setting.
@@ -2136,7 +2140,41 @@ func _show_powers_page(on: bool) -> void:
 	box.get_node("Columns").visible = more and (layout.compact or not on)
 	box.get_node("Powers").visible = more and (layout.compact or on)
 	config_dialog.set_meta("wide_size", CONFIG_SIZE if more else CONFIG_SIZE_PRESET)
+	_size_menu(not more)
 	_label_powers_button()
+
+# With only a few controls to show, the dialog and its lists are drawn large:
+# easy to read, and to hit with a thumb. All the settings need the normal size.
+func _size_menu(big: bool) -> void:
+	var box := $ConfigDialog/ConfigScroll/ConfigBox
+	box.add_theme_constant_override("separation", 14 if big else 4)
+	box.get_node("TopRow").add_theme_constant_override("v_separation", 14 if big else 6)
+	preset_text.add_theme_font_size_override("font_size", 21 if big else layout.text_px(16))
+	for row in ["Preset", "Opponent"]:
+		var label: Label = box.get_node("TopRow/%sRow/%sLabel" % [row, row])
+		label.add_theme_font_size_override("font_size", MENU_TEXT if big else layout.text_px(17))
+		label.custom_minimum_size.x = 135 if big else 0
+	for option in [preset_option, opponent_option]:
+		option.custom_minimum_size = Vector2(315, MENU_HEIGHT) if big else Vector2(190, 0)
+		_size_button(option, big)
+		var list: PopupMenu = option.get_popup()
+		if big:
+			list.add_theme_font_size_override("font_size", MENU_TEXT)
+			list.add_theme_constant_override("v_separation", MENU_LIST_GAP)
+		else:
+			list.remove_theme_font_size_override("font_size")
+			list.remove_theme_constant_override("v_separation")
+	more_button.custom_minimum_size = Vector2(220, MENU_HEIGHT) if big else \
+		Vector2(0, ScreenLayout.TOUCH_HEIGHT if layout.compact else 0)
+	for button in [more_button, config_dialog.get_ok_button(), config_dialog.get_cancel_button()]:
+		_size_button(button, big)
+	config_dialog.set_meta("buttons_height", MENU_HEIGHT if big else 0)
+
+func _size_button(button: Button, big: bool) -> void:
+	if big:
+		button.add_theme_font_size_override("font_size", MENU_TEXT)
+	else:
+		button.remove_theme_font_size_override("font_size")
 
 # Says how many powers are on, since they're out of sight on the rules page.
 func _label_powers_button() -> void:
