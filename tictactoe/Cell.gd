@@ -4,12 +4,26 @@ extends Button
 
 var mark: int = 0  # 0=empty, 1=X, 2=O
 
-const COLOR_X := Color(0.4, 0.8, 1.0)
-const COLOR_O := Color(1.0, 0.6, 0.4)
+# The two sides' colors, and their winning cells': one of PALETTES, set by
+# Main.show_palette.
+const PALETTES := {
+	false: [Color(0.4, 0.8, 1.0), Color(1.0, 0.6, 0.4), Color(0.2, 0.5, 0.8), Color(0.7, 0.35, 0.15)],
+	# High contrast: one light and one dark, so they differ by more than hue.
+	true: [Color(0.68, 0.91, 1.0), Color(0.93, 0.43, 0.04), Color(0.13, 0.4, 0.62), Color(0.42, 0.17, 0.0)],
+}
+static var color_x: Color = PALETTES[false][0]
+static var color_o: Color = PALETTES[false][1]
+static var color_win_x: Color = PALETTES[false][2]
+static var color_win_o: Color = PALETTES[false][3]
+
+static func use_palette(high_contrast: bool) -> void:
+	color_x = PALETTES[high_contrast][0]
+	color_o = PALETTES[high_contrast][1]
+	color_win_x = PALETTES[high_contrast][2]
+	color_win_o = PALETTES[high_contrast][3]
+
 const COLOR_BG := Color(0.18, 0.18, 0.24)
 const COLOR_HOVER := Color(0.22, 0.22, 0.30)
-const COLOR_WIN_X := Color(0.2, 0.5, 0.8)
-const COLOR_WIN_O := Color(0.7, 0.35, 0.15)
 const COLOR_NEUTRAL := Color(0.88, 0.88, 0.94)  # Notakto's marks
 const COLOR_DEAD := Color(0.95, 0.38, 0.4)
 const COLOR_CURSOR := Color(1, 1, 1, 0.9)
@@ -136,7 +150,7 @@ func apply_base_style() -> void:
 		add_theme_stylebox_override("disabled", style_normal.duplicate())
 
 # `color` is Main.mark_color's; left out, it's the player's own.
-func set_mark(player: int, color: Color = COLOR_X if player == 1 else COLOR_O) -> void:
+func set_mark(player: int, color: Color = color_x if player == 1 else color_o) -> void:
 	mark = player
 	text = "X" if player == 1 else "O"
 	add_theme_color_override("font_color", color)
@@ -173,13 +187,13 @@ func set_target(on: bool, player: int = 2) -> void:
 		var style := StyleBoxFlat.new()
 		style.bg_color = COLOR_HOVER if state == "hover" else COLOR_BG
 		style.set_border_width_all(3)
-		style.border_color = COLOR_X if player == 1 else COLOR_O
+		style.border_color = color_x if player == 1 else color_o
 		style.set_corner_radius_all(10)
 		add_theme_stylebox_override(state, style)
 
 func highlight_win(player: int) -> void:
-	var bg = COLOR_WIN_X if player == 1 else COLOR_WIN_O
-	var border = COLOR_X if player == 1 else COLOR_O
+	var bg = color_win_x if player == 1 else color_win_o
+	var border = color_x if player == 1 else color_o
 
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg
@@ -194,7 +208,7 @@ func highlight_win(player: int) -> void:
 	style.corner_radius_bottom_right = 10
 	add_theme_stylebox_override("disabled", style)
 
-	var txt_color = COLOR_X if player == 1 else COLOR_O
+	var txt_color = color_x if player == 1 else color_o
 	add_theme_color_override("font_disabled_color", txt_color)
 
 # Close the cell: its Notakto board is dead. `on_line` is for the cells of the

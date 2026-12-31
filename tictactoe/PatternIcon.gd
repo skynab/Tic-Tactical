@@ -20,11 +20,9 @@ var filled: Array = []
 # True to draw the marks in the computer's color instead of yours.
 var for_cpu := false
 
-# Filled cells use the X player's blue so the diagrams read as "pieces".
-const COLOR_FILL := Color(0.4, 0.8, 1.0)
-const COLOR_FILL_BORDER := Color(0.65, 0.9, 1.0)
-# The computer's orange, for shapes only it scores.
-const COLOR_CPU := Color(1.0, 0.6, 0.4)
+# Filled cells use the X player's blue so the diagrams read as "pieces", and
+# the computer's orange for shapes only it scores.
+const CellScript = preload("res://Cell.gd")
 const COLOR_EMPTY := Color(0.16, 0.16, 0.21)
 const COLOR_EMPTY_BORDER := Color(0.34, 0.34, 0.42)
 
@@ -69,8 +67,8 @@ func _draw() -> void:
 # matching the rounded board cells in Cell.gd.
 func _cell_style(on: bool, cell: float) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = (COLOR_CPU if for_cpu else COLOR_FILL) if on else COLOR_EMPTY
-	style.border_color = (COLOR_CPU.lightened(0.3) if for_cpu else COLOR_FILL_BORDER) if on else COLOR_EMPTY_BORDER
+	style.bg_color = (CellScript.color_o if for_cpu else CellScript.color_x) if on else COLOR_EMPTY
+	style.border_color = (CellScript.color_o.lightened(0.3) if for_cpu else CellScript.color_x.lightened(0.4)) if on else COLOR_EMPTY_BORDER
 	style.border_width_left = 1
 	style.border_width_right = 1
 	style.border_width_top = 1

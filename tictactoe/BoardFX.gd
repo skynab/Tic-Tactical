@@ -95,6 +95,10 @@ var main: Main
 # whatever it says.
 var sound_on := true
 var _can_play := true
+# From the Settings screen (see SettingsDialog): how loud, 0 to 1, and how fast
+# the animations play, where 0 leaves out the movement.
+var volume := 1.0
+var pace := 1.0
 
 # The beats still to play; the first is playing (see _start_beat).
 var _queue: Array = []
@@ -297,7 +301,7 @@ func play_trap(index: int, gainer: int) -> void:
 	var beat := _beat("trap", main.board.duplicate(), main.board.duplicate())
 	beat["effects"].append({"kind": "flash", "cell": index, "color": COLOR_TRAP, "dur": 0.4})
 	beat["effects"].append({"kind": "float", "cell": index, "text": "+1",
-		"color": CellScript.COLOR_X if gainer == 1 else CellScript.COLOR_O, "dur": 0.8})
+		"color": CellScript.color_x if gainer == 1 else CellScript.color_o, "dur": 0.8})
 	beat["sounds"].append([0.0, "trap", 1.0])
 	_queue_beat(beat)
 
@@ -306,7 +310,7 @@ func play_trap(index: int, gainer: int) -> void:
 # drawn, or the board could slide out from under the lit cells right away;
 # shapes scored together light up together.
 func play_score(shape_cells: Array, piece: int, points: int) -> void:
-	var color: Color = CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O
+	var color: Color = CellScript.color_x if piece == 1 else CellScript.color_o
 	var beat := _beat("score", main.board.duplicate(), main.board.duplicate())
 	beat["piece"] = piece
 	for index in shape_cells:
@@ -467,6 +471,11 @@ func _track(piece: int, from: int, to: int, a: Vector2, b: Vector2, start: float
 func _queue_beat(beat: Dictionary) -> void:
 	if main == null:
 		return
+	# Without movement the board just changes. What scored still lights up, and
+	# a refused drop still shows why.
+	if pace <= 0.0 and String(beat["kind"]) != "fail_drop":
+		beat["dur"] = 0.0
+		beat["effects"] = beat["effects"].filter(func(e): return String(e["kind"]) in ["score", "float"])
 	beat["sounds"].sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 	_queue.append(beat)
 	# Too far behind: drop the oldest beats still waiting. Each beat carries
@@ -558,13 +567,13 @@ func _process(delta: float) -> void:
 	if _queue.is_empty() and _effects.is_empty() and _preview.is_empty():
 		set_process(false)
 
-# How much faster than real time to play: 1 normally, more when the queue has
+# How much faster than real time to play: the chosen pace, and more when the queue has
 # fallen behind.
 func _speed() -> float:
 	var backlog := -_beat_t
 	for beat in _queue:
 		backlog += float(beat["dur"])
-	return clampf(backlog / MAX_BACKLOG, 1.0, 4.0)
+	return clampf(backlog / MAX_BACKLOG, 1.0, 4.0) * (pace if pace > 0.0 else 1.0)
 
 # Cover the mark of every cell that has one while something is drawn over the
 # board; uncover them all once nothing is. A cell's cover is redrawn every
@@ -784,7 +793,7 @@ func _draw_track(track: Dictionary, t: float, geo: Dictionary, jolt: Vector2) ->
 		var s := clampf(after / float(track["squash"]), 0.0, 1.0)
 		var k := sin(s * PI) * 0.18
 		scale = Vector2(1.0 + k, 1.0 - k)
-	var color: Color = CellScript.COLOR_X if int(track["piece"]) == 1 else CellScript.COLOR_O
+	var color: Color = CellScript.color_x if int(track["piece"]) == 1 else CellScript.color_o
 	if bool(track["ice"]) and u < 1.0:
 		# A frost streak behind a piece gliding over ice.
 		var tail := COLOR_ICE
@@ -907,7 +916,7 @@ func _draw_cross(center: Vector2, half: float) -> void:
 
 func _ripple(index: int, piece: int, delay: float) -> Dictionary:
 	return {"kind": "ripple", "cell": index, "dur": 0.32, "t": -delay,
-		"color": CellScript.COLOR_X if piece == 1 else CellScript.COLOR_O}
+		"color": CellScript.color_x if piece == 1 else CellScript.color_o}
 
 func _dust(index: int, dur: float) -> Dictionary:
 	var specks: Array = []
@@ -988,16 +997,16 @@ func _play_due_sounds(all: bool) -> void:
 
 # Play one of SOUNDS at `pitch`, unless sound is off or there's no audio.
 func play_sound(sound: String, pitch: float = 1.0) -> void:
-	if not sound_on or not _can_play or not SOUNDS.has(sound):
+	if not sound_on or volume <= 0.0 or not _can_play or not SOUNDS.has(sound):
 		return
 	if _players.is_empty():
 		for k in range(4):
 			var player := AudioStreamPlayer.new()
-			player.volume_db = SOUND_VOLUME_DB
 			add_child(player)
 			_players.append(player)
 	var player: AudioStreamPlayer = _players[_next_player]
 	_next_player = (_next_player + 1) % _players.size()
+	player.volume_db = SOUND_VOLUME_DB + linear_to_db(volume)
 	player.stream = make_sound(sound)
 	player.pitch_scale = pitch
 	player.play()

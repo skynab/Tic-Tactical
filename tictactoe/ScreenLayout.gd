@@ -172,14 +172,19 @@ func _apply(on: bool) -> void:
 	if not on:
 		main.help_button.offset_top -= TOUCH_HEIGHT + MARGIN
 		main.help_button.offset_bottom -= TOUCH_HEIGHT + MARGIN
+	# Settings: beside the speaker on a phone, above the other two otherwise.
+	_place_in_corner(main.settings_button, row if on else main, Control.PRESET_BOTTOM_RIGHT)
+	if not on:
+		main.settings_button.offset_top -= 2 * (TOUCH_HEIGHT + MARGIN)
+		main.settings_button.offset_bottom -= 2 * (TOUCH_HEIGHT + MARGIN)
 	# Undo shares its corner with a run's map: a run has no undo.
 	_place_in_corner(main.undo_button, main, Control.PRESET_TOP_RIGHT)
-	row.columns = 4 if on else 3
+	row.columns = 5 if on else 3
 	row.size_flags_horizontal = Control.SIZE_FILL
 	row.add_theme_constant_override("h_separation", 6 if on else 10)
 	row.add_theme_constant_override("v_separation", 10)
 	for button in row.get_children():
-		if button == main.sound_button:
+		if button in [main.sound_button, main.settings_button]:
 			continue
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size = Vector2(0, 56 if on else 50)

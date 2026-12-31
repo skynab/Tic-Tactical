@@ -5,6 +5,7 @@ extends Button
 #           through it when it's off
 #   map   — the folded map that opens a run's road
 #   help  — the question mark that opens How to Play
+#   settings — the gear that opens Settings
 #   undo  — the curved arrow that takes a move back, dim when there's none
 
 const COLOR := Color(0.82, 0.82, 0.9)
@@ -34,6 +35,8 @@ func _draw() -> void:
 			_draw_map(unit)
 		"help":
 			_draw_question(unit)
+		"settings":
+			_draw_gear(unit)
 		"undo":
 			_draw_undo(unit)
 
@@ -54,6 +57,12 @@ func _draw_question(unit: float) -> void:
 	line.append(Vector2(0, 0.42) * unit)
 	draw_polyline(line, COLOR, 0.24 * unit, true)
 	draw_circle(Vector2(0, 0.82) * unit, 0.17 * unit, COLOR, true, -1.0, true)
+
+func _draw_gear(unit: float) -> void:
+	for n in range(8):
+		var out := Vector2.from_angle(n * TAU / 8)
+		draw_line(out * 0.5 * unit, out * 0.98 * unit, COLOR, 0.34 * unit, true)
+	draw_arc(Vector2.ZERO, 0.52 * unit, 0, TAU, 32, COLOR, 0.4 * unit, true)
 
 func _draw_undo(unit: float) -> void:
 	var color := COLOR.darkened(0.6) if disabled else COLOR

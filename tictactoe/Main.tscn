@@ -471,6 +471,13 @@ tooltip_text = "Undo"
 script = ExtResource("6")
 picture = "undo"
 
+[node name="SettingsButton" type="Button" parent="VBox/ButtonRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(44, 44)
+tooltip_text = "Settings"
+script = ExtResource("6")
+picture = "settings"
+
 [node name="ConfigDialog" type="ConfirmationDialog" parent="."]
 title = "New Game Settings"
 size = Vector2i(1160, 660)

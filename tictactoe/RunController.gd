@@ -2036,7 +2036,7 @@ func _show_rules() -> void:
 	for side in [
 			["You score", run.player_shape_config(spec), false],
 			["The computer scores", run.computer_shape_config(spec), true]]:
-		_add_rules_text(side[0], 19, PatternIconScript.COLOR_CPU if side[2] else PatternIconScript.COLOR_FILL)
+		_add_rules_text(side[0], 19, Main.CellScript.color_o if side[2] else Main.CellScript.color_x)
 		var flow := HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation", 18)
 		flow.add_theme_constant_override("v_separation", 8)
@@ -2091,7 +2091,8 @@ const HELP := [
 	["Notakto", "A game of its own, among the presets in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],
 	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
 	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
-	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, M is the run's map and H is this help. Tab reaches the other buttons."],
+	["Settings", "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."],
+	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."],
 	["Online", "Open Online play, host a game and send the link to a friend."],
 ]
 
@@ -2114,7 +2115,7 @@ func show_help() -> void:
 		var pair := VBoxContainer.new()
 		pair.add_theme_constant_override("separation", 0)
 		rules_box.add_child(pair)
-		_add_rules_text(part[0], 19, PatternIconScript.COLOR_FILL, pair)
+		_add_rules_text(part[0], 19, Main.CellScript.color_x, pair)
 		_add_rules_text(part[1], 17, Color.WHITE, pair)
 	main.layout.popup(rules_dialog)
 
@@ -2137,7 +2138,7 @@ func _update_shapes_panel() -> void:
 		var px := 26 if compact else 30
 		_fill_shapes(you_shapes, _shape_points(run.player_shape_config(spec)), px, 17, false, false)
 		_fill_shapes(cpu_shapes, _shape_points(run.computer_shape_config(spec)), px, 17, true, false)
-		_set_shapes_caption("You", PatternIconScript.COLOR_FILL)
+		_set_shapes_caption("You", Main.CellScript.color_x)
 		cpu_shapes.get_parent().visible = true
 		_free_shown = ""
 		_center_shapes()

@@ -69,7 +69,7 @@ func setup(board_owner: Main) -> void:
 	panel.visible = false
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.13, 0.2, 0.27)
-	style.border_color = Main.CellScript.COLOR_X
+	style.border_color = Main.CellScript.color_x
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(10)
 	style.set_content_margin_all(10)
@@ -244,7 +244,7 @@ func _mark_arrow(arrow: Button, on: bool) -> void:
 			continue
 		var style := StyleBoxFlat.new()
 		style.bg_color = Main.CellScript.COLOR_HOVER if state == "hover" else Main.CellScript.COLOR_BG
-		style.border_color = Main.CellScript.COLOR_X
+		style.border_color = Main.CellScript.color_x
 		style.set_border_width_all(3)
 		style.set_corner_radius_all(6)
 		arrow.add_theme_stylebox_override(state, style)

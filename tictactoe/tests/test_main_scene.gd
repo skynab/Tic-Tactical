@@ -76,6 +76,11 @@ func run_all(root: Window) -> Array:
 	test_preview_hides_fogged_marks(root)
 	test_rules_and_items_animate(root)
 	test_sound_button(root)
+	test_settings_take_effect(root)
+	test_settings_fit(root)
+	test_bad_saved_settings(root)
+	test_high_contrast_recolors_the_board(root)
+	test_animations_off(root)
 	test_scoring_shows_on_the_board(root)
 	test_scoring_note_outlasts_the_computers_reply(root)
 	test_scoring_keeps_fogged_marks_hidden(root)
@@ -918,9 +923,9 @@ func test_placed_marks_keep_their_color(root: Window) -> void:
 	var x_cell: Button = main.cells[4]
 	var o_cell: Button = main.cells[0]
 	_expect_true(x_cell.disabled, "a placed mark should disable its cell")
-	_expect_eq(x_cell.get_theme_color("font_disabled_color"), x_cell.COLOR_X,
+	_expect_eq(x_cell.get_theme_color("font_disabled_color"), x_cell.color_x,
 		"a placed X should still draw in X's color")
-	_expect_eq(o_cell.get_theme_color("font_disabled_color"), o_cell.COLOR_O,
+	_expect_eq(o_cell.get_theme_color("font_disabled_color"), o_cell.color_o,
 		"a placed O should still draw in O's color")
 	_free_main(root, main)
 
@@ -980,7 +985,7 @@ func test_covered_cells_keep_their_state(root: Window) -> void:
 	var cell: Button = main.cells[4]
 	_expect_true(cell.is_covered(), "the new mark is covered while it's stamped down")
 	_expect_eq(cell.text, "X", "but its text is the mark")
-	_expect_eq(cell.get_theme_color("font_disabled_color"), cell.COLOR_X, "in X's color")
+	_expect_eq(cell.get_theme_color("font_disabled_color"), cell.color_x, "in X's color")
 	_expect_true(cell.disabled, "and it's still taken")
 	_free_main(root, main)
 
@@ -1275,6 +1280,102 @@ func test_rules_and_items_animate(root: Window) -> void:
 	main = _make_item_main(root, "rotate")
 	main.run_mode._on_item_pressed("rotate")
 	_expect_true(main.board_fx.queued_kinds().has("rotate"), "a rotation should be shown turning")
+	_free_main(root, main)
+
+# Put the profile's settings back as they start out, for the tests that follow.
+func _reset_settings(main: Node) -> void:
+	var fresh := Profile.new()
+	for key in ["sound", "volume", "animations", "ai_pause", "high_contrast"]:
+		main.run_mode.profile.set(key, fresh.get(key))
+	main.run_mode.profile.save()
+	main.settings_dialog.apply()
+
+func test_settings_take_effect(root: Window) -> void:
+	var main := _make_main(root)
+	var dialog: SettingsDialog = main.settings_dialog
+	main.settings_button.pressed.emit()
+	_expect_true(dialog.visible, "the gear should open Settings")
+	dialog.animation_option.select(2)
+	dialog.animation_option.item_selected.emit(2)
+	dialog.pause_option.select(2)
+	dialog.pause_option.item_selected.emit(2)
+	_expect_eq([main.board_fx.pace, main.ai_move_delay], [2.0, 1.2], "Fast animations and a long pause")
+	dialog.sound_check.button_pressed = false
+	_expect_false(main.sound_button.button_pressed, "the sound box works the speaker")
+	dialog.volume_slider.value = 0.5
+	_expect_eq(main.board_fx.volume, 0.5, "the slider sets the volume")
+	_expect_true(main.board_fx.sound_on, "and turns the sound back on")
+	dialog.hide()
+	_free_main(root, main)
+	# Remembered, on the screen and in the game.
+	main = load("res://Main.tscn").instantiate()
+	root.add_child(main)
+	_expect_eq([main.board_fx.pace, main.ai_move_delay, main.board_fx.volume], [2.0, 1.2, 0.5], "the choices should be remembered")
+	main.settings_dialog.open()
+	_expect_eq(main.settings_dialog.animation_option.selected, 2, "and shown")
+	main.settings_dialog.hide()
+	_reset_settings(main)
+	_free_main(root, main)
+
+func test_settings_fit(root: Window) -> void:
+	var main := _make_main(root)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		main.settings_dialog.open()
+		var needed: Vector2 = main.settings_dialog.get_contents_minimum_size()
+		_expect_true(needed.x <= size.x and needed.y <= size.y, "Settings needs %s but the screen is %s" % [str(needed), str(size)])
+		main.settings_dialog.hide()
+		if main.layout.compact:
+			# It shares the button row, which has to fit even at its longest.
+			main.run_mode.run_button.text = "Continue Run"
+			var row: Control = main.settings_button.get_parent()
+			_expect_eq(row, main.sound_button.get_parent(), "the gear should be beside the speaker on a phone")
+			_expect_true(row.get_combined_minimum_size().x <= ScreenLayout.COMPACT_CONTENT, "and leave room for the other buttons")
+			continue
+		var gear: Rect2 = main.settings_button.get_global_rect()
+		_expect_true(Rect2(Vector2.ZERO, main.size).encloses(gear), "the gear should be on screen at %s" % str(size))
+		for button in [main.sound_button, main.help_button, main.undo_button]:
+			_expect_false(gear.intersects(button.get_global_rect()), "and clear of %s" % button.name)
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
+func test_bad_saved_settings(root: Window) -> void:
+	var main := _make_main(root)
+	var profile: Profile = main.run_mode.profile
+	profile.animations = "sideways"
+	profile.ai_pause = ""
+	profile.volume = 9.0
+	profile.save()
+	var back := Profile.open(profile.path)
+	_expect_eq([back.animations, back.ai_pause, back.volume], ["normal", "normal", 1.0], "nonsense in the save becomes the usual")
+	_reset_settings(main)
+	_free_main(root, main)
+
+func test_high_contrast_recolors_the_board(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4])
+	var usual: Color = main.cells[0].color_x
+	main.show_palette(true)
+	_expect_false(main.cells[0].color_x == usual, "the color should change")
+	_expect_eq(main.cells[0].get_theme_color("font_disabled_color"), main.cells[0].color_x, "for marks already down")
+	_expect_eq(main.cells[4].get_theme_color("font_disabled_color"), main.cells[4].color_o, "of both sides")
+	_expect_eq(main.score_x.get_theme_color("font_color"), main.cells[0].color_x, "and for the scores")
+	main._on_cell_pressed(1)
+	_expect_eq(main.cells[1].get_theme_color("font_disabled_color"), main.cells[1].color_x, "and for new marks")
+	main.show_palette(false)
+	_expect_eq(main.cells[0].get_theme_color("font_disabled_color"), usual, "and it goes back")
+	_free_main(root, main)
+
+func test_animations_off(root: Window) -> void:
+	var main := _make_main(root)
+	main.board_fx.pace = 0.0
+	main._on_cell_pressed(0)
+	main._on_shift("right")
+	main.board_fx._process(0.001)
+	_expect_false(main.board_fx.is_playing(), "nothing should be left moving after a frame")
+	_expect_eq([main.board[0], main.board[1]], [0, 1], "and the moves still happen")
 	_free_main(root, main)
 
 func test_sound_button(root: Window) -> void:
@@ -2031,7 +2132,7 @@ func test_eraser_item(root: Window) -> void:
 		"the status should ask for a target, got: %s" % main.status_label.text)
 	var target_cell: Button = main.cells[_o_cell(main)]
 	_expect_false(target_cell.disabled, "O's mark should take the click")
-	_expect_eq((target_cell.get_theme_stylebox("normal") as StyleBoxFlat).border_color, target_cell.COLOR_O,
+	_expect_eq((target_cell.get_theme_stylebox("normal") as StyleBoxFlat).border_color, target_cell.color_o,
 		"O's mark should be outlined as a target")
 	main._on_cell_pressed(main.board.find(0))   # an empty cell isn't a target
 	_expect_eq(main.run_mode._targeting_item, "eraser", "clicking a non-target should keep waiting")
@@ -2086,7 +2187,7 @@ func test_pin_item(root: Window) -> void:
 		"Pin should ask for one of your marks, got: %s" % main.status_label.text)
 	var mine: Button = main.cells[x]
 	_expect_false(mine.disabled, "your mark should take the click")
-	_expect_eq((mine.get_theme_stylebox("normal") as StyleBoxFlat).border_color, mine.COLOR_X,
+	_expect_eq((mine.get_theme_stylebox("normal") as StyleBoxFlat).border_color, mine.color_x,
 		"your mark should be outlined in your color")
 	_expect_true(main.cells[o].disabled, "O's mark isn't a target for Pin")
 	main._on_cell_pressed(o)
@@ -2173,9 +2274,9 @@ func test_nudge_item(root: Window) -> void:
 		"then Nudge should ask for an arrow, got: %s" % main.status_label.text)
 	_expect_false(main.shift_right_button.disabled, "the arrows should work with none left")
 	var lit: Button = main.cells[3]
-	_expect_eq((lit.get_theme_stylebox("normal") as StyleBoxFlat).border_color, lit.COLOR_X,
+	_expect_eq((lit.get_theme_stylebox("normal") as StyleBoxFlat).border_color, lit.color_x,
 		"the picked cell's row should be lit")
-	_expect_false((main.cells[0].get_theme_stylebox("normal") as StyleBoxFlat).border_color == lit.COLOR_X,
+	_expect_false((main.cells[0].get_theme_stylebox("normal") as StyleBoxFlat).border_color == lit.color_x,
 		"a cell off its row and column shouldn't be")
 	main._on_arrow_hovered("right")
 	_expect_eq(str(main.board_fx.preview_board()), str([1, 0, 0, 0, 2, 1, 0, 2, 0]),

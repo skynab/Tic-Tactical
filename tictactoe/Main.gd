@@ -240,6 +240,8 @@ var undo_button: Button
 var _undo: Array = []
 var tutorial: Tutorial
 var keyboard: Keyboard
+var settings_dialog: SettingsDialog
+var settings_button: Button
 
 var cells: Array = []
 var status_label: Label
@@ -350,6 +352,8 @@ var mp_status_label: Label
 var mp_toggle: Button
 
 func _ready() -> void:
+	# The scene is drawn in the standard colors; apply() changes them below.
+	CellScript.use_palette(false)
 	_add_symbol_font()
 	_fit_window_to_screen()
 	rng.randomize()
@@ -402,6 +406,12 @@ func _ready() -> void:
 	keyboard = Keyboard.new()
 	add_child(keyboard)
 	keyboard.setup(self)
+	settings_dialog = SettingsDialog.new()
+	settings_dialog.name = "SettingsDialog"
+	add_child(settings_dialog)
+	settings_dialog.setup(self)
+	settings_button = $VBox/ButtonRow/SettingsButton
+	settings_button.pressed.connect(settings_dialog.open)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
@@ -578,6 +588,7 @@ func _ready() -> void:
 	_update_mp_ui()
 	_before_notakto = _capture_settings()
 	_restore_free_play()
+	settings_dialog.apply()
 
 	# Opened from a shared link: go straight to that game.
 	_open_page_link()
@@ -920,7 +931,7 @@ func _show_round_result(winner: int) -> void:
 		if last_score_note != "":
 			text = "%s — %s" % [last_score_note, text]
 		status_label.text = text
-		var col := Color(0.4, 0.8, 1.0) if winner == 1 else Color(1.0, 0.6, 0.4)
+		var col := CellScript.color_x if winner == 1 else CellScript.color_o
 		status_label.add_theme_color_override("font_color", col)
 		_highlight_winner(winner)
 	_disable_all_cells()
@@ -1052,6 +1063,31 @@ func _visible_board() -> Array:
 		if cells[i].fogged:
 			seen[i] = 0
 	return seen
+
+# Change the two sides' colors: everything on screen now, and everything drawn
+# from here on.
+func show_palette(high_contrast: bool) -> void:
+	var old := [CellScript.color_x, CellScript.color_o, CellScript.color_win_x, CellScript.color_win_o]
+	CellScript.use_palette(high_contrast)
+	var now := [CellScript.color_x, CellScript.color_o, CellScript.color_win_x, CellScript.color_win_o]
+	if old == now:
+		return
+	for control in find_children("*", "Control", true, false):
+		for key in ["font_color", "font_disabled_color"]:
+			if control.has_theme_color_override(key):
+				var at := old.find(control.get_theme_color(key))
+				if at >= 0:
+					control.add_theme_color_override(key, now[at])
+		for key in ["normal", "hover", "disabled", "panel"]:
+			var style: StyleBoxFlat = control.get_theme_stylebox(key) as StyleBoxFlat if control.has_theme_stylebox_override(key) else null
+			if style == null:
+				continue
+			if old.has(style.border_color):
+				style.border_color = now[old.find(style.border_color)]
+			if old.has(style.bg_color):
+				style.bg_color = now[old.find(style.bg_color)]
+		control.queue_redraw()
+	_refresh_turn_indicator()
 
 func _on_sound_toggled(on: bool) -> void:
 	if run_mode != null and run_mode.profile.sound != on:
@@ -1376,7 +1412,7 @@ func _show_mark(index: int) -> void:
 func mark_color(mark: int) -> Color:
 	if is_notakto():
 		return CellScript.COLOR_NEUTRAL
-	return CellScript.COLOR_X if mark == 1 else CellScript.COLOR_O
+	return CellScript.color_x if mark == 1 else CellScript.color_o
 
 # What to call a side: its mark, except in Notakto, where both play X.
 func player_name(player: int) -> String:
@@ -1439,7 +1475,7 @@ func _update_status() -> void:
 	if last_score_note != "":
 		text = "%s — %s" % [last_score_note, text]
 	status_label.text = text
-	var col := Color(0.4, 0.8, 1.0) if current_player == 1 else Color(1.0, 0.6, 0.4)
+	var col := CellScript.color_x if current_player == 1 else CellScript.color_o
 	status_label.add_theme_color_override("font_color", col)
 	# Every move passes through here, so it's where a run's fog and rule line
 	# (the quake countdown) catch up with the board.
@@ -2316,8 +2352,8 @@ func _refresh_turn_indicator() -> void:
 		return
 	var x_active: bool = not game_over and current_player == 1
 	var o_active: bool = not game_over and current_player == 2
-	_apply_turn_chip(turn_x_box, turn_x_label, x_active, Color(0.4, 0.8, 1.0))
-	_apply_turn_chip(turn_o_box, turn_o_label, o_active, Color(1.0, 0.6, 0.4))
+	_apply_turn_chip(turn_x_box, turn_x_label, x_active, CellScript.color_x)
+	_apply_turn_chip(turn_o_box, turn_o_label, o_active, CellScript.color_o)
 	%ScoreContainer.get_node("ScoreX/ScoreLabelX").text = player_name(1)
 	%ScoreContainer.get_node("ScoreO/ScoreLabelO").text = player_name(2)
 	# Mark which side the local user controls in a networked game, and which

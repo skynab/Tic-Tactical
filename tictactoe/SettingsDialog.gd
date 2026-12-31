@@ -1,0 +1,136 @@
+class_name SettingsDialog
+extends AcceptDialog
+
+# The gear button's screen: how the game sounds, moves and looks on this
+# device. Nothing here changes the rules (that's New Game). Every change takes
+# effect at once and is saved in the Profile.
+
+var main: Main
+var sound_check: CheckBox
+var volume_slider: HSlider
+var animation_option: OptionButton
+var pause_option: OptionButton
+var contrast_check: CheckBox
+var tutorial_button: Button
+var _rows: Array = []
+# True while the controls are being set to match the profile.
+var _filling := false
+
+func setup(board_owner: Main) -> void:
+	main = board_owner
+	title = "Settings"
+	ok_button_text = "Close"
+	visible = false
+	size = Vector2i(500, 0)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	add_child(box)
+
+	sound_check = CheckBox.new()
+	sound_check.text = "On"
+	sound_check.toggled.connect(_on_sound_toggled)
+	volume_slider = HSlider.new()
+	volume_slider.max_value = 1.0
+	volume_slider.step = 0.1
+	volume_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	volume_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	volume_slider.tooltip_text = "Volume"
+	volume_slider.value_changed.connect(_on_volume_changed)
+	_add_row(box, "Sound", [sound_check, volume_slider])
+	animation_option = _make_option(Profile.ANIMATIONS)
+	_add_row(box, "Animations", [animation_option])
+	pause_option = _make_option(Profile.PAUSES)
+	_add_row(box, "Computer's pause", [pause_option])
+	contrast_check = CheckBox.new()
+	contrast_check.text = "High contrast"
+	contrast_check.toggled.connect(_on_choice_made.unbind(1))
+	_add_row(box, "X and O colors", [contrast_check])
+	var hint := Label.new()
+	hint.text = "A paler blue and a deeper orange, easier to tell apart if you're color-blind."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x = 440
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
+	box.add_child(hint)
+
+	tutorial_button = Button.new()
+	tutorial_button.text = "Play the tutorial"
+	tutorial_button.pressed.connect(func():
+		hide()
+		main.tutorial.start())
+	box.add_child(tutorial_button)
+	_rows.append(tutorial_button)
+
+func _add_row(box: Container, text: String, controls: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var label := Label.new()
+	label.text = text
+	label.custom_minimum_size.x = 170
+	label.add_theme_font_size_override("font_size", 18)
+	row.add_child(label)
+	for control in controls:
+		row.add_child(control)
+	box.add_child(row)
+	_rows.append(row)
+
+func _make_option(choices: Dictionary) -> OptionButton:
+	var option := OptionButton.new()
+	option.custom_minimum_size.x = 150
+	for id in choices:
+		option.add_item(choices[id][0])
+	option.item_selected.connect(_on_choice_made.unbind(1))
+	return option
+
+func open() -> void:
+	var profile: Profile = main.run_mode.profile
+	_filling = true
+	sound_check.button_pressed = profile.sound
+	volume_slider.value = profile.volume
+	animation_option.select(maxi(0, Profile.ANIMATIONS.keys().find(profile.animations)))
+	pause_option.select(maxi(0, Profile.PAUSES.keys().find(profile.ai_pause)))
+	contrast_check.button_pressed = profile.high_contrast
+	_filling = false
+	tutorial_button.visible = main.tutorial.can_start()
+	# Big enough for a finger on a phone.
+	for row in _rows:
+		row.custom_minimum_size.y = ScreenLayout.TOUCH_HEIGHT if main.layout.compact else 36
+	main.layout.popup(self)
+
+# Put the saved settings into effect. (The speaker button has the sound's
+# on and off.)
+func apply() -> void:
+	var profile: Profile = main.run_mode.profile
+	main.board_fx.volume = profile.volume
+	main.board_fx.pace = Profile.ANIMATIONS[profile.animations][1]
+	main.ai_move_delay = Profile.PAUSES[profile.ai_pause][1]
+	main.show_palette(profile.high_contrast)
+
+func _on_sound_toggled(on: bool) -> void:
+	if _filling:
+		return
+	main.sound_button.button_pressed = on
+	main.board_fx.play_sound("place")
+
+func _on_volume_changed(value: float) -> void:
+	if _filling:
+		return
+	var profile: Profile = main.run_mode.profile
+	profile.volume = value
+	profile.save()
+	apply()
+	# Turning it up means you want to hear it.
+	if value > 0.0 and not sound_check.button_pressed:
+		sound_check.button_pressed = true
+	else:
+		main.board_fx.play_sound("place")
+
+func _on_choice_made() -> void:
+	if _filling:
+		return
+	var profile: Profile = main.run_mode.profile
+	profile.animations = Profile.ANIMATIONS.keys()[animation_option.selected]
+	profile.ai_pause = Profile.PAUSES.keys()[pause_option.selected]
+	profile.high_contrast = contrast_check.button_pressed
+	profile.save()
+	apply()

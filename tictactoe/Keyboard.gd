@@ -9,7 +9,7 @@ extends Node
 #   Shift + arrow    press that arrow button straight away
 #   1 to 9           use an item
 #   Ctrl+Z or U      undo
-#   N, M, H or ?     New Game, the run's map, How to play
+#   N, M, S, H or ?  New Game, the run's map, Settings, How to play
 #   Escape           put an aimed item away, or close the map
 #
 # Everything goes through the buttons' own `pressed`, so a key can't do what a
@@ -82,6 +82,8 @@ func _press(event: InputEventKey) -> bool:
 		return _click(main.undo_button)
 	if event.keycode == KEY_N:
 		return _click(new_game_button)
+	if event.keycode == KEY_S:
+		return _click(main.settings_button)
 	if event.keycode == KEY_H or event.unicode == 63: # "?", wherever the layout has it
 		return _click(main.help_button)
 	return false
