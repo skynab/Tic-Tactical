@@ -51,6 +51,9 @@ const MAX_BACKLOG := 0.7
 const MAX_QUEUE := 10
 
 const ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
+# What the arrow preview leaves behind: old places and trails.
+const COLOR_GONE := Color(0.7, 0.7, 0.75)
+const GONE_ALPHA := 0.3
 const COLOR_LOST := Color(1.0, 0.38, 0.38)
 const COLOR_ICE := Color(0.72, 0.9, 1.0)
 const COLOR_TRAP := Color(0.95, 0.3, 0.35)
@@ -116,7 +119,6 @@ var _sounds_due: Array = []
 var _effects: Array = []
 # The arrow preview while one is up, else {} (see show_preview).
 var _preview: Dictionary = {}
-var _clock := 0.0
 # Cells this layer has covered, by index.
 var _covered: Dictionary = {}
 var _players: Array = []
@@ -573,7 +575,6 @@ func _process(delta: float) -> void:
 	if main == null:
 		set_process(false)
 		return
-	_clock += delta
 	var dt := delta * _speed()
 	if not _queue.is_empty():
 		_beat_t += dt
@@ -715,13 +716,13 @@ func _cell_rect(geo: Dictionary, index: int) -> Rect2:
 	return Rect2(_px(geo, _cell_vec(index, int(geo["cols"]))) - size * 0.5, size)
 
 # One mark, drawn the way a cell draws its text: centered, in the player's
-# color, at `alpha`, scaled and turned about its center.
+# color (or `tint`), at `alpha`, scaled and turned about its center.
 func _draw_mark(geo: Dictionary, piece: int, center: Vector2, alpha: float,
-		scale: Vector2 = Vector2.ONE, rot: float = 0.0) -> void:
+		scale: Vector2 = Vector2.ONE, rot: float = 0.0, tint: Variant = null) -> void:
 	if alpha <= 0.01 or piece == 0:
 		return
 	var text := "X" if piece == 1 else "O"
-	var color: Color = main.mark_color(piece)
+	var color: Color = main.mark_color(piece) if tint == null else tint
 	color.a = clampf(alpha, 0.0, 1.0)
 	var font: Font = geo["font"]
 	var fs: int = geo["fs"]
@@ -862,63 +863,50 @@ func _box(bg: Color, border: Color) -> StyleBoxFlat:
 	box.set_corner_radius_all(10)
 	return box
 
-# The arrow preview: every piece where it would end up (from shift_board), a
-# faint copy where each moving piece is now with a trail to where it goes,
-# and a red cross where a piece would be lost.
+# The arrow preview: every piece where it would end up (from shift_board), in
+# its own color. Where each came from and the way it goes are only a faint
+# grey, so the board to come stands out; a red cross is a piece lost.
 func _draw_preview(geo: Dictionary) -> void:
 	var cols := int(geo["cols"])
 	var after: Array = _preview["after"]
 	var step := Vector2(BoardMotion.STEPS.get(String(_preview["dir"]), Vector2i.ZERO))
 	var cell_size: Vector2 = geo["size"]
-	var landing: Dictionary = {}
 	for trip in _preview["trips"]:
 		var fate := String(trip["fate"])
 		if fate == BoardMotion.FATE_STAY:
 			continue
 		var piece := int(trip["piece"])
-		var color: Color = main.mark_color(piece)
 		var from := _cell_vec(int(trip["from"]), cols)
 		# A faint copy where it is now, unless another piece lands there.
 		if int(after[int(trip["from"])]) == 0:
-			_draw_mark(geo, piece, _px(geo, from), 0.25)
+			_draw_mark(geo, piece, _px(geo, from), GONE_ALPHA, Vector2.ONE, 0.0, COLOR_GONE)
 		match fate:
 			BoardMotion.FATE_MOVE:
-				landing[int(trip["to"])] = true
-				_draw_trail(geo, from, _cell_vec(int(trip["to"]), cols), color, true)
+				_draw_trail(geo, from, _cell_vec(int(trip["to"]), cols), true)
 			BoardMotion.FATE_FELL:
 				# Lost: a small faded copy where it goes, crossed out.
 				var hole := _cell_vec(int(trip["path"][-1]), cols)
-				_draw_trail(geo, from, hole, color, false)
-				_draw_mark(geo, piece, _px(geo, hole), 0.4, Vector2.ONE * 0.55)
+				_draw_trail(geo, from, hole, false)
+				_draw_mark(geo, piece, _px(geo, hole), GONE_ALPHA, Vector2.ONE * 0.55, 0.0, COLOR_GONE)
 				_draw_cross(_px(geo, hole), cell_size.y * 0.2)
 			BoardMotion.FATE_OFF:
 				var edge := _cell_vec(int(trip["exit"]), cols) + step * 0.62
-				_draw_trail(geo, from, edge, color, false)
-				_draw_mark(geo, piece, _px(geo, edge), 0.4, Vector2.ONE * 0.45)
+				_draw_trail(geo, from, edge, false)
+				_draw_mark(geo, piece, _px(geo, edge), GONE_ALPHA, Vector2.ONE * 0.45, 0.0, COLOR_GONE)
 				_draw_cross(_px(geo, edge), cell_size.y * 0.16)
 			BoardMotion.FATE_WRAP:
-				landing[int(trip["to"])] = true
 				var far := _cell_vec(int(trip["to"]), cols)
-				_draw_trail(geo, from, _cell_vec(int(trip["exit"]), cols) + step * 0.6, color, false)
-				_draw_trail(geo, far - step * 0.6, far, color, true, true)
-	var pulse := 0.78 + 0.17 * sin(_clock * TAU * 1.1)
+				_draw_trail(geo, from, _cell_vec(int(trip["exit"]), cols) + step * 0.6, false)
+				_draw_trail(geo, far - step * 0.6, far, true, true)
 	for i in range(after.size()):
 		var piece := int(after[i])
-		if piece == 0 or _is_still(i):
-			continue
-		var center := _px(geo, _cell_vec(i, cols))
-		if landing.has(i):
-			var ring: Color = main.mark_color(piece)
-			ring.a = 0.5 * pulse
-			draw_arc(center, cell_size.y * 0.42, 0.0, TAU, 40, ring, 2.0, true)
-			_draw_mark(geo, piece, center, pulse)
-		else:
-			_draw_mark(geo, piece, center, 1.0)
+		if piece != 0 and not _is_still(i):
+			_draw_mark(geo, piece, _px(geo, _cell_vec(i, cols)), 1.0)
 
 # A trail from `a` to `b` (cell units), kept clear of the marks at each end,
 # with an arrowhead at `b` when `head`; `entering` starts it right at `a`
 # (it comes in from off the board).
-func _draw_trail(geo: Dictionary, a: Vector2, b: Vector2, color: Color, head: bool, entering: bool = false) -> void:
+func _draw_trail(geo: Dictionary, a: Vector2, b: Vector2, head: bool, entering: bool = false) -> void:
 	var pa := _px(geo, a)
 	var pb := _px(geo, b)
 	var span := pa.distance_to(pb)
@@ -930,8 +918,7 @@ func _draw_trail(geo: Dictionary, a: Vector2, b: Vector2, color: Color, head: bo
 	var end := pb - dir * (gap if head else 0.0)
 	if start.distance_to(end) < 4.0 or (end - start).dot(dir) <= 0.0:
 		return
-	var c := color
-	c.a = 0.55
+	var c := Color(COLOR_GONE, GONE_ALPHA)
 	draw_line(start, end, c, 3.0, true)
 	if head:
 		var side := dir.orthogonal() * 6.0
