@@ -1201,6 +1201,9 @@ func _show_rewards(again: bool = false) -> void:
 	_reward_open = true
 	_save_run("rewards")
 	main.layout.popup(reward_dialog)
+	# Enter shouldn't skip the reward by accident, so start on the first one.
+	if reward_cards.get_child_count() > 0:
+		reward_cards.get_child(0).find_children("*", "Button", true, false)[0].grab_focus()
 
 # One reward card: a diagram for shape rewards, the headline, what it does,
 # and a Take button. On a phone it's a row, with the button on the right.
@@ -1822,6 +1825,13 @@ func _cancel_targeting() -> void:
 		main._refresh_cells()
 		main._refresh_bonus_icons()
 
+# Escape: stop aiming, as pressing the item again does. False if none is.
+func put_item_away() -> bool:
+	if _targeting_item == "":
+		return false
+	_on_item_pressed(_targeting_item)
+	return true
+
 # Rebuild the item bar: one button per item held, usable on your turn. Main
 # calls this whenever the arrows' state changes, since both follow the turn.
 func update_items_ui() -> void:
@@ -2081,6 +2091,7 @@ const HELP := [
 	["Notakto", "A game of its own, among the presets in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],
 	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
 	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
+	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, M is the run's map and H is this help. Tab reaches the other buttons."],
 	["Online", "Open Online play, host a game and send the link to a friend."],
 ]
 
@@ -2098,6 +2109,8 @@ func show_help() -> void:
 			main.tutorial.start())
 		rules_box.add_child(play)
 	for part in HELP:
+		if part[0] == "Keyboard" and main.layout.compact:
+			continue
 		var pair := VBoxContainer.new()
 		pair.add_theme_constant_override("separation", 0)
 		rules_box.add_child(pair)

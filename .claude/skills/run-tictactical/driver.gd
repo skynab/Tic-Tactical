@@ -62,6 +62,19 @@ func _step(step: String) -> String:
 				return "no such visible button"
 			_move(_center(target))
 			await create_timer(0.3).timeout
+		"key":
+			var code := OS.find_keycode_from_string(value)
+			if code == KEY_NONE:
+				return "no such key"
+			for down in [true, false]:
+				var event := InputEventKey.new()
+				event.keycode = code & KEY_CODE_MASK
+				event.physical_keycode = event.keycode
+				event.shift_pressed = bool(code & KEY_MASK_SHIFT)
+				event.ctrl_pressed = bool(code & KEY_MASK_CTRL)
+				event.pressed = down
+				root.push_input(event, true)
+			await create_timer(0.3).timeout
 		"type":
 			var focus := _focused_edit()
 			if focus == null:
@@ -77,7 +90,7 @@ func _step(step: String) -> String:
 		"state":
 			_describe()
 		_:
-			return "unknown step (click, cell, hover, type, wait, shot, state)"
+			return "unknown step (click, cell, hover, key, type, wait, shot, state)"
 	return ""
 
 # Waits for the control to be there and enabled (the computer may be thinking),

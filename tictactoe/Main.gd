@@ -239,6 +239,7 @@ var undo_button: Button
 # The positions Undo goes back to, the latest last (see remember_position).
 var _undo: Array = []
 var tutorial: Tutorial
+var keyboard: Keyboard
 
 var cells: Array = []
 var status_label: Label
@@ -398,6 +399,9 @@ func _ready() -> void:
 	tutorial = Tutorial.new()
 	add_child(tutorial)
 	tutorial.setup(self)
+	keyboard = Keyboard.new()
+	add_child(keyboard)
+	keyboard.setup(self)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
@@ -674,6 +678,7 @@ func _rebuild_board() -> void:
 		b.setup(i)
 		b.pressed.connect(_on_cell_pressed.bind(i))
 		cells.append(b)
+	keyboard.on_new_board()
 	# The layout sizes the cells to fill the screen.
 	layout.fit()
 	layout.queue_fit()
@@ -1011,6 +1016,11 @@ func _input(event: InputEvent) -> void:
 func _on_arrow_hovered(direction: String) -> void:
 	_preview_dir = direction
 	_refresh_preview()
+
+# The keyboard has moved onto an arrow, wherever the mouse or a finger is.
+func preview_from_keyboard(direction: String) -> void:
+	_finger_lifted = false
+	_on_arrow_hovered(direction)
 
 func _on_arrow_unhovered(direction: String) -> void:
 	if _preview_dir == direction:

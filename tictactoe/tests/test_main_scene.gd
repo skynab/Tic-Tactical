@@ -160,6 +160,13 @@ func run_all(root: Window) -> Array:
 	test_undo_puts_everything_back(root)
 	test_undo_after_the_game_ends(root)
 	test_no_undo_in_a_run_or_online(root)
+	test_keys_play_the_board(root)
+	test_keys_reach_the_arrows(root)
+	test_keys_for_the_buttons(root)
+	test_keys_leave_dialogs_and_text_alone(root)
+	test_keys_skip_gaps(root)
+	test_keys_use_items(root)
+	test_keys_pick_a_stop(root)
 	test_the_tutorial(root)
 	test_leaving_the_tutorial_restores_the_game(root)
 	test_the_tutorial_is_offered_once(root)
@@ -1028,6 +1035,133 @@ func test_preview_ends_when_the_finger_lifts(root: Window) -> void:
 	main._input(tap)
 	main._input(InputEventMouseMotion.new())
 	_expect_true(main.board_fx.has_preview(), "a real mouse on the arrow still previews")
+	_free_main(root, main)
+
+# Press and let go of a key, as the window would report it.
+func _key(root: Window, code: Key, shift := false, ctrl := false) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		event.shift_pressed = shift
+		event.ctrl_pressed = ctrl
+		root.push_input(event)
+
+func test_keys_play_the_board(root: Window) -> void:
+	var main := _make_main(root)
+	_key(root, KEY_RIGHT)
+	_expect_true(main.cells[4].has_focus(), "the first key should show the cursor in the middle")
+	_key(root, KEY_LEFT)
+	_key(root, KEY_UP)
+	_expect_true(main.cells[0].has_focus(), "the arrow keys should move it")
+	_expect_eq(main.board.count(0), 9, "and play nothing")
+	_key(root, KEY_ENTER)
+	_key(root, KEY_RIGHT)
+	_key(root, KEY_SPACE)
+	_expect_eq([main.board[0], main.board[1]], [1, 2], "Enter and Space should place a mark")
+	_key(root, KEY_LEFT)
+	_key(root, KEY_ENTER)
+	_expect_eq([main.board[0], main.current_player], [1, 1], "a taken cell stays taken")
+	_free_main(root, main)
+
+func test_keys_reach_the_arrows(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4])
+	for code in [KEY_UP, KEY_UP, KEY_UP]:
+		_key(root, code)
+	_expect_true(main.shift_up_button.has_focus() and main.board_fx.has_preview(), "past the edge is that arrow, previewed")
+	_key(root, KEY_LEFT)
+	_expect_true(main.shift_up_button.has_focus(), "sideways stays there")
+	_key(root, KEY_DOWN)
+	_expect_true(main.cells[1].has_focus(), "and back is the cell you left")
+	_expect_false(main.board_fx.has_preview(), "without the preview")
+	_key(root, KEY_UP)
+	_key(root, KEY_ENTER)
+	_expect_eq(str(main.board), str([0, 2, 0, 0, 0, 0, 0, 0, 0]), "Enter should press the arrow")
+	_expect_eq(main.shifts_left[1], 3, "and use one up (the ★ had made it 4)")
+	_key(root, KEY_DOWN, true)
+	_expect_eq(str(main.board), str([0, 0, 0, 0, 2, 0, 0, 0, 0]), "Shift and an arrow key should press it right away")
+	main.shifts_left = {1: 0, 2: 0}
+	main._update_shift_ui()
+	_key(root, KEY_DOWN, true)
+	_expect_eq(main.board[4], 2, "but not with no arrows left")
+	_free_main(root, main)
+
+func test_keys_for_the_buttons(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 4])
+	_key(root, KEY_Z, false, true)
+	_expect_eq(main.board[4], 0, "Ctrl+Z should undo")
+	_key(root, KEY_U)
+	_expect_eq(main.board[0], 0, "and so should U")
+	_key(root, KEY_H)
+	_expect_true(main.run_mode.rules_dialog.visible, "H should open How to play")
+	main.run_mode.rules_dialog.hide()
+	_key(root, KEY_N)
+	_expect_true(main.config_dialog.visible, "N should open New Game")
+	main.config_dialog.hide()
+	_free_main(root, main)
+
+func test_keys_leave_dialogs_and_text_alone(root: Window) -> void:
+	var main := _make_main(root)
+	main._on_new_game_pressed()
+	_key(root, KEY_RIGHT, true)
+	_key(root, KEY_H)
+	_expect_eq(main.shifts_left[1], 3, "no shift behind a dialog")
+	_expect_false(main.run_mode.rules_dialog.visible, "and no second dialog")
+	main.config_dialog.hide()
+	main.mp_toggle.button_pressed = true
+	main.mp_lobby_edit.grab_focus()
+	_expect_true(main.mp_lobby_edit.has_focus(), "the code box should take the focus")
+	_key(root, KEY_N)
+	_expect_false(main.config_dialog.visible, "typing a code presses nothing")
+	_free_main(root, main)
+
+func test_keys_skip_gaps(root: Window) -> void:
+	var main := _make_main(root)
+	main.tiles = ["", "", "", "", GameLogic.TILE_VOID, "", "", "", ""]
+	_key(root, KEY_RIGHT)
+	_expect_true(main.keyboard.cursor != 4 and main.keyboard.cursor >= 0, "the cursor shouldn't start in a gap")
+	main.cells[3].grab_focus()
+	_key(root, KEY_RIGHT)
+	_expect_true(main.cells[5].has_focus(), "and should step over one")
+	_free_main(root, main)
+
+func test_keys_use_items(root: Window) -> void:
+	var main := _with_powers(root, {"eraser": 1})
+	_play(main, [0, 4])
+	_key(root, KEY_1)
+	_expect_eq(main.run_mode._targeting_item, "eraser", "1 should pick up the first item")
+	_key(root, KEY_ESCAPE)
+	_expect_eq(main.run_mode._targeting_item, "", "Escape should put it away")
+	_key(root, KEY_1)
+	main.cells[4].grab_focus()
+	_key(root, KEY_ENTER)
+	_expect_eq(main.board[4], 0, "and Enter should use it on a cell")
+	_free_main(root, main)
+
+func test_keys_pick_a_stop(root: Window) -> void:
+	var main := _make_main(root)
+	var mode: Node = main.run_mode
+	mode.start_run(5)
+	mode.threat_dialog.hide()
+	mode.run.layer = 1
+	mode._show_map(true)
+	_key(root, KEY_RIGHT)
+	var first: Control = root.gui_get_focus_owner()
+	_expect_true(first != null and String(first.name).begins_with("MapStop"), "the arrow keys should pick out a stop")
+	_key(root, KEY_ESCAPE)
+	_expect_true(mode.map_overlay.visible, "Escape can't get you out of choosing")
+	_key(root, KEY_ENTER)
+	_expect_false(mode.map_overlay.visible, "Enter should go there")
+	for dialog in [mode.node_dialog, mode.threat_dialog]:
+		dialog.hide()
+	_key(root, KEY_M)
+	_expect_true(mode.map_overlay.visible, "M should open the map")
+	_key(root, KEY_ESCAPE)
+	_expect_false(mode.map_overlay.visible, "and Escape should close it")
+	mode.end_run()
 	_free_main(root, main)
 
 func test_preview_only_for_arrows_you_can_press(root: Window) -> void:

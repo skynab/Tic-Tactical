@@ -35,6 +35,7 @@ bash .claude/skills/run-tictactical/run.sh drive \
 | `click=NAME` | Clicks a button by node name, exact text, or part of its text. An open dialog's buttons win. |
 | `cell=N` | Clicks a board cell, counted from 0 at the top left, row by row. |
 | `hover=NAME` | Moves the mouse onto a button (arrows preview their shift). |
+| `key=KEY` | Presses a key: `key=Right`, `key=Enter`, `key=Shift+Up`, `key=Ctrl+Z`. |
 | `type=TEXT` | Fills the open dialog's text box (the run seed). |
 | `newcomer` | Put it first to be offered the tutorial, as someone new is. |
 | `wait=SECONDS` | Waits. The computer needs about 2 to finish its turn. |

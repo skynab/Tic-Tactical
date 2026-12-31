@@ -36,9 +36,9 @@ func setup(p_kind: String, p_state: String, px: float, tip: String, p_plain := f
 	tooltip_text = tip
 	custom_minimum_size = Vector2(px, px)
 	size = custom_minimum_size
-	focus_mode = Control.FOCUS_NONE
 	disabled = state != "open"
-	for look in ["normal", "hover", "pressed", "disabled"]:
+	focus_mode = Control.FOCUS_NONE if disabled else Control.FOCUS_ALL
+	for look in ["normal", "hover", "pressed", "disabled", "focus"]:
 		add_theme_stylebox_override(look, StyleBoxEmpty.new())
 	if state == "open":
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -65,6 +65,8 @@ func _draw() -> void:
 		var lit := state in ["open", "here"]
 		draw_circle(center, r, DISC.lightened(0.12) if state == "open" and is_hovered() else DISC, true, -1.0, true)
 		draw_arc(center, r - 1.5, 0, TAU, 48, GOLD if lit else color.darkened(0.35), 3.0 if lit else 2.0, true)
+	if has_focus(true):
+		draw_arc(center, r + 4.0, 0, TAU, 48, Color.WHITE, 3.0, true)
 	draw_set_transform(center)
 	_unit = r * (1.0 if plain else 0.62)
 	match kind:

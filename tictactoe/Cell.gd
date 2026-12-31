@@ -12,6 +12,7 @@ const COLOR_WIN_X := Color(0.2, 0.5, 0.8)
 const COLOR_WIN_O := Color(0.7, 0.35, 0.15)
 const COLOR_NEUTRAL := Color(0.88, 0.88, 0.94)  # Notakto's marks
 const COLOR_DEAD := Color(0.95, 0.38, 0.4)
+const COLOR_CURSOR := Color(1, 1, 1, 0.9)
 const COLOR_BONUS := Color(1.0, 0.85, 0.2)
 # The largest a mark is drawn. Marks scale with their cell (see
 # `mark_font_for`), which ScreenLayout sizes to fill the screen.
@@ -80,6 +81,13 @@ var _cover: Control = null
 func setup(_index: int) -> void:
 	cell_index = _index
 	apply_base_style()
+	# The keyboard's cursor (see Keyboard.gd).
+	var cursor := StyleBoxFlat.new()
+	cursor.draw_center = false
+	cursor.border_color = COLOR_CURSOR
+	cursor.set_border_width_all(4)
+	cursor.set_corner_radius_all(10)
+	add_theme_stylebox_override("focus", cursor)
 	flat = false
 	clip_contents = true
 
