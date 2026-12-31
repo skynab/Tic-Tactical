@@ -8,6 +8,9 @@ extends AcceptDialog
 var main: Main
 var sound_check: CheckBox
 var volume_slider: HSlider
+var music_check: CheckBox
+var music_slider: HSlider
+var vibration_check: CheckBox
 var animation_option: OptionButton
 var pause_option: OptionButton
 var contrast_check: CheckBox
@@ -30,14 +33,19 @@ func setup(board_owner: Main) -> void:
 	sound_check = CheckBox.new()
 	sound_check.text = "On"
 	sound_check.toggled.connect(_on_sound_toggled)
-	volume_slider = HSlider.new()
-	volume_slider.max_value = 1.0
-	volume_slider.step = 0.1
-	volume_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	volume_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	volume_slider.tooltip_text = "Volume"
-	volume_slider.value_changed.connect(_on_volume_changed)
+	volume_slider = _make_volume_slider(_on_volume_changed)
 	_add_row(box, "Sound", [sound_check, volume_slider])
+	music_check = CheckBox.new()
+	music_check.text = "On"
+	music_check.toggled.connect(_on_choice_made.unbind(1))
+	music_slider = _make_volume_slider(_on_music_volume_changed)
+	_add_row(box, "Music", [music_check, music_slider])
+	# Only where there's something to buzz.
+	if main.board_fx.can_vibrate:
+		vibration_check = CheckBox.new()
+		vibration_check.text = "On"
+		vibration_check.toggled.connect(_on_choice_made.unbind(1))
+		_add_row(box, "Vibration", [vibration_check])
 	animation_option = _make_option(Profile.ANIMATIONS)
 	_add_row(box, "Animations", [animation_option])
 	pause_option = _make_option(Profile.PAUSES)
@@ -91,6 +99,16 @@ func _add_row(box: Container, text: String, controls: Array) -> void:
 	box.add_child(row)
 	_rows.append(row)
 
+func _make_volume_slider(on_change: Callable) -> HSlider:
+	var slider := HSlider.new()
+	slider.max_value = 1.0
+	slider.step = 0.1
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.tooltip_text = "Volume"
+	slider.value_changed.connect(on_change)
+	return slider
+
 func _make_option(choices: Dictionary) -> OptionButton:
 	var option := OptionButton.new()
 	option.custom_minimum_size.x = 150
@@ -104,6 +122,10 @@ func open() -> void:
 	_filling = true
 	sound_check.button_pressed = profile.sound
 	volume_slider.value = profile.volume
+	music_check.button_pressed = profile.music
+	music_slider.value = profile.music_volume
+	if vibration_check != null:
+		vibration_check.button_pressed = profile.vibration
 	animation_option.select(maxi(0, Profile.ANIMATIONS.keys().find(profile.animations)))
 	pause_option.select(maxi(0, Profile.PAUSES.keys().find(profile.ai_pause)))
 	contrast_check.button_pressed = profile.high_contrast
@@ -116,10 +138,13 @@ func open() -> void:
 	main.layout.popup(self)
 
 # Put the saved settings into effect. (The speaker button has the sound's
-# on and off.)
+# on and off, which the music goes along with.)
 func apply() -> void:
 	var profile: Profile = main.run_mode.profile
 	main.board_fx.volume = profile.volume
+	main.board_fx.vibration = profile.vibration
+	main.music.on = profile.music
+	main.music.volume = profile.music_volume
 	main.board_fx.pace = Profile.ANIMATIONS[profile.animations][1]
 	main.ai_move_delay = Profile.PAUSES[profile.ai_pause][1]
 	main.show_palette(profile.high_contrast)
@@ -143,12 +168,25 @@ func _on_volume_changed(value: float) -> void:
 	else:
 		main.board_fx.play_sound("place")
 
+func _on_music_volume_changed(value: float) -> void:
+	if _filling:
+		return
+	var profile: Profile = main.run_mode.profile
+	profile.music_volume = value
+	profile.save()
+	apply()
+	if value > 0.0:
+		music_check.button_pressed = true
+
 func _on_choice_made() -> void:
 	if _filling:
 		return
 	var profile: Profile = main.run_mode.profile
 	profile.animations = Profile.ANIMATIONS.keys()[animation_option.selected]
 	profile.ai_pause = Profile.PAUSES.keys()[pause_option.selected]
+	profile.music = music_check.button_pressed
+	if vibration_check != null:
+		profile.vibration = vibration_check.button_pressed
 	profile.high_contrast = contrast_check.button_pressed
 	profile.hold_zoom = zoom_check.button_pressed
 	profile.save()

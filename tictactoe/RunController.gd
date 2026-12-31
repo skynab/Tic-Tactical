@@ -346,6 +346,10 @@ func _let_scroll(dialog: AcceptDialog, box: Control) -> void:
 	box.reparent(scroll, false)
 	scroll.add_child(TouchScroll.new())
 
+# True when a run is on one of the screens between its fights.
+func is_between_fights() -> bool:
+	return _reward_open or _choosing or _node_open
+
 func is_active() -> bool:
 	return run != null
 

@@ -70,6 +70,9 @@ var run_info: String = ""
 var sound: bool = true
 # The Settings screen's choices (ANIMATIONS and PAUSES).
 var volume: float = 1.0
+var music: bool = true
+var music_volume: float = 0.7
+var vibration: bool = true
 var animations: String = "normal"
 var ai_pause: String = "normal"
 var high_contrast: bool = false
@@ -124,6 +127,9 @@ static func open(file: String = "") -> Profile:
 	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
 	profile.sound = bool(cfg.get_value(SECTION, "sound", true))
 	profile.volume = clampf(float(cfg.get_value(SECTION, "volume", 1.0)), 0.0, 1.0)
+	profile.music = bool(cfg.get_value(SECTION, "music", true))
+	profile.music_volume = clampf(float(cfg.get_value(SECTION, "music_volume", 0.7)), 0.0, 1.0)
+	profile.vibration = bool(cfg.get_value(SECTION, "vibration", true))
 	profile.animations = String(cfg.get_value(SECTION, "animations", "normal"))
 	if not ANIMATIONS.has(profile.animations):
 		profile.animations = "normal"
@@ -157,6 +163,9 @@ func save() -> Error:
 	cfg.set_value(SECTION, "run_info", run_info)
 	cfg.set_value(SECTION, "sound", sound)
 	cfg.set_value(SECTION, "volume", volume)
+	cfg.set_value(SECTION, "music", music)
+	cfg.set_value(SECTION, "music_volume", music_volume)
+	cfg.set_value(SECTION, "vibration", vibration)
 	cfg.set_value(SECTION, "animations", animations)
 	cfg.set_value(SECTION, "ai_pause", ai_pause)
 	cfg.set_value(SECTION, "high_contrast", high_contrast)

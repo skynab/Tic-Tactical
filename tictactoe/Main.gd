@@ -241,6 +241,7 @@ var _preview_dir := ""
 var _finger_lifted := false
 var help_button: Button
 var sound_button: Button
+var music: Music
 var undo_button: Button
 # The positions Undo goes back to, the latest last (see remember_position).
 var _undo: Array = []
@@ -413,6 +414,10 @@ func _ready() -> void:
 	add_child(board_fx)
 	move_child(board_fx, $VBox.get_index() + 1)
 	board_fx.setup(self)
+	music = Music.new()
+	music.name = "Music"
+	add_child(music)
+	music.setup(self)
 	sound_button = $VBox/ButtonRow/SoundButton
 	sound_button.toggled.connect(_on_sound_toggled)
 	help_button = $VBox/ButtonRow/HelpButton
@@ -1242,6 +1247,7 @@ func _on_sound_toggled(on: bool) -> void:
 		run_mode.profile.sound = on
 		run_mode.profile.save()
 	board_fx.sound_on = on
+	music.muted = not on
 	sound_button.tooltip_text = "Sound is on" if on else "Sound is off"
 
 # ---------------------------------------------------------------------------

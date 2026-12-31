@@ -78,6 +78,8 @@ func run_all(root: Window) -> Array:
 	test_preview_hides_fogged_marks(root)
 	test_rules_and_items_animate(root)
 	test_sound_button(root)
+	test_music_follows_the_game(root)
+	test_phone_buzzes(root)
 	test_settings_take_effect(root)
 	test_settings_fit(root)
 	test_size_button(root)
@@ -1438,7 +1440,7 @@ func test_rules_and_items_animate(root: Window) -> void:
 # Put the profile's settings back as they start out, for the tests that follow.
 func _reset_settings(main: Node) -> void:
 	var fresh := Profile.new()
-	for key in ["sound", "volume", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
+	for key in ["sound", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
 		main.run_mode.profile.set(key, fresh.get(key))
 	main.run_mode.profile.save()
 	main.settings_dialog.apply()
@@ -1920,6 +1922,51 @@ func test_sound_button(root: Window) -> void:
 	for sound in BoardFX.SOUNDS:
 		var stream: AudioStreamWAV = BoardFX.make_sound(sound)
 		_expect_true(stream != null and stream.data.size() > 100, "the %s sound should synthesize" % sound)
+	_free_main(root, main)
+
+func test_music_follows_the_game(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.music.pick(), "calm", "free play is calm")
+	_expect_true(main.music.is_wanted(), "music starts on")
+	main.sound_button.button_pressed = false
+	_expect_false(main.music.is_wanted(), "the speaker silences it too")
+	main.sound_button.button_pressed = true
+	main.settings_dialog.open()
+	main.settings_dialog.music_check.button_pressed = false
+	_expect_false(main.music.is_wanted(), "Settings turns off the music")
+	_expect_true(main.board_fx.sound_on, "and only that")
+	_expect_false(Profile.open(main.run_mode.profile.path).music, "and it stays off next time")
+	main.settings_dialog.music_slider.value = 0.4
+	_expect_true(main.music.is_wanted() and main.music.volume == 0.4, "turning it up turns it back on")
+	main.settings_dialog.hide()
+	_reset_settings(main)
+	_free_main(root, main)
+	main = _make_run_main(root, 1)
+	_expect_eq(main.music.pick(), "fight", "a run's round is a fight")
+	main._end_round(RunState.PLAYER)
+	_expect_eq(main.music.pick(), "calm", "choosing a reward is calm")
+	_free_main(root, main)
+	main = _make_run_main_at(root, 1, "Boss")
+	_expect_eq(main.music.pick(), "boss", "the boss has its own")
+	_free_main(root, main)
+	for id in Music.TRACKS:
+		var stream: AudioStreamWAV = load(Music.TRACKS[id])
+		_expect_true(stream != null and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "%s should loop" % id)
+
+func test_phone_buzzes(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_true(main.settings_dialog.vibration_check == null, "no switch where nothing can buzz")
+	main._on_cell_pressed(0)
+	_expect_eq(main.board_fx.last_buzz, "", "and no buzz")
+	main.board_fx.can_vibrate = true
+	main._on_cell_pressed(1)
+	_expect_eq(main.board_fx.last_buzz, "place", "a mark of yours buzzes")
+	main.board_fx.last_buzz = ""
+	main.board_fx.vibration = false
+	main._on_cell_pressed(2)
+	_expect_eq(main.board_fx.last_buzz, "", "unless it's turned off")
+	for sound in BoardFX.BUZZES:
+		_expect_true(BoardFX.SOUNDS.has(sound), "%s should be a sound" % sound)
 	_free_main(root, main)
 
 # Marks scale with their cell: full size on the familiar boards, smaller on
