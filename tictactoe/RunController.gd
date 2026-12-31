@@ -141,6 +141,9 @@ const MIRROR_SLACK := 25.0
 var _quake_countdown := 0
 var _quake_dir := ""
 var _quake_rng := RandomNumberGenerator.new()
+# Wildfire: turns until the next square catches fire.
+var _wildfire_countdown := 0
+var _wildfire_rng := RandomNumberGenerator.new()
 # Closing In: turns until the next wall rises.
 var _closing_countdown := 0
 var _closing_rng := RandomNumberGenerator.new()
@@ -311,6 +314,7 @@ func reset_round_state() -> void:
 	_twins_turns = 0
 	_quake_countdown = 0
 	_closing_countdown = 0
+	_wildfire_countdown = 0
 
 # The terrain for a new board of `cell_count` cells: the run round's tiles,
 # or none (a plain board) outside a run.
@@ -491,6 +495,12 @@ func on_turn_passed() -> bool:
 		if _closing_countdown <= 0:
 			_close_in()
 			return true
+	# Wildfire: count the turn, and light a square when it's time. Nothing on
+	# the board moves, so the turn goes on as usual.
+	if boss_rule == "wildfire":
+		_wildfire_countdown -= 1
+		if _wildfire_countdown <= 0:
+			_ignite()
 	return false
 
 # The side that was up has nothing to play on a full board, so the turn went
@@ -645,6 +655,30 @@ func _close_in() -> void:
 	# The new wall can leave no room to play, so let the round settle.
 	main._resolve_board(false)
 
+# The Wildfire boss rule: a square of plain ground catches fire, with whatever
+# mark is on it.
+func _ignite() -> void:
+	_wildfire_countdown = RunState.WILDFIRE_EVERY
+	_ensure_tiles()
+	var plain: Array = []
+	for i in range(main.tiles.size()):
+		if String(main.tiles[i]) == "":
+			plain.append(i)
+	if plain.is_empty():
+		return
+	var cell := int(plain[_wildfire_rng.randi_range(0, plain.size() - 1)])
+	main.tiles[cell] = GameLogic.TILE_FIRE
+	main.cells[cell].set_tile(GameLogic.TILE_FIRE, String(GameLogic.TILE_TEXT[GameLogic.TILE_FIRE]))
+	var piece := int(main.board[cell])
+	if piece != 0:
+		main.fires[cell] = [GameLogic.FIRE_TURNS, piece]
+	main._refresh_cells()
+	main._refresh_bonus_icons()
+	main.board_fx.play_ignite(cell)
+	_fill_chips()
+	var note := "A square caught fire"
+	main.last_score_note = note if main.last_score_note == "" else "%s, %s" % [main.last_score_note, note]
+
 # A plain board has no tiles array at all; give it one before laying terrain.
 func _ensure_tiles() -> void:
 	if main.tiles.size() != main.board.size():
@@ -722,6 +756,8 @@ func _update_rule_label() -> void:
 		text = "Quake: %s in %s" % [DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _turns_text(_quake_countdown)]
 	elif run != null and not main.game_over and boss_rule == "closing":
 		text = "Next wall in %s" % _turns_text(_closing_countdown)
+	elif run != null and not main.game_over and boss_rule == "wildfire":
+		text = "Next fire in %s" % _turns_text(_wildfire_countdown)
 	run_rule_label.text = text
 	run_rule_label.visible = text != ""
 
@@ -840,6 +876,7 @@ func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 const SAVED_ROUND := [
 	"_extra_placements", "_anchored", "_last_placement", "steals_left", "_ai_extra", "_twins_second",
 	"_twins_turns", "_quake_countdown", "_quake_dir", "_closing_countdown",
+	"_wildfire_countdown",
 ]
 # And of Main's.
 const SAVED_BOARD := [
@@ -864,7 +901,7 @@ func _save_run(screen: String) -> void:
 		data["board"] = {}
 		for field in SAVED_BOARD:
 			data["board"][field] = main.get(field)
-		data["dice"] = [main.rng.state, main.ai_rng.state, _quake_rng.state, _closing_rng.state]
+		data["dice"] = [main.rng.state, main.ai_rng.state, _quake_rng.state, _closing_rng.state, _wildfire_rng.state]
 	profile.save_run(data)
 
 # Main calls this whenever a move has settled.
@@ -925,6 +962,9 @@ func _restore_board(data: Dictionary) -> void:
 	main.ai_rng.state = dice[1]
 	_quake_rng.state = dice[2]
 	_closing_rng.state = dice[3]
+	# A run saved before there was a Wildfire has no dice for it.
+	if dice.size() > 4:
+		_wildfire_rng.state = dice[4]
 	# The tiles may have changed since the round began (a wall, a bolt).
 	main._rebuild_patterns()
 	main.claimed_patterns = data["board"]["claimed_patterns"]
@@ -1006,6 +1046,9 @@ func _start_run_round(announce: bool = true) -> void:
 	if boss_rule == "closing":
 		_closing_rng.seed = hash("%d:closing" % round_seed)
 		_closing_countdown = RunState.CLOSING_EVERY
+	if boss_rule == "wildfire":
+		_wildfire_rng.seed = hash("%d:wildfire" % round_seed)
+		_wildfire_countdown = RunState.WILDFIRE_EVERY
 	main._update_shift_ui()
 	main._update_points_ui()
 	main._update_status()

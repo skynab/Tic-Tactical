@@ -214,6 +214,7 @@ func run_all(root: Window) -> Array:
 	test_a_finished_run_is_not_saved(root)
 	test_banker_rival(root)
 	test_closing_in_boss_rule(root)
+	test_wildfire_boss_rule(root)
 	test_sudden_death_boss_rule(root)
 	# The map and economy
 	test_the_fork_shows_the_map(root)
@@ -2740,7 +2741,7 @@ func _reopen(root: Window, main: Node) -> Node:
 # Every boss rule and rival, part way through a round: the round picked up again
 # has to be the same one, and go on exactly as it would have.
 func test_a_round_survives_closing_the_game(root: Window) -> void:
-	for twist in [["", "quake"], ["", "closing"], ["", "fog"], ["twins", ""], ["thief", ""], ["hoarder", ""]]:
+	for twist in [["", "quake"], ["", "closing"], ["", "wildfire"], ["", "fog"], ["twins", ""], ["thief", ""], ["hoarder", ""]]:
 		var main := _with_twist(root, twist[0], twist[1])
 		main.run_mode.run.apply_reward({"type": "relic", "id": "anchor"})
 		main.run_mode.run.apply_reward({"type": "item", "id": "eraser"})
@@ -2787,7 +2788,7 @@ func _quiet_cell(main: Node) -> int:
 
 func _round_state(main: Node) -> String:
 	var run_mode: Node = main.run_mode
-	return str([main.board, main.tiles, main.round_points, main.shifts_left, main.current_player, main.bonus_armed,
+	return str([main.board, main.tiles, main.fires, run_mode._wildfire_countdown, main.round_points, main.shifts_left, main.current_player, main.bonus_armed,
 		main.claimed_patterns, main.win_patterns.size(), run_mode.rival, run_mode.boss_rule, run_mode._quake_countdown,
 		run_mode._quake_dir, run_mode._closing_countdown, run_mode._twins_turns, run_mode._extra_placements,
 		run_mode.steals_left, run_mode._anchored, run_mode.run.to_save()])
@@ -2903,6 +2904,34 @@ func test_closing_in_boss_rule(root: Window) -> void:
 		_expect_false(GameLogic.pattern_cells(pattern).has(wall_at), "no shape should run through the wall")
 	_expect_true(main.cells[wall_at].disabled, "and the wall can't be played")
 	_expect_eq(main.run_mode._closing_countdown, RunState.CLOSING_EVERY, "the countdown starts over")
+	_free_main(root, main)
+
+func test_wildfire_boss_rule(root: Window) -> void:
+	var main := _with_twist(root, "", "wildfire")
+	_expect_true(main.run_mode.run_rule_label.text.contains("Next fire in 3"),
+		"the run bar counts down: %s" % main.run_mode.run_rule_label.text)
+	main.ai_move_delay = 60.0
+	# Stand in for both sides, passing.
+	for t in range(RunState.WILDFIRE_EVERY):
+		main._resolve_board(true)
+	var lit: int = main.tiles.find(GameLogic.TILE_FIRE)
+	_expect_eq(main.tiles.count(GameLogic.TILE_FIRE), 1, "a square should catch fire")
+	_expect_eq(main.cells[lit].tile, GameLogic.TILE_FIRE, "and look it")
+	_expect_true(main.board_fx.queued_kinds().has("ignite"), "and be shown lighting")
+	_expect_true(main.status_label.text.contains("caught fire"), "and be mentioned: %s" % main.status_label.text)
+	_expect_eq(main.run_mode._wildfire_countdown, RunState.WILDFIRE_EVERY, "the countdown starts over")
+	_expect_true(_rule_names(main).has("Fire"), "the run bar explains fire tiles")
+	# Under a mark, which gets its full time.
+	for i in range(main.tiles.size()):
+		main.tiles[i] = GameLogic.TILE_GOLD
+	main.tiles[0] = ""
+	main.board[0] = 1
+	main.run_mode._ignite()
+	_expect_eq(main.fires.get(0), [GameLogic.FIRE_TURNS, 1], "a mark caught in it has 4 turns")
+	_expect_eq(main.cells[0].tile_label.text, "4", "and says so")
+	# Nothing left to burn.
+	main.run_mode._ignite()
+	_expect_eq(main.tiles.count(GameLogic.TILE_FIRE), 1, "with no plain ground left, nothing catches")
 	_free_main(root, main)
 
 func test_sudden_death_boss_rule(root: Window) -> void:

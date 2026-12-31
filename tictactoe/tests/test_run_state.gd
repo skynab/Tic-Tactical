@@ -591,6 +591,7 @@ func test_map_layout() -> void:
 				var spec: Dictionary = node["spec"]
 				_expect_true(String(spec["name"]).begins_with("Elite: "), "an elite is named as one")
 				_expect_eq(int(spec["ai"]), AIPlayer.HARD, "an elite plays Hard")
+				_expect_eq(int(spec["terrain"]["fire"]), RunState.ELITE_FIRES, "an elite's board has fires")
 				_expect_true(RunState.RIVALS.has(String(spec["rival_id"])), "an elite has a rival")
 		if fork.has("elite"):
 			_expect_true(kinds.has("elite"), "fork %d should always offer its elite" % (i / 2))
@@ -1031,7 +1032,7 @@ func test_computer_extra_shapes() -> void:
 func test_new_rivals_and_boss_rules() -> void:
 	for id in ["copycat", "banker"]:
 		_expect_true(RunState.RIVALS.has(id), "%s should be in the rival pool" % id)
-	for id in ["closing", "sudden_death"]:
+	for id in ["closing", "sudden_death", "wildfire"]:
 		_expect_true(RunState.BOSS_RULES.has(id), "%s should be in the boss rule pool" % id)
 	var run := RunState.new(1)
 	var spec: Dictionary = RunState.ROUNDS[1]

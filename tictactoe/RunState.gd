@@ -155,10 +155,12 @@ const BOSS_RULES := {
 	"gravity": {"name": "Gravity", "text": "Marks fall straight down from where they're placed until they land on something."},
 	"fog": {"name": "Fog", "text": "You can't see the computer's marks unless they're next to one of yours."},
 	"closing": {"name": "Closing In", "text": "Every 4 turns a wall rises on an empty cell near the edge, and the board closes in."},
+	"wildfire": {"name": "Wildfire", "text": "Every 3 turns a square catches fire, sometimes under a mark. A mark left on fire for 4 turns burns up."},
 	"sudden_death": {"name": "Sudden Death", "text": "No points race: the first shape completed wins the round."},
 }
 const QUAKE_EVERY := 3
 const CLOSING_EVERY := 4
+const WILDFIRE_EVERY := 3
 const BRITTLE_LOSS := 3
 
 # ---------------------------------------------------------------------------
@@ -189,6 +191,7 @@ const NODE_NAMES := {
 # Elites are a harder rematch of the fight just won.
 const ELITE_TARGET_BONUS := 2
 const ELITE_ARROW_BONUS := 1
+const ELITE_FIRES := 2
 
 # Shop prices, by what's for sale.
 const PRICES := {
@@ -1360,7 +1363,7 @@ func road() -> Array:
 	return out
 
 # A harder rematch of ROUNDS[`k`]: the Hard computer, a higher target, an
-# extra arrow, and a rival.
+# extra arrow, a rival, and fire tiles on the board.
 func _elite_spec(k: int, rng: RandomNumberGenerator) -> Dictionary:
 	var spec: Dictionary = (ROUNDS[k] as Dictionary).duplicate(true)
 	spec["name"] = "Elite: %s" % ROUNDS[k]["name"]
@@ -1368,6 +1371,9 @@ func _elite_spec(k: int, rng: RandomNumberGenerator) -> Dictionary:
 	spec["target"] = int(spec["target"]) + ELITE_TARGET_BONUS
 	spec["enemy_arrows"] = int(spec["enemy_arrows"]) + ELITE_ARROW_BONUS
 	spec["elite"] = true
+	var terrain: Dictionary = spec.get("terrain", {})
+	terrain[GameLogic.TILE_FIRE] = ELITE_FIRES
+	spec["terrain"] = terrain
 	var pool: Array = RIVALS.keys()
 	spec["rival_id"] = pool[rng.randi_range(0, pool.size() - 1)]
 	spec.erase("rival")

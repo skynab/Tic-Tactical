@@ -2185,6 +2185,9 @@ func _on_preset_selected(index: int) -> void:
 		_fill_dialog(_preset_settings(GamePresets.LIST[index - 1]))
 	else:
 		_show_preset_text()
+	# Some take two lines to describe.
+	if config_dialog.visible and not more_button.button_pressed:
+		layout.refit(config_dialog)
 
 # A preset in the shape _fill_dialog takes, without an opponent.
 func _preset_settings(preset: Dictionary) -> Dictionary:

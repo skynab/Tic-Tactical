@@ -35,6 +35,7 @@ const DROP_TIME := 0.09       # a Gravity drop, plus DROP_EXTRA a cell
 const DROP_EXTRA := 0.05
 const LAND_TIME := 0.12       # the squash when a dropped mark lands
 const ERASE_TIME := 0.34
+const IGNITE_TIME := 0.5     # the ground catching fire
 const BURN_TIME := 0.7       # a piece going up in flames
 const FLIP_TIME := 0.3        # Convert and the Thief's steal
 const WALL_TIME := 0.45       # a Closing In wall rising
@@ -410,6 +411,14 @@ func play_wall(index: int, old_tile: String) -> void:
 	beat["dur"] = WALL_TIME
 	beat["effects"].append(_dust(index, WALL_TIME * 0.55))
 	beat["sounds"].append([0.0, "wall", 1.0])
+	_queue_beat(beat)
+
+# The ground at `index` caught fire (the Wildfire boss rule).
+func play_ignite(index: int) -> void:
+	var beat := _beat("ignite", main.board.duplicate(), main.board.duplicate())
+	beat["dur"] = IGNITE_TIME
+	beat["effects"].append({"kind": "flames", "cell": index, "dur": IGNITE_TIME})
+	beat["sounds"].append([0.0, "burn", 1.4])
 	_queue_beat(beat)
 
 # The board turned a quarter clockwise (the Rotate item). `trips` from
