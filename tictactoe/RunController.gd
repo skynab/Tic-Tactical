@@ -198,6 +198,7 @@ func setup(board_owner: Main) -> void:
 	run_intro_label.text = _run_intro_text()
 	profile = Profile.open()
 	main.sound_button.button_pressed = profile.sound
+	main.size_button.set_pressed_no_signal(profile.big_board)
 	run_character_option = $RunStartDialog/RunStartBox/RunCharacterRow/RunCharacterOption
 	run_character_text = $RunStartDialog/RunStartBox/RunCharacterText
 	run_tier_option = $RunStartDialog/RunStartBox/RunTierRow/RunTierOption
@@ -2000,6 +2001,10 @@ func update_run_ui() -> void:
 	_update_rule_label()
 	_fill_chips()
 
+# True while an item is waiting to be aimed at a square.
+func is_aiming() -> bool:
+	return _targeting_item != ""
+
 # Show the readout and what each side scores, or not: as the player last chose,
 # or if they haven't, the readout only when there's `room`.
 func show_info(room: bool) -> void:
@@ -2165,7 +2170,7 @@ const HELP := [
 	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
 	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
 	["Settings", "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."],
-	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."],
+	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, B makes the board bigger, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."],
 	["Online", "Open Online play, host a game and send the link to a friend."],
 ]
 

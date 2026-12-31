@@ -6,6 +6,7 @@ extends Button
 #   map   — the folded map that opens a run's road
 #   help  — the question mark that opens How to Play
 #   settings — the gear that opens Settings
+#   size  — arrows pointing out, to make the board bigger, or in, to put it back
 #   undo  — the curved arrow that takes a move back, dim when there's none
 
 const COLOR := Color(0.82, 0.82, 0.9)
@@ -37,6 +38,8 @@ func _draw() -> void:
 			_draw_question(unit)
 		"settings":
 			_draw_gear(unit)
+		"size":
+			_draw_size(unit)
 		"undo":
 			_draw_undo(unit)
 
@@ -64,6 +67,17 @@ func _draw_gear(unit: float) -> void:
 		draw_line(out * 0.5 * unit, out * 0.98 * unit, COLOR, 0.34 * unit, true)
 	draw_arc(Vector2.ZERO, 0.52 * unit, 0, TAU, 32, COLOR, 0.4 * unit, true)
 
+func _draw_size(unit: float) -> void:
+	for way: float in [1.0, -1.0]:
+		var corner := Vector2(0.9, -0.9) * way
+		var middle := Vector2(0.16, -0.16) * way
+		draw_line(corner * unit, middle * unit, COLOR, 0.2 * unit, true)
+		# The arrowhead: at the corner, or at the middle once it's big.
+		var tip := middle if button_pressed else corner
+		var back := (0.62 if button_pressed else -0.62) * way
+		draw_polyline(PackedVector2Array([(tip + Vector2(back, 0)) * unit, tip * unit, (tip + Vector2(0, -back)) * unit]),
+			COLOR, 0.2 * unit, true)
+
 func _draw_undo(unit: float) -> void:
 	var color := COLOR.darkened(0.6) if disabled else COLOR
 	# Most of a circle, running back to an arrowhead at its top left.
@@ -80,7 +94,7 @@ func _draw_map(unit: float) -> void:
 			Vector2(x + 0.667, 0.7 + right), Vector2(x, 0.7 + left)], unit, PAPER if n % 2 == 0 else PAPER.darkened(0.2))
 	for at in [Vector2(-0.7, 0.45), Vector2(-0.45, 0.15), Vector2(-0.12, 0.12), Vector2(0.14, 0.3)]:
 		draw_circle(at * unit, 0.1 * unit, Color(0.4, 0.28, 0.2), true, -1.0, true)
-	for way in [1.0, -1.0]:
+	for way: float in [1.0, -1.0]:
 		draw_line(Vector2(0.4, -0.42 * way - 0.12) * unit, Vector2(0.85, 0.2 * way - 0.12) * unit, SLASH.darkened(0.15), 0.18 * unit, true)
 
 func _shape(points: Array, unit: float, color: Color) -> void:

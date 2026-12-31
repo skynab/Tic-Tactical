@@ -47,10 +47,13 @@ func _input(event: InputEvent) -> void:
 func _takes_keys() -> bool:
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return false
+	return not is_dialog_open()
+
+func is_dialog_open() -> bool:
 	for window in get_viewport().get_embedded_subwindows():
 		if window is AcceptDialog and window.visible:
-			return false
-	return true
+			return true
+	return false
 
 # Act on a key. False when it isn't one of ours.
 func _press(event: InputEventKey) -> bool:
@@ -82,11 +85,17 @@ func _press(event: InputEventKey) -> bool:
 		return _click(main.undo_button)
 	if event.keycode == KEY_N:
 		return _click(new_game_button)
+	if event.keycode == KEY_B:
+		return _toggle(main.size_button)
 	if event.keycode == KEY_S:
 		return _click(main.settings_button)
 	if event.keycode == KEY_H or event.unicode == 63: # "?", wherever the layout has it
 		return _click(main.help_button)
 	return false
+
+func _toggle(button: BaseButton) -> bool:
+	button.button_pressed = not button.button_pressed
+	return true
 
 func _click(button: BaseButton) -> bool:
 	if not button.is_visible_in_tree() or button.disabled:

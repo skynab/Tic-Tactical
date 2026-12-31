@@ -35,9 +35,19 @@ const GAP := 8
 # Height a dialog needs besides its contents: title bar, buttons, margins.
 const DIALOG_FRAME := 140
 const NARROW := 0.25
+# The size button gives the board everything it can: the score goes, the side
+# arrows go under the board, and the squares close up to BIG_GAP apart. In the
+# wide layout the turn and status join the side panel, which gets as narrow as
+# its contents, down to BIG_SIDE. On a phone the online-play line takes the
+# title's place.
+const BIG_SIDE := 360
+const BIG_GAP := 3
 # The left and right arrows' width beside the board.
 const SIDE_ARROW_WIDTH := 40
 const MIN_CELL := 28
+# Boards with more columns than this have their squares closer together.
+const MANY_COLS := 9
+const MANY_GAP := 4
 const MAX_CELL := 170
 # In the compact layout, a run's build readout starts out folded away rather
 # than squeeze the cells below this, about the smallest that's easy to tap, or
@@ -47,6 +57,7 @@ const MIN_CELL_SHARE := 0.85
 
 var main: Main
 var compact := false
+var big := false
 # True while there's no room for the run's build readout (see RunController's
 # show_info, which the player can overrule).
 var build_folded := false
@@ -96,10 +107,15 @@ static func design_size() -> Vector2i:
 # The window changed size (a phone turned round, a browser resized).
 func update() -> void:
 	var want := is_phone_shape(get_window().size)
-	if want != compact or not _applied:
+	if want != compact or main.size_button.button_pressed != big or not _applied:
 		_applied = true
 		_apply(want)
 	queue_fit()
+
+# The size button was pressed.
+func relayout() -> void:
+	update()
+	fit()
 
 # A text size for the current layout, from the wide one's.
 func text_px(px: int) -> int:
@@ -111,9 +127,11 @@ func text_px(px: int) -> int:
 
 func _apply(on: bool) -> void:
 	compact = on
+	big = main.size_button.button_pressed
+	main.size_button.tooltip_text = "Normal size" if big else "Bigger board"
 	get_window().content_scale_size = COMPACT_SIZE if on else design_size()
 	var vbox := _vbox()
-	vbox.add_theme_constant_override("separation", 5)
+	vbox.add_theme_constant_override("separation", 3 if on and big else 5)
 	_place_rows()
 
 	for control in main.find_children("*", "Control", true, false):
@@ -121,8 +139,8 @@ func _apply(on: bool) -> void:
 		_limit_width(control)
 
 	# Arrows left and points sit either side of the turn boxes.
-	var turn_row: HBoxContainer = main.get_node("VBox/TurnIndicatorRow")
-	turn_row.add_theme_constant_override("separation", 10 if on else 20)
+	var turn_row: HBoxContainer = main.get_node("%TurnIndicatorRow")
+	turn_row.add_theme_constant_override("separation", 10 if on else 6 if big else 20)
 	for side in ["X", "O"]:
 		var column: VBoxContainer = turn_row.get_node_or_null("Stats" + side)
 		if column == null:
@@ -136,7 +154,7 @@ func _apply(on: bool) -> void:
 			for label in [arrows, points]:
 				label.reparent(column, false)
 				label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if side == "X" else HORIZONTAL_ALIGNMENT_LEFT
-		column.custom_minimum_size.x = 130 if on else 170
+		column.custom_minimum_size.x = 130 if on else 0 if big else 170
 	turn_row.move_child(turn_row.get_node("StatsX"), 0)
 	main.get_node("VBox/ShiftRemainingRow").visible = false
 	_sync_points()
@@ -177,14 +195,18 @@ func _apply(on: bool) -> void:
 	if not on:
 		main.settings_button.offset_top -= 2 * (TOUCH_HEIGHT + MARGIN)
 		main.settings_button.offset_bottom -= 2 * (TOUCH_HEIGHT + MARGIN)
+	_place_in_corner(main.size_button, row if on else main, Control.PRESET_BOTTOM_RIGHT)
+	if not on:
+		main.size_button.offset_top -= 3 * (TOUCH_HEIGHT + MARGIN)
+		main.size_button.offset_bottom -= 3 * (TOUCH_HEIGHT + MARGIN)
 	# Undo shares its corner with a run's map: a run has no undo.
 	_place_in_corner(main.undo_button, main, Control.PRESET_TOP_RIGHT)
-	row.columns = 5 if on else 3
+	row.columns = 6 if on else 3
 	row.size_flags_horizontal = Control.SIZE_FILL
-	row.add_theme_constant_override("h_separation", 6 if on else 10)
+	row.add_theme_constant_override("h_separation", 4 if on else 10)
 	row.add_theme_constant_override("v_separation", 10)
 	for button in row.get_children():
-		if button in [main.sound_button, main.settings_button]:
+		if button in [main.sound_button, main.settings_button, main.size_button]:
 			continue
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size = Vector2(0, 56 if on else 50)
@@ -237,14 +259,21 @@ func _place_in_corner(button: Button, parent: Node, corner: Control.LayoutPreset
 func _place_rows() -> void:
 	var run: RunController = main.run_mode
 	_side.visible = not compact
+	for i in range(_rows.size()):
+		if _rows[i].get_parent() != _vbox():
+			_rows[i].reparent(_vbox(), false)
+		_vbox().move_child(_rows[i], i)
 	if compact:
-		for i in range(_rows.size()):
-			if _rows[i].get_parent() != _vbox():
-				_rows[i].reparent(_vbox(), false)
-			_vbox().move_child(_rows[i], i)
+		if big:
+			var online := [main.mp_toggle, main.get_node("%MPRow"), main.mp_status_label]
+			for i in range(online.size()):
+				_vbox().move_child(online[i], i)
 		return
 	run.run_build.reparent(_side_scroll, false)
 	var above := [main.get_node("%Title"), main.get_node("%ScoreContainer"), run.run_row, run.shapes_panel, run.items_row]
+	if big:
+		above.insert(3, main.get_node("%TurnIndicatorRow"))
+		above.insert(4, main.status_label)
 	var below := [main.mp_toggle, main.get_node("%MPRow"), main.mp_status_label, main.get_node("%ButtonRow")]
 	for node in above + below:
 		node.reparent(_side, false)
@@ -253,8 +282,8 @@ func _place_rows() -> void:
 # A run's own bar takes the place of the title and the tally of rounds won.
 func sync_run() -> void:
 	var show: bool = not main.run_mode.is_active()
-	main.get_node("%Title").visible = show
-	main.get_node("%ScoreContainer").visible = show
+	main.get_node("%Title").visible = show and not (big and compact)
+	main.get_node("%ScoreContainer").visible = show and not big
 
 func _sync_points() -> void:
 	for label in [main.points_label_x, main.points_label_o]:
@@ -305,8 +334,25 @@ func _on_content_grew() -> void:
 func _room() -> Vector2:
 	var room := main.get_viewport_rect().size - Vector2(2 * MARGIN, 2 * MARGIN)
 	if not compact:
-		room.x = minf(room.x, WIDE_GROUP) - SIDE_WIDTH - 2 * MARGIN
+		room.x = minf(room.x, _group()) - _inset() - _side_width() - 2 * MARGIN
 	return room
+
+func _side_width() -> float:
+	return clampf(_side.get_combined_minimum_size().x, BIG_SIDE, SIDE_WIDTH) if big else float(SIDE_WIDTH)
+
+# The width of the panel and board together. A big board is only held back by
+# the screen's height.
+func _group() -> float:
+	var height := main.get_viewport_rect().size.y - 2 * MARGIN
+	return maxf(WIDE_GROUP, _side_width() + 2 * MARGIN + height) if big else float(WIDE_GROUP)
+
+# The empty width either side of the pair, and what the buttons down the right
+# edge need beyond it.
+func _spare() -> float:
+	return maxf(0.0, main.get_viewport_rect().size.x - 2 * MARGIN - _group()) / 2
+
+func _inset() -> float:
+	return maxf(0.0, TOUCH_HEIGHT + MARGIN - _spare())
 
 # Put the side panel and the board next to each other, centered as a pair.
 func _place_columns() -> void:
@@ -315,11 +361,11 @@ func _place_columns() -> void:
 		vbox.offset_left = MARGIN
 		vbox.offset_right = -MARGIN
 		return
-	var spare := maxf(0.0, main.get_viewport_rect().size.x - 2 * MARGIN - WIDE_GROUP) / 2
+	var spare := _spare()
 	_side.offset_left = MARGIN + spare
-	_side.offset_right = _side.offset_left + SIDE_WIDTH
+	_side.offset_right = _side.offset_left + _side_width()
 	vbox.offset_left = _side.offset_right + 2 * MARGIN
-	vbox.offset_right = -MARGIN - spare
+	vbox.offset_right = -MARGIN - spare - _inset()
 
 # Make the cells as large as the space around everything else allows.
 func fit() -> void:
@@ -331,22 +377,29 @@ func fit() -> void:
 	_fold_build()
 	# Notakto can go without arrows, and the gaps between its boards are narrow.
 	var notakto := main.is_notakto()
+	var gap := BIG_GAP if big else MANY_GAP if main.grid_cols > MANY_COLS and not notakto else GAP
+	for way in ["h_separation", "v_separation"]:
+		grid.add_theme_constant_override(way, gap)
 	# Several boards fill a phone's width, so the side arrows go underneath.
-	var under := compact and notakto and main.notakto_boards > 1
+	var under := big or compact and notakto and main.notakto_boards > 1
 	_place_side_arrows(under)
+	if not under:
+		for button in [main.shift_left_button, main.shift_right_button]:
+			button.custom_minimum_size.x = SIDE_ARROW_WIDTH
 	var other := vbox.get_combined_minimum_size().y - grid.get_combined_minimum_size().y
-	var beside := 0.0 if under or not main.has_arrows() else 2.0 * (main.shift_left_button.size.x + GAP)
+	var beside := 0.0 if under or not main.has_arrows() else 2.0 * (main.shift_left_button.get_combined_minimum_size().x + GAP)
 	var gaps := main.notakto_boards - 1 if notakto else 0
-	var px := cell_size(_room() - Vector2(beside, other), main.grid_cols, main.grid_rows, gaps)
+	var px := cell_size(_room() - Vector2(beside, other), main.grid_cols, main.grid_rows, gaps, gap)
 	for i in range(main.cells.size()):
-		var gap := notakto and GameLogic.notakto_board_of(i, main.notakto_boards) < 0
-		main.cells[i].set_size_px(px, px * NARROW if gap else float(px))
+		var between := notakto and GameLogic.notakto_board_of(i, main.notakto_boards) < 0
+		main.cells[i].set_size_px(px, px * NARROW if between else float(px))
 	# Arrows as long as the board's sides: easy to hit with a thumb.
-	var width := px * (main.grid_cols - gaps * (1.0 - NARROW)) + GAP * (main.grid_cols - 1)
+	var width := px * (main.grid_cols - gaps * (1.0 - NARROW)) + gap * (main.grid_cols - 1)
 	main.shift_up_button.custom_minimum_size = Vector2(width, TOUCH_HEIGHT)
 	main.shift_down_button.custom_minimum_size = Vector2(width / 3 if under else width, TOUCH_HEIGHT)
-	for button in [main.shift_left_button, main.shift_right_button]:
-		button.custom_minimum_size.x = width / 3 - GAP if under else SIDE_ARROW_WIDTH
+	if under:
+		for button in [main.shift_left_button, main.shift_right_button]:
+			button.custom_minimum_size.x = width / 3 - GAP
 
 # Put the left and right arrows either side of the down arrow, or of the board.
 func _place_side_arrows(under: bool) -> void:
@@ -369,17 +422,18 @@ func _fold_build() -> void:
 		var other := vbox.get_combined_minimum_size().y - main.grid_container.get_combined_minimum_size().y
 		if build.visible:
 			other -= height
-		var room := _room() - Vector2(2.0 * (main.shift_left_button.size.x + GAP), other)
+		var room := _room() - Vector2(0.0 if big else 2.0 * (SIDE_ARROW_WIDTH + GAP), other)
 		var without := cell_size(room, main.grid_cols, main.grid_rows)
 		var with := cell_size(room - Vector2(0, height), main.grid_cols, main.grid_rows)
 		build_folded = with < maxf(MIN_TOUCH_CELL, without * MIN_CELL_SHARE)
-	run_mode.show_info(not build_folded)
+	# On a phone the free-play shapes make way too; the ? button has them.
+	run_mode.show_info(not build_folded and not (big and compact and not run_mode.is_active()))
 
 # The largest square cell that fits a `cols` x `rows` board in `room`.
 # `narrow` of the columns are only NARROW of a cell wide.
-static func cell_size(room: Vector2, cols: int, rows: int, narrow: int = 0) -> int:
-	var across := (room.x - GAP * (cols - 1)) / (cols - narrow * (1.0 - NARROW))
-	var down := (room.y - GAP * (rows - 1)) / rows
+static func cell_size(room: Vector2, cols: int, rows: int, narrow: int = 0, gap: int = GAP) -> int:
+	var across := (room.x - gap * (cols - 1)) / (cols - narrow * (1.0 - NARROW))
+	var down := (room.y - gap * (rows - 1)) / rows
 	return clampi(int(minf(across, down)), MIN_CELL, MAX_CELL)
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ var volume_slider: HSlider
 var animation_option: OptionButton
 var pause_option: OptionButton
 var contrast_check: CheckBox
+var zoom_check: CheckBox
 var tutorial_button: Button
 var _rows: Array = []
 # True while the controls are being set to match the profile.
@@ -41,17 +42,16 @@ func setup(board_owner: Main) -> void:
 	_add_row(box, "Animations", [animation_option])
 	pause_option = _make_option(Profile.PAUSES)
 	_add_row(box, "Computer's pause", [pause_option])
+	zoom_check = CheckBox.new()
+	zoom_check.text = "Zoom in while I hold"
+	zoom_check.toggled.connect(_on_choice_made.unbind(1))
+	_add_row(box, "Touch and hold", [zoom_check])
+	_add_hint(box, "On boards with small squares: hold, slide to the square you want, and lift to play there.")
 	contrast_check = CheckBox.new()
 	contrast_check.text = "High contrast"
 	contrast_check.toggled.connect(_on_choice_made.unbind(1))
 	_add_row(box, "X and O colors", [contrast_check])
-	var hint := Label.new()
-	hint.text = "A paler blue and a deeper orange, easier to tell apart if you're color-blind."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size.x = 440
-	hint.add_theme_font_size_override("font_size", 16)
-	hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
-	box.add_child(hint)
+	_add_hint(box, "A paler blue and a deeper orange, easier to tell apart if you're color-blind.")
 
 	tutorial_button = Button.new()
 	tutorial_button.text = "Play the tutorial"
@@ -60,6 +60,15 @@ func setup(board_owner: Main) -> void:
 		main.tutorial.start())
 	box.add_child(tutorial_button)
 	_rows.append(tutorial_button)
+
+func _add_hint(box: Container, text: String) -> void:
+	var hint := Label.new()
+	hint.text = text
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x = 440
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
+	box.add_child(hint)
 
 func _add_row(box: Container, text: String, controls: Array) -> void:
 	var row := HBoxContainer.new()
@@ -90,6 +99,7 @@ func open() -> void:
 	animation_option.select(maxi(0, Profile.ANIMATIONS.keys().find(profile.animations)))
 	pause_option.select(maxi(0, Profile.PAUSES.keys().find(profile.ai_pause)))
 	contrast_check.button_pressed = profile.high_contrast
+	zoom_check.button_pressed = profile.hold_zoom
 	_filling = false
 	tutorial_button.visible = main.tutorial.can_start()
 	# Big enough for a finger on a phone.
@@ -132,5 +142,6 @@ func _on_choice_made() -> void:
 	profile.animations = Profile.ANIMATIONS.keys()[animation_option.selected]
 	profile.ai_pause = Profile.PAUSES.keys()[pause_option.selected]
 	profile.high_contrast = contrast_check.button_pressed
+	profile.hold_zoom = zoom_check.button_pressed
 	profile.save()
 	apply()

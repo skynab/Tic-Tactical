@@ -79,6 +79,9 @@ func run_all(root: Window) -> Array:
 	test_sound_button(root)
 	test_settings_take_effect(root)
 	test_settings_fit(root)
+	test_size_button(root)
+	test_no_arrows_leaves_more_room(root)
+	test_holding_zooms_in(root)
 	test_run_history_screen(root)
 	test_bad_saved_settings(root)
 	test_high_contrast_recolors_the_board(root)
@@ -1347,7 +1350,7 @@ func test_rules_and_items_animate(root: Window) -> void:
 # Put the profile's settings back as they start out, for the tests that follow.
 func _reset_settings(main: Node) -> void:
 	var fresh := Profile.new()
-	for key in ["sound", "volume", "animations", "ai_pause", "high_contrast"]:
+	for key in ["sound", "volume", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
 		main.run_mode.profile.set(key, fresh.get(key))
 	main.run_mode.profile.save()
 	main.settings_dialog.apply()
@@ -1379,6 +1382,110 @@ func test_settings_take_effect(root: Window) -> void:
 	_reset_settings(main)
 	_free_main(root, main)
 
+func test_size_button(root: Window) -> void:
+	var main := _make_main(root)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		# A new layout's text only knows its height once it has been laid out.
+		main.size_button.button_pressed = true
+		main.size_button.button_pressed = false
+		for preset in ["Classic", "Five in a Row", "Minefield", "Notakto x3"]:
+			_pick_preset(main, preset)
+			main._on_restart_pressed()
+			main.layout.fit()
+			var before: float = main.cells[0].custom_minimum_size.y
+			main.size_button.button_pressed = true
+			var after: float = main.cells[0].custom_minimum_size.y
+			_expect_true(after >= before, "%s at %s: squares went from %d to %d" % [preset, size, before, after])
+			if preset == "Five in a Row":
+				_expect_true(after >= before * 1.15, "Five in a Row at %s should grow: %d to %d" % [size, before, after])
+			_expect_false(main.get_node("%ScoreContainer").visible, "the score makes way")
+			_expect_true(main.get_node("VBox").get_combined_minimum_size().x <= size.x - 16, "%s should still fit across" % preset)
+			for button in [main.undo_button, main.sound_button, main.settings_button, main.help_button, main.size_button]:
+				_expect_true(button.is_visible_in_tree(), "%s should still be there" % button.name)
+			main.size_button.button_pressed = false
+			_expect_eq(main.cells[0].custom_minimum_size.y, before, "%s at %s should go back as it was" % [preset, size])
+			_expect_true(main.get_node("%ScoreContainer").visible, "score and all")
+	main.size_button.button_pressed = true
+	_expect_true(Profile.open(main.run_mode.profile.path).big_board, "the choice should be remembered")
+	main.size_button.button_pressed = false
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
+func test_no_arrows_leaves_more_room(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_true(main.has_arrows() and main.shift_left_button.visible, "Classic has arrows")
+	_pick_preset(main, "Five in a Row")
+	main._on_restart_pressed()
+	_expect_false(main.has_arrows() or main.shift_left_button.visible, "with no arrows to use or earn, there are none to show")
+	main.max_shifts = 0
+	main.bonus_mode = main.BonusMode.RANDOM
+	_expect_true(main.has_arrows(), "but a ★ could earn some")
+	_free_main(root, main)
+
+# A finger held on a square, then slid by `by` and lifted.
+func _hold_finger(main: Node, at: Vector2, by: Vector2) -> void:
+	var press := InputEventMouseButton.new()
+	press.device = InputEvent.DEVICE_ID_EMULATION
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = at
+	main.get_viewport().push_input(press, true)
+	main.hold_zoom._process(HoldZoom.HOLD)
+	var move := InputEventMouseMotion.new()
+	move.device = InputEvent.DEVICE_ID_EMULATION
+	move.button_mask = MOUSE_BUTTON_MASK_LEFT
+	move.position = at + by
+	main.get_viewport().push_input(move, true)
+	var lift: InputEventMouseButton = press.duplicate()
+	lift.pressed = false
+	lift.position = at + by
+	main.get_viewport().push_input(lift, true)
+
+func test_holding_zooms_in(root: Window) -> void:
+	var main := _make_main(root)
+	_pick_preset(main, "Five in a Row")
+	main._on_restart_pressed()
+	# Laid out by hand: nothing else is until the next frame.
+	for i in range(main.cells.size()):
+		main.cells[i].global_position = Vector2(500 + 44 * (i % 12), 100 + 44 * (i / 12))
+		main.cells[i].size = Vector2(40, 40)
+	var zoom: HoldZoom = main.hold_zoom
+	var at: Vector2 = main.cells[30].get_global_rect().get_center()
+	_hold_finger(main, at, Vector2(44, 0))
+	zoom._play(31)
+	_expect_eq([main.board[30], main.board[31]], [0, 1], "it plays where the finger lifts, not where it landed")
+	_expect_false(zoom.visible, "and the view closes")
+	var held: Array = main.board.duplicate()
+	zoom._finger = at
+	_expect_eq(zoom._cell_at(at + Vector2(22, 0)), 30, "a gap belongs to the square beside it")
+	_expect_eq(zoom._cell_at(Vector2(5, 5)), -1, "off the board is nowhere")
+	zoom._play(-1)
+	zoom._play(31)
+	_expect_eq(main.board, held, "lifting off the board, or on a taken square, plays nothing")
+	# Off in Settings, and on squares that are big enough already.
+	var press := InputEventMouseButton.new()
+	press.device = InputEvent.DEVICE_ID_EMULATION
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	main.settings_dialog.open()
+	main.settings_dialog.zoom_check.button_pressed = false
+	main.settings_dialog.hide()
+	_expect_false(Profile.open(main.run_mode.profile.path).hold_zoom, "Settings remembers the choice")
+	zoom.on_cell_input(press, main.cells[5])
+	_expect_eq(zoom._state, HoldZoom.IDLE, "switched off, holding does nothing")
+	main.run_mode.profile.hold_zoom = true
+	main.cells[5].size = Vector2(120, 120)
+	zoom.on_cell_input(press, main.cells[5])
+	_expect_eq(zoom._state, HoldZoom.IDLE, "nor on a big square")
+	_reset_settings(main)
+	for finger in [Vector2(20, 30), Vector2(500, 300), Vector2(260, 850)]:
+		var view := Rect2(HoldZoom._place(finger, Vector2(520, 860)), Vector2.ONE * HoldZoom.VIEW)
+		_expect_true(Rect2(0, 0, 520, 860).encloses(view) and not view.has_point(finger), "the view should be on screen and clear of a finger at %s: %s" % [finger, view])
+	_free_main(root, main)
+
 func test_settings_fit(root: Window) -> void:
 	var main := _make_main(root)
 	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
@@ -1393,7 +1500,7 @@ func test_settings_fit(root: Window) -> void:
 			main.run_mode.run_button.text = "Continue Run"
 			var row: Control = main.settings_button.get_parent()
 			_expect_eq(row, main.sound_button.get_parent(), "the gear should be beside the speaker on a phone")
-			_expect_true(row.get_combined_minimum_size().x <= ScreenLayout.COMPACT_CONTENT, "and leave room for the other buttons")
+			_expect_true(row.get_combined_minimum_size().x <= ScreenLayout.COMPACT_SIZE.x - 2 * ScreenLayout.MARGIN, "and leave room for the other buttons")
 			continue
 		var gear: Rect2 = main.settings_button.get_global_rect()
 		_expect_true(Rect2(Vector2.ZERO, main.size).encloses(gear), "the gear should be on screen at %s" % str(size))

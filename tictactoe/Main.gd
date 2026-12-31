@@ -243,6 +243,8 @@ var _undo: Array = []
 var tutorial: Tutorial
 var keyboard: Keyboard
 var settings_dialog: SettingsDialog
+var size_button: Button
+var hold_zoom: HoldZoom
 var settings_button: Button
 
 var cells: Array = []
@@ -414,6 +416,12 @@ func _ready() -> void:
 	settings_dialog.setup(self)
 	settings_button = $VBox/ButtonRow/SettingsButton
 	settings_button.pressed.connect(settings_dialog.open)
+	size_button = $VBox/ButtonRow/SizeButton
+	size_button.toggled.connect(_on_size_toggled)
+	hold_zoom = HoldZoom.new()
+	add_child(hold_zoom)
+	move_child(hold_zoom, board_fx.get_index() + 1)
+	hold_zoom.setup(self)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
@@ -690,9 +698,11 @@ func _rebuild_board() -> void:
 		b.set_script(CellScript)
 		grid_container.add_child(b)
 		b.setup(i)
-		b.pressed.connect(_on_cell_pressed.bind(i))
+		b.pressed.connect(_on_cell_clicked.bind(i))
+		b.gui_input.connect(hold_zoom.on_cell_input.bind(b))
 		cells.append(b)
 	keyboard.on_new_board()
+	hold_zoom.cancel()
 	# The layout sizes the cells to fill the screen.
 	layout.fit()
 	layout.queue_fit()
@@ -727,6 +737,16 @@ func _rebuild_patterns() -> void:
 # ---------------------------------------------------------------------------
 # Play & shift
 # ---------------------------------------------------------------------------
+
+func _on_cell_clicked(index: int) -> void:
+	if not hold_zoom.takes_click():
+		_on_cell_pressed(index)
+
+# The button that gives the board all the room there is.
+func _on_size_toggled(on: bool) -> void:
+	run_mode.profile.big_board = on
+	run_mode.profile.save()
+	layout.relayout()
 
 func _on_cell_pressed(index: int) -> void:
 	if tutorial.blocks_cell(index):
@@ -1430,9 +1450,10 @@ func _refresh_cells() -> void:
 func is_notakto() -> bool:
 	return win_mode == WinMode.NOTAKTO
 
-# Whether this game has arrows at all: Notakto hides them unless it was given some.
+# Whether this game has arrows at all: some to start with, or ★ cells to earn
+# them from. Without them the board has their room.
 func has_arrows() -> bool:
-	return not is_notakto() or max_shifts > 0
+	return max_shifts > 0 or (not is_notakto() and bonus_mode != BonusMode.OFF) or run_mode.is_active()
 
 # True for a cell of a dead Notakto board.
 func is_dead_cell(index: int) -> bool:
@@ -2414,7 +2435,7 @@ func _refresh_turn_indicator() -> void:
 # text stays inside it.
 func _label_turn_chips(x_text: String, o_text: String) -> void:
 	var labeled := x_text.length() > 1 or o_text.length() > 1
-	var small := layout != null and layout.compact
+	var small := layout != null and (layout.compact or layout.big)
 	var font_px := 22 if labeled else (30 if small else 36)
 	var chip := Vector2(94 if small and labeled else 108 if labeled else 70, 54 if small else 70)
 	turn_x_label.text = x_text
@@ -2466,7 +2487,7 @@ func _update_points_ui() -> void:
 	points_label_o.text = "O points: %d / %d" % [round_points.get(2, 0), points_target]
 
 func _update_shift_ui() -> void:
-	# Without arrows, Notakto's boards can use the room.
+	# Without arrows, the board can use the room.
 	for control in [shift_remaining_x, shift_remaining_o] + _arrow_buttons().values():
 		if control != null and control.visible != has_arrows():
 			control.visible = has_arrows()

@@ -65,6 +65,10 @@ var volume: float = 1.0
 var animations: String = "normal"
 var ai_pause: String = "normal"
 var high_contrast: bool = false
+# Whether holding a finger on the board enlarges it (see HoldZoom).
+var hold_zoom: bool = true
+# Whether the board has the room the score and such would take (the size button).
+var big_board: bool = false
 # The free-play game last started from the New Game dialog, in the shape
 # Main._capture_settings gives; {} if there hasn't been one.
 var free_play: Dictionary = {}
@@ -111,6 +115,8 @@ static func open(file: String = "") -> Profile:
 	if not PAUSES.has(profile.ai_pause):
 		profile.ai_pause = "normal"
 	profile.high_contrast = bool(cfg.get_value(SECTION, "high_contrast", false))
+	profile.hold_zoom = bool(cfg.get_value(SECTION, "hold_zoom", true))
+	profile.big_board = bool(cfg.get_value(SECTION, "big_board", false))
 	profile.tutorial_seen = bool(cfg.get_value(SECTION, "tutorial_seen", false))
 	var saved_game: Variant = cfg.get_value(SECTION, "free_play", {})
 	profile.free_play = (saved_game as Dictionary).duplicate(true) if saved_game is Dictionary else {}
@@ -135,6 +141,8 @@ func save() -> Error:
 	cfg.set_value(SECTION, "animations", animations)
 	cfg.set_value(SECTION, "ai_pause", ai_pause)
 	cfg.set_value(SECTION, "high_contrast", high_contrast)
+	cfg.set_value(SECTION, "hold_zoom", hold_zoom)
+	cfg.set_value(SECTION, "big_board", big_board)
 	cfg.set_value(SECTION, "free_play", free_play)
 	cfg.set_value(SECTION, "tutorial_seen", tutorial_seen)
 	return cfg.save(path)
