@@ -843,7 +843,7 @@ const SAVED_ROUND := [
 ]
 # And of Main's.
 const SAVED_BOARD := [
-	"board", "tiles", "bonus_armed", "current_player", "shifts_left", "round_points",
+	"board", "tiles", "fires", "bonus_armed", "current_player", "shifts_left", "round_points",
 	"claimed_patterns", "last_score_note",
 ]
 # True while a saved run is being put back, when nothing should be saved.

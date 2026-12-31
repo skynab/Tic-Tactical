@@ -182,6 +182,10 @@ func run_all(root: Window) -> Array:
 	test_the_donut_has_a_hole(root)
 	test_gold_pays_extra(root)
 	test_traps_go_off_once(root)
+	test_fire_burns_after_four_turns(root)
+	test_sliding_off_a_fire_saves_the_piece(root)
+	test_fire_opens_a_full_board(root)
+	test_undo_and_guests_keep_the_fires(root)
 	test_terrain_shapes_slides_in_play(root)
 	test_computer_stays_off_closed_cells(root)
 	test_terrain_clears_after_the_run(root)
@@ -3006,7 +3010,7 @@ func _pick_preset(main: Node, preset_name: String) -> void:
 func test_free_play_scatters_tiles(root: Window) -> void:
 	var main := _make_main(root)
 	_select_mnk(main, 6, 6, 4)
-	var asked := {"ice": 4, "gold": 3, "wall": 2, "pit": 1, "void": 1, "trap": 2, "bolt": 1}
+	var asked := {"ice": 4, "gold": 3, "wall": 2, "pit": 1, "void": 1, "trap": 2, "bolt": 1, "fire": 2}
 	for kind in asked:
 		main.tile_controls[kind].value = asked[kind]
 	main._on_restart_pressed()
@@ -4015,6 +4019,70 @@ func test_gold_pays_extra(root: Window) -> void:
 	main._on_cell_pressed(0)
 	_expect_eq(main.round_points[1], 5, "a line through gold should pay 4 + 1")
 	_expect_true(main.cells[0].tooltip_text.contains("worth 1 more"), "the gold cell should explain itself")
+	_free_main(root, main)
+
+func test_fire_burns_after_four_turns(root: Window) -> void:
+	var main := _make_main(root)
+	_lay_terrain(main, {0: "fire"})
+	main._on_cell_pressed(0)
+	_expect_eq(main.cells[0].tile_label.text, "4", "the tile should count the turns left")
+	for cell in [1, 3, 5]:
+		main._on_cell_pressed(cell)
+	_expect_eq([main.board[0], main.cells[0].tile_label.text], [1, "1"], "still there after three")
+	main._on_cell_pressed(7)
+	_expect_eq(main.board[0], 0, "and gone after the fourth")
+	_expect_eq(main.cells[0].text, "", "from the board too")
+	_expect_false(main.cells[0].disabled, "leaving a cell you can play on")
+	_expect_true(main.status_label.text.contains("X burned up"), "the status should say so, got: %s" % main.status_label.text)
+	main._on_cell_pressed(0)
+	_expect_eq(main.cells[0].tile_label.text, "4", "the next piece starts again")
+	_free_main(root, main)
+
+func test_sliding_off_a_fire_saves_the_piece(root: Window) -> void:
+	var main := _make_main(root)
+	_lay_terrain(main, {0: "fire"})
+	_play(main, [0, 8, 3])
+	_expect_eq(main.fires[0][0], 2, "two turns gone")
+	# X's piece leaves, and nothing takes its place.
+	main._on_shift("right")
+	_expect_true(main.fires.is_empty(), "nothing is burning")
+	_expect_eq([main.board[1], main.cells[0].tile_label.text], [1, "fire"], "the piece is safe beside it")
+	# One X slides off as another slides on.
+	main.board = [1, 0, 0, 1, 0, 0, 0, 0, 0]
+	main.fires = {0: [1, 1]}
+	main._on_shift("up")
+	_expect_eq([main.board[0], main.fires[0][0]], [1, GameLogic.FIRE_TURNS], "a new piece starts afresh, whoever's it is")
+	_free_main(root, main)
+
+func test_fire_opens_a_full_board(root: Window) -> void:
+	var main := _make_main(root)
+	_lay_terrain(main, {0: "fire"})
+	main.shifts_left = {1: 0, 2: 0}
+	main.bonus_armed = {}
+	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
+	main._refresh_cells()
+	main.fires = {0: [1, 1]}
+	main._on_cell_pressed(8)
+	_expect_false(main.game_over, "a piece burning up makes room, so it isn't a draw")
+	_expect_eq([main.board[0], main.current_player], [0, 2], "and O plays on")
+	_free_main(root, main)
+
+func test_undo_and_guests_keep_the_fires(root: Window) -> void:
+	var main := _make_main(root)
+	_lay_terrain(main, {0: "fire"})
+	_play(main, [0, 4])
+	var before: Dictionary = main.fires.duplicate(true)
+	main._on_cell_pressed(8)
+	main._on_undo_pressed()
+	_expect_eq(main.fires, before, "undo should wind the countdown back")
+	_expect_eq(main.cells[0].tile_label.text, "3", "on the tile as well")
+	var data := _by_wire(main._snapshot())
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	guest._on_mp_message(data, true)
+	_expect_eq(guest.fires, before, "a guest catching up should have the countdown")
+	_disconnect(guest)
+	_free_main(root, guest)
 	_free_main(root, main)
 
 func test_traps_go_off_once(root: Window) -> void:

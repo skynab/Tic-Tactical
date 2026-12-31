@@ -194,6 +194,8 @@ var ai_rng := RandomNumberGenerator.new()
 # `tile_counts` (tile kind -> how many) at random.
 var tiles: Array = []
 var tile_counts: Dictionary = {}
+# The pieces standing on fire tiles: cell -> [turns left, whose piece].
+var fires: Dictionary = {}
 # The bonus powers picked in the New Game dialog, which RunController plays:
 # id -> how many of an item each side starts with, or 1 for a relic that's on.
 # Empty in a run, which has its own.
@@ -831,6 +833,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		result = GameLogic.resolve_round(
 			board, win_patterns, claimed_patterns, round_points,
 			win_mode == WinMode.POINTS, points_target, current_player, tiles, {
+				"opening": advance_turn and not GameLogic.tend_fires(board, tiles, fires)["burnt"].is_empty(),
 				"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
 				"next": 3 - current_player if advance_turn else current_player,
 				"wrap": run_mode.wrap_players(),
@@ -869,6 +872,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 
 	if advance_turn:
 		current_player = 2 if current_player == 1 else 1
+		_tend_fires()
 		# A run counts the turn: extra placements run out, the Twins' extra
 		# mark comes round, and a Quake or a Closing In wall may go off. One
 		# that does has re-scored the board and finished the turn itself.
@@ -892,6 +896,33 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	# Keep this last: with no move delay (the tests) the computer replies
 	# synchronously, re-entering this function for its own move.
 	_maybe_schedule_ai()
+
+# The turn is over: every piece on a fire tile is a turn closer to burning up,
+# and the ones whose time has come are gone. What they scored stays scored.
+func _tend_fires() -> void:
+	if not tiles.has(GameLogic.TILE_FIRE):
+		return
+	var tended := GameLogic.tend_fires(board, tiles, fires)
+	fires = tended["fires"]
+	for index in tended["burnt"]:
+		var note := "%s burned up" % ("X" if int(board[index]) == 1 else "O")
+		last_score_note = note if last_score_note == "" else "%s, %s" % [last_score_note, note]
+		var before := board.duplicate()
+		board[index] = 0
+		_refresh_cells()
+		board_fx.play_burn(before, index)
+	if not tended["burnt"].is_empty():
+		GameLogic.refresh_claims(claimed_patterns, board, GameLogic.completed_patterns(board, win_patterns))
+		_refresh_bonus_icons()
+	_show_fires()
+
+# Put the countdowns on the fire tiles.
+func _show_fires() -> void:
+	for i in range(mini(tiles.size(), cells.size())):
+		if String(tiles[i]) == GameLogic.TILE_FIRE:
+			var fire: Array = fires.get(i, [0, 0])
+			var burning: bool = int(fire[1]) == int(board[i]) and not cells[i].fogged
+			cells[i].set_fuse(int(fire[0]) if burning else 0)
 
 # "X +2 Four corners" — one scoring event, for the status line.
 func _score_note(player: int, pattern: Variant) -> String:
@@ -994,6 +1025,7 @@ func slide_board(direction: String, quake: bool = false, only_cell: int = -1) ->
 # goes with them.
 func carry_claims(moved: Dictionary) -> void:
 	claimed_patterns = GameLogic.carry_claims(claimed_patterns, moved)
+	fires = GameLogic.carry_fires(fires, moved)
 
 # ---------------------------------------------------------------------------
 # Arrow preview
@@ -1192,6 +1224,7 @@ func _ai_state(armed: Array) -> Dictionary:
 		"bonus_cells": armed,
 		"wrap_players": run_mode.wrap_players(),
 		"tiles": tiles,
+		"fires": fires,
 		"gravity": run_mode.boss_rule == "gravity",
 		"steals_left": run_mode.steals_left,
 		"notakto_boards": notakto_boards if is_notakto() else 0,
@@ -1244,6 +1277,7 @@ func _position() -> Dictionary:
 	return {
 		"board": board,
 		"tiles": tiles,
+		"fires": fires,
 		"stars": bonus_armed,
 		"player": current_player,
 		"over": game_over,
@@ -1268,6 +1302,7 @@ func _restore_position(at: Dictionary) -> void:
 	_pending_notes.clear()
 	tiles = at["tiles"]
 	board = at["board"]
+	fires = at["fires"]
 	bonus_armed = at["stars"]
 	current_player = at["player"]
 	game_over = at["over"]
@@ -1390,6 +1425,7 @@ func _refresh_cells() -> void:
 		if board[i] != 0:
 			_show_mark(i)
 	_refresh_dead_boards()
+	_show_fires()
 
 func is_notakto() -> bool:
 	return win_mode == WinMode.NOTAKTO
@@ -1535,6 +1571,7 @@ func _on_restart_pressed() -> void:
 	# Terrain comes before the patterns are built: they skip closed cells and
 	# pay extra for gold.
 	tile_counts = _dialog_tile_counts()
+	fires = {}
 	powers = _dialog_powers()
 	if run_mode.is_active():
 		tiles = run_mode.terrain_for(grid_cols * grid_rows)
@@ -1902,6 +1939,7 @@ const TILE_HINTS := {
 	GameLogic.TILE_GOLD: "+1 per shape",
 	GameLogic.TILE_TRAP: "costs a point",
 	GameLogic.TILE_BOLT: "holds its piece",
+	GameLogic.TILE_FIRE: "burns in 4 turns",
 }
 const MAX_TILES_EACH := 40
 
@@ -2631,6 +2669,7 @@ func _snapshot() -> Dictionary:
 		"settings": _capture_settings(),
 		"board": board,
 		"tiles": tiles,
+		"fires": fires.keys().map(func(i): return [i, fires[i][0]]),
 		"stars": bonus_armed.keys().filter(func(i): return bonus_armed[i]),
 		"player": current_player,
 		"over": game_over,
@@ -2675,6 +2714,12 @@ func _apply_snapshot(data: Dictionary) -> bool:
 	mp_game = int(data.get("g", 0))
 	for i in range(marks.size()):
 		board[i] = clampi(marks[i], 0, 2)
+	fires = {}
+	var burning: Variant = data.get("fires")
+	for pair in burning if burning is Array else []:
+		var fire := _ints(pair)
+		if fire.size() == 2 and GameLogic.tile_at(tiles, fire[0]) == GameLogic.TILE_FIRE and board[fire[0]] != 0:
+			fires[fire[0]] = [clampi(fire[1], 1, GameLogic.FIRE_TURNS), board[fire[0]]]
 	_refresh_cells()
 	_init_bonuses(_ints(data.get("stars")))
 	_refresh_bonus_icons()

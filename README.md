@@ -57,8 +57,9 @@ separate small Node.js service used only for online play.
     | Gold | gold, "+1" | Every shape through it is worth 1 more (2 gold cells, 2 more). |
     | Trap | red, "trap" | Placing a mark here gives your opponent 1 point, once; then it's plain ground. |
     | Bolt | steel, "bolt" | A piece on it never moves when the board shifts, and blocks the pieces behind it. |
+    | Fire | dark orange, "fire" | A piece left on it for 4 turns, counting both players', burns up. The tile counts down the turns it has left. Sliding off saves it, and the next piece starts again at 4. What it scored stays scored. Free play only, for now. |
 
-    Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), and its look-ahead slides pieces the way the terrain does. Free play is plain unless you add **Special tiles** in the New Game dialog.
+    Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), knows which pieces are about to burn, and its look-ahead slides pieces the way the terrain does. Free play is plain unless you add **Special tiles** in the New Game dialog.
 
   - **Rivals and boss rules**: rounds 2–4 each face a **rival**, a computer with a twist of its own, and the boss round brings a **boss rule** that changes the whole round. Which ones a run gets is dealt from its seed (no two rounds share a rival), so every run plays differently but a seed always deals the same. The run bar names the current one, and a popup introduces it as the round starts.
   - **The computer's extra shapes**: when the computer can score a shape you can't, or the Copycat has taken one of yours, that popup shows it with a diagram.
@@ -230,6 +231,7 @@ separate small Node.js service used only for online play.
   | **Ice Rink** | 5x5, 4 in a row | 7 ice, 2 walls and 6 arrows each; first to 8 points. |
   | **Gold Rush** | 5x5, 4 in a row | 6 gold tiles; L and T shapes count too; first to 12. |
   | **Minefield** | 6x6, 4 in a row | 9 traps and 3 bolts; first to 10. |
+  | **Wildfire** | 5x5, 4 in a row | 8 fire tiles and 4 arrows each; first to 10. |
   | **Swiss Cheese** | 6x6, 4 in a row | 4 gaps and 4 pits to push pieces into; first to 8. |
   | **Shape Hunt** | 5x5 | Lines don't count, only the L, T, X cross, ring and knight's move; first to 10. |
   | **Five in a Row** | 12x12, 5 in a row | Gomoku: no arrows, first line wins. |

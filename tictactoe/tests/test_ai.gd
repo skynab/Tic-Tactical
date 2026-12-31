@@ -36,6 +36,8 @@ func run_all() -> Array:
 	test_avoids_a_trap_that_loses()
 	test_avoids_traps_without_a_reason()
 	test_simulates_terrain_in_slides()
+	test_sees_what_is_about_to_burn()
+	test_prefers_ground_that_isnt_on_fire()
 	# Rivals and boss rules
 	test_gravity_only_offers_resting_cells()
 	test_gravity_ignores_floating_threats()
@@ -267,6 +269,30 @@ func test_avoids_traps_without_a_reason() -> void:
 	for s in SEEDS:
 		_expect_place(AIPlayer.choose_move(state, _rng(s)), 8,
 			"seed %d should take the one cell that isn't a trap" % s)
+
+# X threatens the top row, but one of its marks burns up as this turn ends, so
+# O is free to build its own instead of blocking.
+func test_sees_what_is_about_to_burn() -> void:
+	var state := _state([1, 1, 0, 0, 0, 0, 0, 0, 0], AIPlayer.HARD)
+	state["tiles"] = ["fire", "", "", "", "", "", "", "", ""]
+	state["shifts_left"] = {1: 0, 2: 0}
+	var elsewhere := {"type": "place", "index": 4}
+	var profile: Dictionary = AIPlayer.PROFILES[AIPlayer.HARD]
+	state["fires"] = {0: [3, 1]}
+	var threatened := AIPlayer.score_move(state, elsewhere, profile)
+	state["fires"] = {0: [1, 1]}
+	_expect_true(AIPlayer.score_move(state, elsewhere, profile) > threatened + AIPlayer.POINT_WEIGHT,
+		"a threat that's about to burn up isn't one")
+
+func test_prefers_ground_that_isnt_on_fire() -> void:
+	var state := _state([1, 0, 0, 0, 0, 0, 0, 0, 0], AIPlayer.HARD)
+	state["target"] = 99
+	state["shifts_left"] = {1: 0, 2: 0}
+	var profile: Dictionary = AIPlayer.PROFILES[AIPlayer.HARD]
+	var move := {"type": "place", "index": 4}
+	var plain := AIPlayer.score_move(state, move, profile)
+	state["tiles"] = ["", "", "", "", "fire", "", "", "", ""]
+	_expect_true(AIPlayer.score_move(state, move, profile) < plain, "a fire tile should be worth less")
 
 func test_simulates_terrain_in_slides() -> void:
 	var state := _state([0, 2, 0, 0, 0, 0, 0, 0, 0], AIPlayer.MEDIUM)

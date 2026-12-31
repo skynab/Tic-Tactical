@@ -66,6 +66,14 @@ const LIST := [
 		"tiles": {"trap": 9, "bolt": 3},
 	},
 	{
+		"name": "Wildfire",
+		"text": "Nothing lasts on a fire tile: a piece left there burns up after 4 turns. Score with it, or slide it clear.",
+		"rows": 5, "cols": 5, "k": 4,
+		"arrows": 4, "stars": "random", "target": 10,
+		"shapes": {"line": 4, "square": 2, "l_shape": 2},
+		"tiles": {"fire": 8},
+	},
+	{
 		"name": "Swiss Cheese",
 		"text": "A board full of holes. Shove your opponent's pieces into them.",
 		"rows": 6, "cols": 6, "k": 4,

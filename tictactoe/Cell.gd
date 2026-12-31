@@ -81,6 +81,7 @@ const TILE_LOOKS := {
 	"gold": {"bg": Color(0.27, 0.23, 0.11), "border": Color(1.0, 0.8, 0.3), "tag": "+1"},
 	"trap": {"bg": Color(0.31, 0.13, 0.15), "border": Color(0.86, 0.36, 0.4), "tag": "trap"},
 	"bolt": {"bg": Color(0.23, 0.25, 0.29), "border": Color(0.72, 0.76, 0.82), "tag": "bolt"},
+	"fire": {"bg": Color(0.33, 0.14, 0.05), "border": Color(1.0, 0.48, 0.12), "tag": "fire"},
 }
 const CLOSED_TILES := ["wall", "pit", "void"]
 
@@ -269,6 +270,14 @@ func set_tile(kind: String, tooltip: String = "") -> void:
 	tile_label.visible = tag != ""
 	if tag != "":
 		tile_label.add_theme_color_override("font_color", TILE_LOOKS[kind]["border"])
+
+# Show how many turns the piece on this fire tile has left (only the number,
+# which stays clear of the mark on a small cell), or 0 for none.
+func set_fuse(turns: int) -> void:
+	if tile_label == null or tile != "fire":
+		return
+	tile_label.text = "fire" if turns <= 0 else str(turns)
+	tile_label.add_theme_color_override("font_color", TILE_LOOKS["fire"]["border"] if turns <= 0 else Color(1.0, 0.92, 0.4))
 
 # Hide this cell under the Fog boss rule, or bring it back. A fogged cell
 # shows a uniform grey whatever is on it (so the computer's marks there

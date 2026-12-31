@@ -35,6 +35,7 @@ const DROP_TIME := 0.09       # a Gravity drop, plus DROP_EXTRA a cell
 const DROP_EXTRA := 0.05
 const LAND_TIME := 0.12       # the squash when a dropped mark lands
 const ERASE_TIME := 0.34
+const BURN_TIME := 0.7       # a piece going up in flames
 const FLIP_TIME := 0.3        # Convert and the Thief's steal
 const WALL_TIME := 0.45       # a Closing In wall rising
 const ROTATE_TIME := 0.45
@@ -76,6 +77,9 @@ const SOUNDS := {
 		{"wave": "sine", "f0": 110.0, "f1": 52.0, "dur": 0.34, "vol": 0.6},
 		{"wave": "noise", "dur": 0.26, "vol": 0.7, "smooth": 0.93}],
 	"erase": [{"wave": "noise", "dur": 0.3, "vol": 0.45, "smooth": 0.6, "wobble": 16.0}],
+	"burn": [
+		{"wave": "noise", "dur": 0.65, "vol": 0.5, "smooth": 0.75, "attack": 0.08, "wobble": 23.0},
+		{"wave": "sine", "f0": 190.0, "f1": 70.0, "dur": 0.5, "vol": 0.2, "attack": 0.05}],
 	"flip": [
 		{"wave": "sine", "f0": 500.0, "f1": 520.0, "dur": 0.07, "vol": 0.32},
 		{"wave": "sine", "f0": 760.0, "f1": 790.0, "dur": 0.09, "vol": 0.32, "delay": 0.11}],
@@ -334,6 +338,20 @@ func play_erase(before: Array, index: int) -> void:
 	beat["dur"] = ERASE_TIME
 	beat["effects"].append({"kind": "puff", "cell": index, "dur": 0.4, "t": -ERASE_TIME * 0.45})
 	beat["sounds"].append([0.0, "erase", 1.0])
+	_queue_beat(beat)
+
+# The mark on `index` burned up on its fire tile. `before` still has it.
+func play_burn(before: Array, index: int) -> void:
+	var after: Array = before.duplicate()
+	after[index] = 0
+	var beat := _beat("burn", before, after)
+	beat["index"] = index
+	beat["piece"] = int(before[index])
+	beat["moving"][index] = true
+	beat["dur"] = BURN_TIME
+	beat["effects"].append({"kind": "flames", "cell": index, "dur": BURN_TIME})
+	beat["effects"].append({"kind": "puff", "cell": index, "dur": 0.4, "t": -BURN_TIME * 0.7})
+	beat["sounds"].append([0.0, "burn", 1.0])
 	_queue_beat(beat)
 
 # The mark on `index` turned from `from_piece` to `to_piece` (Convert, or the
@@ -750,6 +768,11 @@ func _draw_beat(beat: Dictionary, t: float, geo: Dictionary) -> void:
 			var wobble := sin(u * TAU * 2.0) * 0.35 * (1.0 - u)
 			_draw_mark(geo, int(beat["piece"]), _px(geo, _cell_vec(int(beat["index"]), cols)),
 				1.0 - u * u, Vector2.ONE * (1.0 - 0.65 * u), wobble)
+		"burn":
+			# It chars and crumples as the flames take it.
+			var u := clampf(t / BURN_TIME, 0.0, 1.0)
+			_draw_mark(geo, int(beat["piece"]), _px(geo, _cell_vec(int(beat["index"]), cols)) + Vector2(0, u * u * 10.0),
+				1.0 - u * u, Vector2(1.0 - 0.2 * u, 1.0 - 0.55 * u * u))
 		"flip":
 			var u := clampf(t / FLIP_TIME, 0.0, 1.0)
 			var center := _px(geo, _cell_vec(int(beat["index"]), cols))
@@ -946,6 +969,21 @@ func _draw_effect(e: Dictionary, geo: Dictionary) -> void:
 			var box := _box(c, Color(0, 0, 0, 0))
 			box.set_border_width_all(0)
 			draw_style_box(box, rect)
+		"flames":
+			var up := sin(minf(u * 1.4, 1.0) * PI * 0.5) * (1.0 - clampf((u - 0.65) / 0.35, 0.0, 1.0))
+			for layer in [[Color(0.95, 0.3, 0.08, 0.85), 1.0], [Color(1.0, 0.62, 0.12, 0.9), 0.68], [Color(1.0, 0.92, 0.5, 0.95), 0.36]]:
+				for k in range(3):
+					var sway := sin(float(e["t"]) * 17.0 + k * 2.1)
+					var tall: float = cell_size.y * (0.78 if k == 1 else 0.55) * layer[1] * up * (1.0 + 0.12 * sway)
+					var wide: float = cell_size.x * 0.17 * layer[1]
+					var foot := Vector2(center.x + (k - 1) * cell_size.x * 0.2, rect.end.y - cell_size.y * 0.1)
+					if tall < 2.0:
+						continue
+					draw_colored_polygon(PackedVector2Array([
+						foot + Vector2(-wide * 0.7, 0), foot + Vector2(-wide, -tall * 0.3),
+						foot + Vector2(-wide * 0.45, -tall * 0.62), foot + Vector2(sway * wide * 0.5, -tall),
+						foot + Vector2(wide * 0.55, -tall * 0.58), foot + Vector2(wide, -tall * 0.28),
+						foot + Vector2(wide * 0.7, 0)]), layer[0])
 		"score":
 			var c: Color = e["color"]
 			var edge := c

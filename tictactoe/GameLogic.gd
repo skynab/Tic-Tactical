@@ -101,6 +101,10 @@ const TILE_ICE := "ice"
 const TILE_GOLD := "gold"
 const TILE_TRAP := "trap"
 const TILE_BOLT := "bolt"
+const TILE_FIRE := "fire"
+
+# How many turns, either side's, a piece lasts on a fire tile.
+const FIRE_TURNS := 4
 
 # Tiles no piece can sit on. Shapes through them are never generated, and an
 # empty closed cell doesn't stop the board counting as full.
@@ -114,6 +118,7 @@ const TILE_NAMES := {
 	TILE_GOLD: "Gold",
 	TILE_TRAP: "Trap",
 	TILE_BOLT: "Bolt",
+	TILE_FIRE: "Fire",
 }
 
 # What each tile does, for tooltips and the run bar.
@@ -125,6 +130,7 @@ const TILE_TEXT := {
 	TILE_GOLD: "Every shape through this cell is worth 1 more.",
 	TILE_TRAP: "Placing a mark here gives your opponent 1 point (once).",
 	TILE_BOLT: "A piece here never moves when the board shifts.",
+	TILE_FIRE: "A piece left here for 4 turns burns up. Both players' turns count.",
 }
 
 # "Edge squares" asks for any `count` of the non-corner border cells, which
@@ -710,6 +716,35 @@ static func _shuffle(list: Array, rng: RandomNumberGenerator) -> void:
 		list[i] = list[j]
 		list[j] = swap
 
+# A turn has ended: move the fire tiles' countdowns on. `fires` maps each fire
+# cell with a piece on it to [turns left, whose piece]; a piece that wasn't
+# there a turn ago starts at FIRE_TURNS. Returns the new "fires", and the cells
+# whose pieces have "burnt" (which the caller takes off the board).
+static func tend_fires(board: Array, tiles: Array, fires: Dictionary) -> Dictionary:
+	var next: Dictionary = {}
+	var burnt: Array = []
+	for i in range(mini(board.size(), tiles.size())):
+		var piece := int(board[i])
+		if piece == 0 or String(tiles[i]) != TILE_FIRE:
+			continue
+		var fire: Array = fires.get(i, [])
+		if fire.is_empty() or int(fire[1]) != piece:
+			next[i] = [FIRE_TURNS, piece]
+		elif int(fire[0]) <= 1:
+			burnt.append(i)
+		else:
+			next[i] = [int(fire[0]) - 1, piece]
+	return {"fires": next, "burnt": burnt}
+
+# The countdowns after marks have moved (`moved` as in carry_claims): a piece
+# that has left its fire is safe, and the next one there starts afresh.
+static func carry_fires(fires: Dictionary, moved: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for cell in fires:
+		if not moved.has(cell):
+			out[cell] = fires[cell]
+	return out
+
 # Fit a pattern set to the board's terrain: drop every pattern that runs
 # through a closed tile (it could never be completed), and add 1 point for
 # each gold tile a pattern covers. Returns a new Array; patterns that change
@@ -854,7 +889,8 @@ static func total_points(entries: Array, player: int) -> int:
 #                  needs it (closed tiles never fill up)
 #   arrows       — what's needed to see who can still press an arrow on a full
 #                  board (see `full_board_turn`), counted after the move. Left
-#                  out, a full board ends the round.
+#                  out, a full board ends the round. With "opening" set, a piece
+#                  is about to burn up, so the board won't stay full.
 #
 # Returns a Dictionary:
 #   "winner"  — 0 while the round goes on, 1 or 2 for a winner, -1 for a draw
@@ -912,9 +948,10 @@ static func resolve_round(
 			awarded = [best]
 
 	var turn := 0
-	if winner == 0 and is_board_full(board, tiles):
+	var full := is_board_full(board, tiles) and not bool(arrows.get("opening", false))
+	if winner == 0 and full:
 		turn = full_board_turn(board, points if points_mode else {}, tiles, arrows)
-	if winner == 0 and turn == 0 and is_board_full(board, tiles):
+	if winner == 0 and turn == 0 and full:
 		# Board full, no arrows to play on with, and nobody reached the
 		# target. In points mode the round
 		# still has a result: whoever banked more takes it, and dead even is a

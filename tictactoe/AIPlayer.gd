@@ -59,6 +59,8 @@ const SHIFT_COST := 3.0
 const FORK_BONUS := 12.0
 # A ★ cell hands the placer an extra arrow use.
 const BONUS_CELL_VALUE := 2.0
+# A mark on a fire tile is only there for a while.
+const FIRE_COST := 3.0
 # The Thief's steal is once a round, so it should be saved for a moment that
 # matters (stopping a threat, finishing a shape) rather than spent on turn 2.
 const STEAL_COST := 15.0
@@ -91,6 +93,8 @@ const DEEP_WORK_LIMIT := 40000
 #   tiles               — (optional) the board's terrain (GameLogic.TILE_*);
 #                         closed cells are never played, slides follow the
 #                         terrain, and a trap costs the placer a point
+#   fires               — (optional) the pieces on fire tiles and how long they
+#                         have (see GameLogic.tend_fires)
 #   gravity             — (optional) marks fall down to rest (the Gravity boss
 #                         rule): only resting cells are played, and only
 #                         those count as the opponent's threats
@@ -397,6 +401,11 @@ static func score_move(
 
 	var after := apply_move(state, move)
 	var quick: bool = survey != null and is_place and survey.covers(int(move["index"]))
+	# Pieces whose time on a fire tile is up go as the turn ends, once the move
+	# has been scored.
+	var burnt := _burnt(state, move, after) if not is_shift or bool(state.get("arrows_end_turn", true)) else []
+	if not burnt.is_empty():
+		quick = false
 	# A trap hands the opponent a point before the board is scored, which
 	# can be the point that wins it for them.
 	var points_in: Dictionary = round_points
@@ -409,14 +418,17 @@ static func score_move(
 		left[me] = int(left.get(me, 0)) - 1
 	elif is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		left[me] = int(left.get(me, 0)) + 1
+	var arrows := _arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp)
+	arrows["opening"] = not burnt.is_empty()
 	var result: Dictionary = {
 		"winner": 0, "turn": 0, "claimed": state["claimed"],
 		"points": {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))},
 	} if quick else GameLogic.resolve_round(
 		after, patterns,
 		_shifted_claims(state, state["board"], state["claimed"], String(move["dir"])) if is_shift else state["claimed"],
-		points_in, bool(state["points_mode"]), int(state["target"]), me, _tiles(state),
-		_arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp))
+		points_in, bool(state["points_mode"]), int(state["target"]), me, _tiles(state), arrows)
+	for cell in burnt:
+		after[cell] = 0
 	var winner := int(result["winner"])
 	if winner == me:
 		return WIN_SCORE
@@ -442,6 +454,8 @@ static func score_move(
 	score -= shift_cost
 	if is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		score += BONUS_CELL_VALUE
+	if is_place and GameLogic.tile_at(_tiles(state), int(move["index"])) == GameLogic.TILE_FIRE:
+		score -= FIRE_COST
 
 	# With "arrows end turn" off, an arrow press leaves the AI on move, so
 	# there's no reply to fear yet.
@@ -465,6 +479,16 @@ static func score_move(
 		if _playable(state, after, forks).size() >= 2:
 			score += FORK_BONUS
 	return score
+
+# The cells whose pieces burn up as `move` ends the turn, leaving `after`.
+static func _burnt(state: Dictionary, move: Dictionary, after: Array) -> Array:
+	var fires: Dictionary = state.get("fires", {})
+	if fires.is_empty():
+		return []
+	if String(move.get("type", "")) == "shift":
+		fires = GameLogic.carry_fires(fires, BoardMotion.moved_cells(BoardMotion.shift_moves(
+			state["board"], int(state["cols"]), int(state["rows"]), String(move["dir"]), _wraps(state), _tiles(state))))
+	return GameLogic.tend_fires(after, _tiles(state), fires)["burnt"]
 
 # The board after `move`, as a new array.
 static func apply_move(state: Dictionary, move: Dictionary) -> Array:
