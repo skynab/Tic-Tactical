@@ -80,6 +80,8 @@ func run_all(root: Window) -> Array:
 	test_sound_button(root)
 	test_music_follows_the_game(root)
 	test_phone_buzzes(root)
+	test_switching_language(root)
+	test_translations_are_whole()
 	test_settings_take_effect(root)
 	test_settings_fit(root)
 	test_size_button(root)
@@ -1440,7 +1442,7 @@ func test_rules_and_items_animate(root: Window) -> void:
 # Put the profile's settings back as they start out, for the tests that follow.
 func _reset_settings(main: Node) -> void:
 	var fresh := Profile.new()
-	for key in ["sound", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
+	for key in ["language", "sound", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
 		main.run_mode.profile.set(key, fresh.get(key))
 	main.run_mode.profile.save()
 	main.settings_dialog.apply()
@@ -1968,6 +1970,90 @@ func test_phone_buzzes(root: Window) -> void:
 	for sound in BoardFX.BUZZES:
 		_expect_true(BoardFX.SOUNDS.has(sound), "%s should be a sound" % sound)
 	_free_main(root, main)
+
+func test_switching_language(root: Window) -> void:
+	var main := _make_main(root)
+	var option: OptionButton = main.settings_dialog.language_option
+	main.settings_dialog.open()
+	var at: int = 1 + Lang.LANGUAGES.keys().find("ja")
+	option.select(at)
+	option.item_selected.emit(at)
+	_expect_eq(main.status_label.text, "Xの番", "what's on screen should change at once")
+	_expect_eq(main.shift_remaining_x.text, "Xの矢印: 3", "put-together text too")
+	_expect_eq(main.tr("New Game"), "新しいゲーム", "and the buttons")
+	_expect_eq(Profile.open(main.run_mode.profile.path).language, "ja", "and be remembered")
+	# The order of the parts can differ, and an English plural drops out.
+	_expect_eq(Lang.t("%s took this one: %s (%s left).", ["The Mirror", Lang.t("you lose %d heart%s", [2, "s"]), "♥ 8/10"]),
+		"鏡に敗れました。ハートを2つ失いました（残り ♥ 8/10）。", "names should be translated in a sentence")
+	_expect_eq(Lang.t("no such phrase, %d", 3), "no such phrase, 3", "English stands in for what's missing")
+	main.settings_dialog.hide()
+	_reset_settings(main)
+	Lang.use("en")
+	main.refresh_text()
+	_expect_eq(main.status_label.text, "X's turn", "and it goes back")
+	_free_main(root, main)
+
+# Every language has every phrase the game shows, with its numbers and names in
+# place, in letters the bundled fonts have.
+func test_translations_are_whole() -> void:
+	var phrases: Dictionary = {}
+	# What the code puts through Lang.t, joined up where it's split over lines.
+	var joined := RegEx.create_from_string("\"\\s*\\+\\s*\"")
+	var spoken := RegEx.create_from_string("Lang\\.t\\(\"((?:[^\"\\\\]|\\\\.)*)\"")
+	var set_text := RegEx.create_from_string("(?m)\\b(?:text|title|tooltip_text) = \"((?:[^\"\\\\]|\\\\.)*)\"")
+	var letters := RegEx.create_from_string("[A-Za-z]{2}")
+	for file in DirAccess.get_files_at("res://"):
+		if not file.get_extension() in ["gd", "tscn"] or file == "Lang.gd":
+			continue
+		var source := joined.sub(FileAccess.get_file_as_string("res://" + file), "", true)
+		for found in spoken.search_all(source) + set_text.search_all(source):
+			phrases[found.get_string(1).c_unescape()] = file
+	# And what the tables hold.
+	for script in [GameLogic, GamePresets, Achievements, Puzzles, Profile, RunState, Tutorial]:
+		_gather_phrases(script.get_script_constant_map(), phrases)
+	for part in RunController.HELP:
+		phrases[part[0]] = "help"
+		phrases[part[1]] = "help"
+	# Set in the scene to be laid out, and replaced before they're seen; and the
+	# game's own name.
+	for placeholder in ["Round 1/5: Warm-up", "Seed 0", "X's turn", "X arrows: 3", "O arrows: 3", "X points: 0 / 5",
+			"O points: 0 / 5", "▶ Online play", "Tic-Tactical", "CPU", "Classic 4x4"]:
+		phrases.erase(placeholder)
+	_expect_true(phrases.size() > 500, "the check should have found the game's text (%d)" % phrases.size())
+	var slot := RegEx.create_from_string("%[sd]")
+	var filled := RegEx.create_from_string("\\{(\\d)\\}")
+	var fonts: Array = [ThemeDB.fallback_font, Main.SYMBOL_FONT, Main.JAPANESE_FONT]
+	for path in ProjectSettings.get_setting("internationalization/locale/translations"):
+		var translation: Translation = load(path)
+		for phrase in phrases:
+			if letters.search(slot.sub(phrase, "", true)) != null:
+				_expect_true(translation.get_message(phrase) != "", "%s has no \"%s\" (%s)" % [path, phrase.c_escape(), phrases[phrase]])
+		for phrase in translation.get_message_list():
+			var text := String(translation.get_message(phrase))
+			for found in filled.search_all(text):
+				_expect_true(int(found.get_string(1)) < slot.search_all(phrase).size(), "%s: %s has no such part" % [path, text])
+			_expect_true(slot.search(text) == null, "%s: %s should use {0}, not %%s" % [path, text])
+			for ch in text:
+				if ch != "\n":
+					_expect_true(fonts.any(func(font): return font.has_char(ch.unicode_at(0))), "%s uses %s, which no font has" % [path, ch])
+
+# Every name, text and the like in a table, however deep.
+func _gather_phrases(from: Variant, into: Dictionary) -> void:
+	if from is Array:
+		for item in from:
+			_gather_phrases(item, into)
+	elif from is Dictionary:
+		for key in from:
+			if from[key] is String and (key in ["name", "text", "title", "label", "goal", "ask", "done"]):
+				into[from[key]] = "a table"
+			elif key == "choices":
+				for choice in from[key]:
+					into[choice] = "a table"
+			elif key in ["TILE_NAMES", "TILE_TEXT", "KIND_NAMES"]:
+				for id in from[key]:
+					into[from[key][id]] = key
+			else:
+				_gather_phrases(from[key], into)
 
 # Marks scale with their cell: full size on the familiar boards, smaller on
 # big custom ones, where a full-size mark used to be clipped by its cell.

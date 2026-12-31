@@ -6,6 +6,7 @@ extends AcceptDialog
 # effect at once and is saved in the Profile.
 
 var main: Main
+var language_option: OptionButton
 var sound_check: CheckBox
 var volume_slider: HSlider
 var music_check: CheckBox
@@ -30,6 +31,13 @@ func setup(board_owner: Main) -> void:
 	box.add_theme_constant_override("separation", 12)
 	add_child(box)
 
+	language_option = OptionButton.new()
+	language_option.custom_minimum_size.x = 150
+	language_option.add_item("Same as this device")
+	for locale in Lang.LANGUAGES:
+		language_option.add_item(Lang.LANGUAGES[locale])
+	language_option.item_selected.connect(_on_choice_made.unbind(1))
+	_add_row(box, "Language", [language_option])
 	sound_check = CheckBox.new()
 	sound_check.text = "On"
 	sound_check.toggled.connect(_on_sound_toggled)
@@ -120,6 +128,7 @@ func _make_option(choices: Dictionary) -> OptionButton:
 func open() -> void:
 	var profile: Profile = main.run_mode.profile
 	_filling = true
+	language_option.select(1 + Lang.LANGUAGES.keys().find(profile.language))
 	sound_check.button_pressed = profile.sound
 	volume_slider.value = profile.volume
 	music_check.button_pressed = profile.music
@@ -141,6 +150,8 @@ func open() -> void:
 # on and off, which the music goes along with.)
 func apply() -> void:
 	var profile: Profile = main.run_mode.profile
+	if Lang.use(profile.language):
+		main.refresh_text()
 	main.board_fx.volume = profile.volume
 	main.board_fx.vibration = profile.vibration
 	main.music.on = profile.music
@@ -182,6 +193,7 @@ func _on_choice_made() -> void:
 	if _filling:
 		return
 	var profile: Profile = main.run_mode.profile
+	profile.language = "" if language_option.selected <= 0 else Lang.LANGUAGES.keys()[language_option.selected - 1]
 	profile.animations = Profile.ANIMATIONS.keys()[animation_option.selected]
 	profile.ai_pause = Profile.PAUSES.keys()[pause_option.selected]
 	profile.music = music_check.button_pressed

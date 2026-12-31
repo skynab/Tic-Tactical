@@ -67,6 +67,8 @@ var puzzles: Array = []
 # show it wherever there's room.
 var run_info: String = ""
 # Whether the game's sounds are on.
+# One of Lang.LANGUAGES, or "" to go by the device.
+var language: String = ""
 var sound: bool = true
 # The Settings screen's choices (ANIMATIONS and PAUSES).
 var volume: float = 1.0
@@ -125,6 +127,9 @@ static func open(file: String = "") -> Profile:
 	var saved_puzzles: Variant = cfg.get_value(SECTION, "puzzles", [])
 	profile.puzzles = (saved_puzzles as Array).duplicate() if saved_puzzles is Array else []
 	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
+	profile.language = String(cfg.get_value(SECTION, "language", ""))
+	if not Lang.LANGUAGES.has(profile.language):
+		profile.language = ""
 	profile.sound = bool(cfg.get_value(SECTION, "sound", true))
 	profile.volume = clampf(float(cfg.get_value(SECTION, "volume", 1.0)), 0.0, 1.0)
 	profile.music = bool(cfg.get_value(SECTION, "music", true))
@@ -161,6 +166,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "won_as", won_as)
 	cfg.set_value(SECTION, "puzzles", puzzles)
 	cfg.set_value(SECTION, "run_info", run_info)
+	cfg.set_value(SECTION, "language", language)
 	cfg.set_value(SECTION, "sound", sound)
 	cfg.set_value(SECTION, "volume", volume)
 	cfg.set_value(SECTION, "music", music)

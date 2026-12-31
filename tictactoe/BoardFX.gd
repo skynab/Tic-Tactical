@@ -345,7 +345,7 @@ func play_score(shape_cells: Array, piece: int, points: int, title: String = "")
 	for index in shape_cells:
 		beat["effects"].append({"kind": "score", "cell": int(index), "color": color, "dur": SCORE_TIME})
 	beat["effects"].append({"kind": "float", "cell": int(shape_cells[shape_cells.size() / 2]),
-		"text": ("%s +%d" % [title, points]).strip_edges(), "color": Color.WHITE, "size": 34 if title == "" else 26, "dur": SCORE_TIME})
+		"text": ("%s +%d" % [Lang.t(title) if title != "" else "", points]).strip_edges(), "color": Color.WHITE, "size": 34 if title == "" else 26, "dur": SCORE_TIME})
 	beat["sounds"].append([0.0, "score", 1.0])
 	beat["dur"] = SCORE_HOLD
 	if not _queue.is_empty() and String(_queue[-1]["kind"]) == "score":
@@ -712,7 +712,7 @@ func _draw_recap(geo: Dictionary) -> void:
 		var box := _box(Color(color, 0.38), color.lightened(0.35))
 		box.set_border_width_all(4)
 		draw_style_box(box, rect)
-	_draw_caption(geo, "%s +%d" % [shape["name"], shape["points"]], Vector2(around.get_center().x, around.position.y), color)
+	_draw_caption(geo, "%s +%d" % [Lang.t(shape["name"]), shape["points"]], Vector2(around.get_center().x, around.position.y), color)
 
 # `text` in a small dark box centered on `at`, kept over the board.
 func _draw_caption(geo: Dictionary, text: String, at: Vector2, color: Color) -> void:

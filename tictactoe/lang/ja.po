@@ -1,0 +1,2391 @@
+# Japanese for Tic-Tactical. Each msgid is the English text exactly as the code has it,
+# and {0}, {1}... stand for its %s and %d, counted from the left. See Lang.gd.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+# ---- Shapes and tiles ----
+
+msgid "In a row"
+msgstr "直線"
+
+msgid "Four corners"
+msgstr "四隅"
+
+msgid "Edge squares"
+msgstr "辺のマス"
+
+msgid "2x2 square"
+msgstr "2x2の四角"
+
+msgid "Diamond"
+msgstr "ひし形"
+
+msgid "L shape"
+msgstr "L字"
+
+msgid "T shape"
+msgstr "T字"
+
+msgid "X cross"
+msgstr "X字"
+
+msgid "Ring"
+msgstr "輪"
+
+msgid "Knight's move"
+msgstr "桂馬跳び"
+
+msgid "Wall"
+msgstr "壁"
+
+msgid "Pit"
+msgstr "穴"
+
+msgid "Gap"
+msgstr "空白"
+
+msgid "Ice"
+msgstr "氷"
+
+msgid "Gold"
+msgstr "金"
+
+msgid "Trap"
+msgstr "罠"
+
+msgid "Bolt"
+msgstr "固定"
+
+msgid "Fire"
+msgstr "炎"
+
+msgid "ice"
+msgstr "氷"
+
+msgid "trap"
+msgstr "罠"
+
+msgid "bolt"
+msgstr "固定"
+
+msgid "fire"
+msgstr "炎"
+
+msgid "Can't be played on. Sliding pieces stop against it."
+msgstr "置けません。すべってきたコマはここで止まります。"
+
+msgid "Can't be played on. A piece that slides in is lost."
+msgstr "置けません。すべり込んだコマは失われます。"
+
+msgid "Not part of the board: pieces that slide off here are lost, as at the edge."
+msgstr "盤の外です。ここへすべり出たコマは、端と同じように失われます。"
+
+msgid "A piece slid onto ice keeps sliding."
+msgstr "氷に乗ったコマは、そのまますべり続けます。"
+
+msgid "Every shape through this cell is worth 1 more."
+msgstr "このマスを通る形は、どれも1点高くなります。"
+
+msgid "Placing a mark here gives your opponent 1 point (once)."
+msgstr "ここに置くと、相手に1点入ります（1回だけ）。"
+
+msgid "A piece here never moves when the board shifts."
+msgstr "ここのコマは、盤を動かしても動きません。"
+
+msgid "A piece left here for 4 turns burns up. Both players' turns count."
+msgstr "4ターン置いたままのコマは燃え尽きます。両者のターンを数えます。"
+
+msgid "Pattern"
+msgstr "形"
+
+msgid "Line"
+msgstr "直線"
+
+# ---- Presets ----
+
+msgid "Classic"
+msgstr "クラシック"
+
+msgid "Three in a row on a 3x3 board, with arrows to shake it up."
+msgstr "3x3の盤で3つ並べます。矢印で盤を動かせます。"
+
+msgid "Four in a row, a 2x2 square or a diamond: the first one made wins."
+msgstr "4つ並び、2x2の四角、ひし形のどれかを先に作れば勝ちです。"
+
+msgid "Cornered"
+msgstr "コーナー勝負"
+
+msgid "All four corners pay as much as a line. Bolts pin whatever lands on them, so arrows won't always save you."
+msgstr "四隅は直線と同じ点数。固定マスに乗ったコマは動かないので、矢印がいつも頼りになるとは限りません。"
+
+msgid "Ice Rink"
+msgstr "アイスリンク"
+
+msgid "Plenty of arrows and a slippery floor. Pieces slide until something stops them."
+msgstr "矢印はたっぷり、床はつるつる。コマは何かに当たるまですべります。"
+
+msgid "Gold Rush"
+msgstr "ゴールドラッシュ"
+
+msgid "Every shape through a gold tile pays extra. Fight over the rich ground."
+msgstr "金のマスを通る形は点数アップ。宝の土地を奪い合いましょう。"
+
+msgid "Minefield"
+msgstr "地雷原"
+
+msgid "Watch your step: each trap you place on gives your opponent a point."
+msgstr "足元に注意。罠に置くたび、相手に1点入ります。"
+
+msgid "Wildfire"
+msgstr "野火"
+
+msgid "Nothing lasts on a fire tile: a piece left there burns up after 4 turns. Score with it, or slide it clear."
+msgstr "炎のマスでは何も残りません。置いたコマは4ターンで燃え尽きます。その前に得点するか、すべらせて逃がしましょう。"
+
+msgid "Swiss Cheese"
+msgstr "穴あきチーズ"
+
+msgid "A board full of holes. Shove your opponent's pieces into them."
+msgstr "穴だらけの盤です。相手のコマを押し込みましょう。"
+
+msgid "Shape Hunt"
+msgstr "形さがし"
+
+msgid "Lines don't count. Build L's, T's, crosses, rings and knight's moves instead."
+msgstr "直線は無効です。L字、T字、X字、輪、桂馬跳びを作りましょう。"
+
+msgid "Chaos"
+msgstr "カオス"
+
+msgid "Nothing stays put. Pieces wrap round the edges, and everyone has a Swap, a Rotate and two Nudges."
+msgstr "何もじっとしていません。コマは端から反対側へ回り込み、両者が「入れ替え」と「回転」を1つ、「ひと押し」を2つ持ちます。"
+
+msgid "Heist"
+msgstr "強奪"
+
+msgid "Few arrows, but you can erase or take each other's marks, and bolt down your own."
+msgstr "矢印は少なめ。そのかわり、相手のマークを消したり奪ったり、自分のマークを固定したりできます。"
+
+msgid "Five in a Row"
+msgstr "五目並べ"
+
+msgid "Gomoku: a big open board, no arrows, and the first five in a row wins."
+msgstr "広い盤で矢印なし。先に5つ並べたほうが勝ちです。"
+
+msgid "Notakto"
+msgstr "ノタクト"
+
+msgid "Everyone plays X, and whoever makes three in a row loses."
+msgstr "両者ともXを置き、3つ並べたほうが負けです。"
+
+msgid "Notakto x3"
+msgstr "ノタクト x3"
+
+msgid "Everyone plays X on three boards. Three in a row kills a board; whoever kills the last one loses."
+msgstr "3つの盤に両者ともXを置きます。3つ並ぶとその盤は終わり。最後の盤を終わらせたほうが負けです。"
+
+# ---- Achievements ----
+
+msgid "Achievements"
+msgstr "実績"
+
+msgid "Achievement: %s"
+msgstr "実績: {0}"
+
+msgid "%d of %d earned"
+msgstr "{1}個中{0}個を達成"
+
+msgid "%d of %d"
+msgstr "{0}/{1}"
+
+msgid "%d of 3"
+msgstr "{0}/3"
+
+msgid "Off the Mark"
+msgstr "初白星"
+
+msgid "Win a game against the computer."
+msgstr "コンピューターに1回勝つ。"
+
+msgid "Three at Once"
+msgstr "一石三鳥"
+
+msgid "Score 3 shapes with a single move."
+msgstr "1手で3つの形を決める。"
+
+msgid "Push Comes to Shove"
+msgstr "最後のひと押し"
+
+msgid "Beat the computer with an arrow press."
+msgstr "矢印の一手でコンピューターに勝つ。"
+
+msgid "On Merit"
+msgstr "実力勝負"
+
+msgid "Beat the Hard computer in free play without using Undo."
+msgstr "フリープレイで「戻す」を使わずに「強い」に勝つ。"
+
+msgid "Long Haul"
+msgstr "長期戦"
+
+msgid "Beat the computer at five in a row."
+msgstr "5つ並べでコンピューターに勝つ。"
+
+msgid "Last One Standing"
+msgstr "最後の生き残り"
+
+msgid "Beat the Hard computer at Notakto."
+msgstr "ノタクトで「強い」に勝つ。"
+
+msgid "Puzzler"
+msgstr "パズル好き"
+
+msgid "Solve a puzzle."
+msgstr "パズルを1問解く。"
+
+msgid "Mastermind"
+msgstr "知恵者"
+
+msgid "Solve every puzzle."
+msgstr "パズルをすべて解く。"
+
+msgid "Checkmate"
+msgstr "チェックメイト"
+
+msgid "Beat the Grandmaster to win a run."
+msgstr "グランドマスターを倒してランに勝つ。"
+
+msgid "Jailbreak"
+msgstr "脱獄"
+
+msgid "Beat the Warden to win a run."
+msgstr "看守を倒してランに勝つ。"
+
+msgid "Thaw"
+msgstr "雪解け"
+
+msgid "Beat the Frost Queen to win a run."
+msgstr "氷の女王を倒してランに勝つ。"
+
+msgid "Dragonslayer"
+msgstr "竜殺し"
+
+msgid "Beat the Dragon to win a run."
+msgstr "竜を倒してランに勝つ。"
+
+msgid "Not a Scratch"
+msgstr "無傷"
+
+msgid "Win a run with all your hearts."
+msgstr "ハートを減らさずにランに勝つ。"
+
+msgid "Worth It"
+msgstr "呪われても"
+
+msgid "Win a run while cursed."
+msgstr "呪われたままランに勝つ。"
+
+msgid "Keep It Simple"
+msgstr "シンプルイズベスト"
+
+msgid "Win a run knowing no more than 2 shapes."
+msgstr "覚えた形が2つ以下でランに勝つ。"
+
+msgid "Hat Trick"
+msgstr "ハットトリック"
+
+msgid "Win 3 runs in a row."
+msgstr "ランに3回続けて勝つ。"
+
+msgid "Full Cast"
+msgstr "全員集合"
+
+msgid "Win a run as every character."
+msgstr "すべてのキャラクターでランに勝つ。"
+
+msgid "Top of the Ladder"
+msgstr "頂点"
+
+msgid "Win a run on the hardest tier."
+msgstr "最高難度でランに勝つ。"
+
+msgid "Regular"
+msgstr "常連"
+
+msgid "Finish the daily run 3 days in a row."
+msgstr "デイリーランを3日続けて終える。"
+
+msgid "All Week Long"
+msgstr "一週間皆勤"
+
+msgid "Finish the daily run 7 days in a row."
+msgstr "デイリーランを7日続けて終える。"
+
+# ---- Run history ----
+
+msgid "Run history"
+msgstr "ランの記録"
+
+msgid "History"
+msgstr "記録"
+
+msgid "Back"
+msgstr "戻る"
+
+msgid "Runs you finish from now on are listed here."
+msgstr "これから終えたランがここに並びます。"
+
+msgid "No runs yet. Finish one, won or lost, and it's listed here."
+msgstr "まだ記録がありません。勝っても負けても、終えたランがここに並びます。"
+
+msgid "%d run%s finished · %d won (%d%%)"
+msgstr "ラン{0}回 · 勝利{2}回（{3}%）"
+
+msgid "Best score %d · Furthest round %d of %d"
+msgstr "最高スコア {0} · 最高到達 {1}/{2}ラウンド"
+
+msgid "Best winning streak %d · Now %d"
+msgstr "最多連勝 {0} · 現在 {1}"
+
+msgid "Daily runs: %d day%s · Streak %d · Best streak %d"
+msgstr "デイリーラン: {0}日 · 連続{2}日 · 最長{3}日"
+
+msgid "Daily scores: %s"
+msgstr "デイリーのスコア: {0}"
+
+msgid "today"
+msgstr "今日"
+
+msgid "Most runs end at: %s (%d)"
+msgstr "最も多い敗退: {0}（{1}回）"
+
+msgid "Won"
+msgstr "勝利"
+
+msgid "Lost at round %d: %s"
+msgstr "ラウンド{0}で敗退: {1}"
+
+msgid " · ♥ %d left"
+msgstr " · 残り♥ {0}"
+
+msgid "Shapes: %s"
+msgstr "形: {0}"
+
+msgid "\nRelics: %s"
+msgstr "\nレリック: {0}"
+
+msgid "\nCurses: %s"
+msgstr "\n呪い: {0}"
+
+msgid "Daily run, seed"
+msgstr "デイリーラン、シード"
+
+msgid "Seed"
+msgstr "シード"
+
+msgid "Tic-Tactical daily run, %s"
+msgstr "Tic-Tactical デイリーラン {0}"
+
+msgid "%s %d points"
+msgstr "{0} {1}点"
+
+msgid "Won with ♥ %d"
+msgstr "♥ {0}を残して勝利"
+
+msgid "%d days in a row"
+msgstr "{0}日連続"
+
+msgid "Copied"
+msgstr "コピーしました"
+
+msgid "Score %d"
+msgstr "スコア {0}"
+
+msgid "Copy"
+msgstr "コピー"
+
+msgid "Copy the result to share"
+msgstr "結果をコピーして共有"
+
+# ---- Board and turns ----
+
+msgid "You"
+msgstr "あなた"
+
+msgid "Player %d"
+msgstr "プレイヤー{0}"
+
+msgid "Player 1"
+msgstr "プレイヤー1"
+
+msgid "Player 2"
+msgstr "プレイヤー2"
+
+msgid "X (You)"
+msgstr "X (自分)"
+
+msgid "O (You)"
+msgstr "O (自分)"
+
+msgid "Your turn"
+msgstr "あなたの番"
+
+msgid "%s's turn"
+msgstr "{0}の番"
+
+msgid "%s is thinking…"
+msgstr "{0}が考えています…"
+
+msgid "Board full: %s must press an arrow"
+msgstr "盤が埋まりました: {0}は矢印を押してください"
+
+msgid "It's a draw!"
+msgstr "引き分け！"
+
+msgid "You win!"
+msgstr "あなたの勝ち!"
+
+msgid "%s wins!"
+msgstr "{0}の勝ち!"
+
+msgid "Trap! %s +1"
+msgstr "罠！ {0}に+1"
+
+msgid "Board %d is dead"
+msgstr "盤{0}が終わりました"
+
+msgid "%s burned up"
+msgstr "{0}が燃え尽きました"
+
+msgid "%s is out of arrows"
+msgstr "{0}は矢印を使い切りました"
+
+msgid "You're out of arrows"
+msgstr "矢印を使い切りました"
+
+msgid "bonus +%d"
+msgstr "ボーナス +{0}"
+
+msgid "Arrows"
+msgstr "矢印"
+
+msgid "X arrows"
+msgstr "Xの矢印"
+
+msgid "O arrows"
+msgstr "Oの矢印"
+
+msgid "X points: %d / %d"
+msgstr "Xの得点: {0} / {1}"
+
+msgid "O points: %d / %d"
+msgstr "Oの得点: {0} / {1}"
+
+msgid "Draw"
+msgstr "引き分け"
+
+msgid ", "
+msgstr "、"
+
+msgid "."
+msgstr "。"
+
+msgid "%s."
+msgstr "{0}。"
+
+msgid "Sound is on"
+msgstr "サウンド: オン"
+
+msgid "Sound is off"
+msgstr "サウンド: オフ"
+
+msgid "New Game"
+msgstr "新しいゲーム"
+
+msgid "Reset Scores"
+msgstr "成績リセット"
+
+msgid "How to play"
+msgstr "遊び方"
+
+msgid "Undo"
+msgstr "戻す"
+
+msgid "Settings"
+msgstr "設定"
+
+msgid "Bigger board"
+msgstr "盤を大きく"
+
+msgid "Normal size"
+msgstr "元の大きさ"
+
+# ---- New Game ----
+
+msgid "New Game Settings"
+msgstr "新しいゲーム"
+
+msgid "Start Game"
+msgstr "ゲーム開始"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Preset:"
+msgstr "プリセット:"
+
+msgid "Opponent:"
+msgstr "相手:"
+
+msgid "Custom"
+msgstr "カスタム"
+
+msgid "Your own mix of settings."
+msgstr "自分で組み合わせた設定です。"
+
+msgid "Human (hot-seat)"
+msgstr "人（交代で操作）"
+
+msgid "Computer: Easy"
+msgstr "コンピューター: 弱い"
+
+msgid "Computer: Medium"
+msgstr "コンピューター: 普通"
+
+msgid "Computer: Hard"
+msgstr "コンピューター: 強い"
+
+msgid "Easy"
+msgstr "弱い"
+
+msgid "Medium"
+msgstr "普通"
+
+msgid "Hard"
+msgstr "強い"
+
+msgid "More options"
+msgstr "詳しい設定"
+
+msgid "Fewer options"
+msgstr "設定を減らす"
+
+msgid "Bonus powers"
+msgstr "ボーナス能力"
+
+msgid " (%d on)"
+msgstr "（{0}つ使用）"
+
+msgid "Back to the rules"
+msgstr "ルールに戻る"
+
+msgid "Puzzles"
+msgstr "パズル"
+
+msgid "You play:"
+msgstr "あなた:"
+
+msgid "Goes first:"
+msgstr "先手:"
+
+msgid "Take turns"
+msgstr "交互"
+
+msgid "Grid size:"
+msgstr "盤の大きさ:"
+
+msgid "MNK (custom)"
+msgstr "MNK（自由）"
+
+msgid "Board size, for a custom grid:"
+msgstr "盤の大きさ（自由設定）:"
+
+msgid "Rows:"
+msgstr "行:"
+
+msgid "Cols:"
+msgstr "列:"
+
+msgid "In a row:"
+msgstr "並べる数:"
+
+msgid "Arrow uses per player:"
+msgstr "矢印の回数（各自）:"
+
+msgid "Arrows end turn"
+msgstr "矢印でターン終了"
+
+msgid "★ squares (+1 arrow):"
+msgstr "★マス（矢印+1）:"
+
+msgid "Off"
+msgstr "オフ"
+
+msgid "Corners"
+msgstr "四隅"
+
+msgid "Random"
+msgstr "ランダム"
+
+msgid "Ends on:"
+msgstr "決着:"
+
+msgid "First win condition"
+msgstr "先に形を作る"
+
+msgid "Points target"
+msgstr "目標点数"
+
+msgid "Points:"
+msgstr "点数:"
+
+msgid "Boards:"
+msgstr "盤の数:"
+
+msgid "Win conditions, and what each is worth:"
+msgstr "勝利条件と点数:"
+
+msgid "Shape"
+msgstr "形"
+
+msgid "Points"
+msgstr "点"
+
+msgid "K in a row"
+msgstr "K個並び"
+
+msgid "in any direction"
+msgstr "縦横斜め"
+
+msgid "all four corners"
+msgstr "4つの角すべて"
+
+msgid "Side squares"
+msgstr "辺のマス"
+
+msgid "any"
+msgstr "辺から"
+
+msgid "edges"
+msgstr "マス"
+
+msgid "any 2x2 block"
+msgstr "どこでも2x2"
+
+msgid "4 around a center"
+msgstr "中心を囲む4つ"
+
+msgid "any way round"
+msgstr "向きは自由"
+
+msgid "center + diagonals"
+msgstr "中心と斜め4つ"
+
+msgid "8 around a center"
+msgstr "中心を囲む8つ"
+
+msgid "like a chess knight"
+msgstr "桂馬の動き"
+
+msgid "Special tiles, scattered at random:"
+msgstr "特殊マス（ランダムに配置）:"
+
+msgid "Bonus powers, for each player:"
+msgstr "ボーナス能力（両者に）:"
+
+msgid "stops slides"
+msgstr "すべりを止める"
+
+msgid "swallows pieces"
+msgstr "コマを飲み込む"
+
+msgid "no square"
+msgstr "マスなし"
+
+msgid "slides go on"
+msgstr "すべり続ける"
+
+msgid "+1 per shape"
+msgstr "形ごとに+1"
+
+msgid "costs a point"
+msgstr "相手に1点"
+
+msgid "holds its piece"
+msgstr "コマが動かない"
+
+msgid "burns in 4 turns"
+msgstr "4ターンで燃える"
+
+msgid "remove their mark"
+msgstr "相手のマークを消す"
+
+msgid "two marks at once"
+msgstr "一度に2つ置く"
+
+msgid "turn the board"
+msgstr "盤を回す"
+
+msgid "take their mark"
+msgstr "相手のを奪う"
+
+msgid "bolt your mark"
+msgstr "自分のを固定"
+
+msgid "trade two marks"
+msgstr "2つを交換"
+
+msgid "slide one line"
+msgstr "1列だけ動かす"
+
+msgid "bolts your 1st mark"
+msgstr "最初の1つを固定"
+
+msgid "2 marks on turn 1"
+msgstr "初手で2つ置く"
+
+msgid "scoring arrows free"
+msgstr "得点の矢印は無料"
+
+msgid "★ gives 2 arrows"
+msgstr "★で矢印+2"
+
+msgid "pieces wrap round"
+msgstr "端で回り込む"
+
+msgid "On"
+msgstr "オン"
+
+msgid "On two boards whoever goes second can always win, and that's the computer. On Hard, it will."
+msgstr "盤が2つのときは後手必勝で、後手はコンピューターです。「強い」なら必ず勝ちます。"
+
+msgid "Side squares: a %dx%d board has only %d non-corner edge cells, so \"any %d\" can never happen — that condition will be skipped."
+msgstr "辺のマス: {0}x{1}の盤には角以外の辺のマスが{2}個しかなく、「{3}個」は作れません。この条件は外されます。"
+
+msgid "Side squares: \"any %d of %d\" edge cells is %d combinations, over the %d limit — that condition will be skipped. Lower the count or the board size."
+msgstr "辺のマス: 「{1}個中{0}個」は{2}通りあり、上限の{3}を超えるため外されます。個数か盤の大きさを減らしてください。"
+
+msgid "No win condition ticked — \"K in a row\" will be turned back on so the round can be won."
+msgstr "勝利条件が選ばれていません。勝負がつくように「K個並び」が有効になります。"
+
+msgid "Special tiles: this board has room for %d walls, pits and gaps, so some will be left out."
+msgstr "特殊マス: この盤に置ける壁・穴・空白は{0}個までです。残りは省かれます。"
+
+msgid "Special tiles: that's more than the board's %d squares, so some will be left out."
+msgstr "特殊マス: 盤の{0}マスより多いため、一部は省かれます。"
+
+msgid "Gold and traps only change points, so they need \"Ends on\" set to Points target."
+msgstr "金と罠は点数だけに影響します。「決着」を「目標点数」にしてください。"
+
+msgid "Rotate only works on a square board."
+msgstr "「回転」は正方形の盤でしか使えません。"
+
+msgid "Star Seeker needs ★ cells, and they're switched off."
+msgstr "「星を追う者」には★マスが必要ですが、オフになっています。"
+
+msgid "Momentum only matters with \"Ends on\" set to Points target."
+msgstr "「勢い」は「決着」が「目標点数」のときだけ効果があります。"
+
+# ---- Online play ----
+
+msgid " Online play"
+msgstr " オンライン対戦"
+
+msgid "Host"
+msgstr "部屋を作る"
+
+msgid "Join"
+msgstr "参加"
+
+msgid "Copy link"
+msgstr "リンクをコピー"
+
+msgid "Leave"
+msgstr "出る"
+
+msgid "Link or room code"
+msgstr "リンクか部屋コード"
+
+msgid "Press Host for a link to share, or paste one to join."
+msgstr "「部屋を作る」でリンクを作るか、もらったリンクを貼り付けて参加します。"
+
+msgid "Online play isn't set up yet: this build has no relay server."
+msgstr "オンライン対戦はまだ使えません（中継サーバーが設定されていません）。"
+
+msgid "Paste a game link or a room code first."
+msgstr "先にリンクか部屋コードを貼り付けてください。"
+
+msgid "Finish or abandon your run before joining an online game."
+msgstr "オンライン対戦に参加する前に、ランを終えるか中止してください。"
+
+msgid "Link copied. Send it to whoever you want to play."
+msgstr "リンクをコピーしました。対戦したい相手に送ってください。"
+
+msgid "Connecting… (the server can take half a minute to wake up)"
+msgstr "接続中…（サーバーの起動に30秒ほどかかることがあります）"
+
+msgid "Connection lost. Reconnecting…"
+msgstr "接続が切れました。再接続しています…"
+
+msgid "Leaving…"
+msgstr "退出しています…"
+
+msgid "Copy the link and share it. The first to open it plays O; anyone after that watches."
+msgstr "リンクをコピーして送ってください。最初に開いた人がO、その後の人は観戦になります。"
+
+msgid "X lost their connection. Waiting for them to come back…"
+msgstr "Xの接続が切れました。戻るのを待っています…"
+
+msgid "O lost their connection. Waiting for them to come back…"
+msgstr "Oの接続が切れました。戻るのを待っています…"
+
+msgid "O left. The next to open the link takes over."
+msgstr "Oが退出しました。次にリンクを開いた人が引き継ぎます。"
+
+msgid "O left. To take over, press Leave, then open the link again."
+msgstr "Oが退出しました。引き継ぐには「出る」を押し、もう一度リンクを開いてください。"
+
+msgid "Waiting for X. Their game has to be open on their screen."
+msgstr "Xを待っています。Xの画面でゲームが開いている必要があります。"
+
+msgid "You are X."
+msgstr "あなたはXです。"
+
+msgid "You are O."
+msgstr "あなたはOです。"
+
+msgid "You're watching this game."
+msgstr "観戦中です。"
+
+msgid " (%d watching)"
+msgstr "（観戦{0}人）"
+
+msgid "You left the game."
+msgstr "退出しました。"
+
+msgid "Couldn't connect to the server."
+msgstr "サーバーに接続できませんでした。"
+
+msgid "The game has ended."
+msgstr "対戦は終了しました。"
+
+msgid "Lost the connection."
+msgstr "接続が切れました。"
+
+msgid "The server refused."
+msgstr "サーバーに拒否されました。"
+
+# ---- Puzzles ----
+
+msgid "List"
+msgstr "一覧"
+
+msgid "Hint"
+msgstr "ヒント"
+
+msgid "Restart"
+msgstr "やり直す"
+
+msgid "Next"
+msgstr "次へ"
+
+msgid "Reach the points in the moves you're given. You're X, and O never moves.\nSolved %d of %d."
+msgstr "決められた手数で目標の点数を取りましょう。あなたはX、Oは動きません。\n{1}問中{0}問クリア。"
+
+msgid "%d. %s: score %d points in %d moves. "
+msgstr "{0}. {1}: {3}手で{2}点を取ろう。"
+
+msgid "One can be an arrow."
+msgstr "矢印は1回まで。"
+
+msgid "Up to %d can be arrows."
+msgstr "矢印は{0}回まで。"
+
+msgid "Solved! That's all %d points."
+msgstr "クリア！ {0}点すべて取りました。"
+
+msgid "Out of moves, with %d of the %d points. Undo, or start again."
+msgstr "手数切れです。{1}点中{0}点でした。戻すか、やり直しましょう。"
+
+msgid "%d move%s left"
+msgstr "残り{0}手"
+
+msgid "Fall In"
+msgstr "落とし込み"
+
+msgid "The Long Way Round"
+msgstr "遠回り"
+
+msgid "Make Room"
+msgstr "場所を空けて"
+
+msgid "Side Step"
+msgstr "横っ飛び"
+
+msgid "Tight Squeeze"
+msgstr "すき間をぬって"
+
+msgid "Hand in Glove"
+msgstr "ぴったり"
+
+msgid "Second Helping"
+msgstr "おかわり"
+
+msgid "Clear the Table"
+msgstr "総取り"
+
+msgid "Double Duty"
+msgstr "一人二役"
+
+msgid "Thin Ice"
+msgstr "薄氷"
+
+msgid "Glide Path"
+msgstr "滑走路"
+
+msgid "Black Ice"
+msgstr "見えない氷"
+
+msgid "Slip and Slide"
+msgstr "つるつる"
+
+msgid "Mind the Gap"
+msgstr "足元注意"
+
+msgid "Up Against It"
+msgstr "崖っぷち"
+
+msgid "Hold Fast"
+msgstr "踏ん張りどころ"
+
+msgid "Edge Case"
+msgstr "瀬戸際"
+
+msgid "Rich Seam"
+msgstr "金脈"
+
+msgid "Scattered"
+msgstr "ちりぢり"
+
+msgid "Leap of Faith"
+msgstr "思い切って"
+
+msgid "Four Beats"
+msgstr "四拍子"
+
+msgid "Clockwork"
+msgstr "時計仕掛け"
+
+msgid "Grand Finale"
+msgstr "大団円"
+
+# ---- Unlocks ----
+
+msgid "Relic: Lucky Charm"
+msgstr "レリック: 幸運のお守り"
+
+msgid "Shape: Ring"
+msgstr "形: 輪"
+
+msgid "Shape: X cross"
+msgstr "形: X字"
+
+msgid "Relic: First Strike"
+msgstr "レリック: 先制攻撃"
+
+msgid "Character: The Architect"
+msgstr "キャラクター: 建築家"
+
+msgid "Character: The Gambler"
+msgstr "キャラクター: ギャンブラー"
+
+msgid "Character: The Archer"
+msgstr "キャラクター: 射手"
+
+msgid "Character: The Tinker"
+msgstr "キャラクター: 細工師"
+
+msgid "Finish a run."
+msgstr "ランを1回終える。"
+
+msgid "Take 3 new shapes in one run."
+msgstr "1回のランで新しい形を3つ取る。"
+
+msgid "Beat an elite."
+msgstr "エリートを倒す。"
+
+msgid "Hold 10 coins at once."
+msgstr "コインを同時に10枚持つ。"
+
+msgid "Reach the boss."
+msgstr "ボスまでたどり着く。"
+
+msgid "Win a run."
+msgstr "ランに勝つ。"
+
+msgid "Beat 2 elites in one run."
+msgstr "1回のランでエリートを2体倒す。"
+
+msgid "Finish a run holding 4 relics."
+msgstr "レリックを4つ持ってランを終える。"
+
+# ---- Settings ----
+
+msgid "Language"
+msgstr "言語 (Language)"
+
+msgid "Same as this device"
+msgstr "端末と同じ"
+
+msgid "Sound"
+msgstr "サウンド"
+
+msgid "Music"
+msgstr "音楽"
+
+msgid "Vibration"
+msgstr "振動"
+
+msgid "Animations"
+msgstr "アニメーション"
+
+msgid "Slow"
+msgstr "遅い"
+
+msgid "Normal"
+msgstr "標準"
+
+msgid "Fast"
+msgstr "速い"
+
+msgid "Computer's pause"
+msgstr "CPUの待ち時間"
+
+msgid "Short"
+msgstr "短い"
+
+msgid "Long"
+msgstr "長い"
+
+msgid "Touch and hold"
+msgstr "長押し"
+
+msgid "Zoom in while I hold"
+msgstr "押している間、拡大する"
+
+msgid "On boards with small squares: hold, slide to the square you want, and lift to play there."
+msgstr "マスが小さい盤では、長押しして目当てのマスまで指をすべらせ、離すとそこに置けます。"
+
+msgid "X and O colors"
+msgstr "XとOの色"
+
+msgid "High contrast"
+msgstr "はっきりした配色"
+
+msgid "A paler blue and a deeper orange, easier to tell apart if you're color-blind."
+msgstr "薄めの青と濃いめのオレンジで、色の区別がつきにくい人にも見分けやすくなります。"
+
+msgid "Volume"
+msgstr "音量"
+
+msgid "Play the tutorial"
+msgstr "チュートリアルを始める"
+
+# ---- Runs: starting and ending ----
+
+msgid "Start Run"
+msgstr "ラン開始"
+
+msgid "Continue Run"
+msgstr "ランの続き"
+
+msgid "Abandon Run"
+msgstr "ランを中止"
+
+msgid "Start a Run"
+msgstr "ランを始める"
+
+msgid "Character:"
+msgstr "キャラクター:"
+
+msgid "Difficulty:"
+msgstr "難度:"
+
+msgid "Seed (optional):"
+msgstr "シード（任意）:"
+
+msgid "blank = random"
+msgstr "空欄ならランダム"
+
+msgid "Daily run: today's seed for everyone, standard rules, everything unlocked"
+msgstr "デイリーラン: 全員が今日の同じシード、標準ルール、全解放"
+
+msgid "Abandon Run?"
+msgstr "ランを中止しますか？"
+
+msgid "Abandon"
+msgstr "中止する"
+
+msgid "Keep playing"
+msgstr "続ける"
+
+msgid "Abandon this run? Your progress in it will be lost."
+msgstr "このランを中止しますか？ ここまでの進み具合は失われます。"
+
+msgid "Runs %d · Wins %d · Best score %d · Today's daily best: %s"
+msgstr "ラン {0}回 · 勝利 {1}回 · 最高スコア {2} · 今日のデイリー最高: {3}"
+
+msgid "none yet"
+msgstr "まだなし"
+
+msgid " · Daily streak: %d day%s"
+msgstr " · デイリー連続: {0}日"
+
+msgid "Still to unlock: %s."
+msgstr "未解放: {0}。"
+
+msgid "Everything's unlocked."
+msgstr "すべて解放済みです。"
+
+msgid "Take on %d rounds against the computer, each tougher than the last. You're X and you move first; you start scoring only lines. Win a round to pick a reward, then choose your road: a shop, an event, a rest, or an elite fight.\n\nYou have %d hearts. A loss costs 1 to %d of them (more the worse you lose) and replays the round; run out and the run is over.\n\nEvery run is rolled from its seed. Finish runs to unlock characters, shapes, relics and harder tiers."
+msgstr "コンピューターを相手に、だんだん手ごわくなる{0}ラウンドに挑みます。あなたはXで先手。最初に得点できるのは直線だけです。ラウンドに勝つと報酬を選び、その後は進む道を選びます。店、イベント、休憩、エリート戦があります。\n\nハートは{1}個。負けると1〜{2}個を失い（大差で負けるほど多く）、同じラウンドをやり直します。なくなるとランは終わりです。\n\nランの内容はシードで決まります。ランを終えると、キャラクター、形、レリック、さらに上の難度が解放されていきます。"
+
+msgid "\n\nScore: %d"
+msgstr "\n\nスコア: {0}"
+
+msgid " (your best for today's daily run)"
+msgstr "（今日のデイリーランで自己最高）"
+
+msgid " (your best yet)"
+msgstr "（自己最高）"
+
+msgid "\n%d days in a row!"
+msgstr "\n{0}日連続！"
+
+msgid "\nUnlocked %s."
+msgstr "\n「{0}」を解放しました。"
+
+msgid "\nNew difficulty open: %s."
+msgstr "\n新しい難度が開きました: {0}。"
+
+msgid "Round won!"
+msgstr "ラウンド勝利！"
+
+msgid "You beat %s.\n\nNext, round %d of %d: %s\n%s"
+msgstr "{0}に勝ちました。\n\n次はラウンド{1}/{2}: {3}\n{4}"
+
+msgid "Next round"
+msgstr "次のラウンド"
+
+msgid "Elite lost"
+msgstr "エリートに敗北"
+
+msgid "Round lost"
+msgstr "ラウンド敗北"
+
+msgid "%s took this one, but your Lucky Charm saved your hearts (%s). The charm is used up."
+msgstr "{0}に敗れましたが、幸運のお守りがハートを守りました（{1}）。お守りはなくなりました。"
+
+msgid "%s took this one, and your last heart with it. Your Phoenix Feather burns up and brings you back (%s)."
+msgstr "{0}に敗れ、最後のハートも失いました。不死鳥の羽根が燃え上がり、あなたをよみがえらせます（{1}）。"
+
+msgid "%s took this one: %s (%s left)."
+msgstr "{0}に敗れました。{1}（残り {2}）。"
+
+msgid "you lose %d heart%s"
+msgstr "ハートを{0}つ失いました"
+
+msgid "\n\nOn down the road."
+msgstr "\n\n先へ進みましょう。"
+
+msgid "\n\nPlay the round again."
+msgstr "\n\nもう一度このラウンドに挑みましょう。"
+
+msgid "Continue"
+msgstr "続ける"
+
+msgid "Try again"
+msgstr "もう一度"
+
+msgid "Elite: draw"
+msgstr "エリート: 引き分け"
+
+msgid "Nobody came out ahead. No hearts lost, but no reward either.\n\nOn down the road."
+msgstr "勝負はつきませんでした。ハートは減りませんが、報酬もありません。\n\n先へ進みましょう。"
+
+msgid "Nobody came out ahead, so no heart is lost. Play the round again."
+msgstr "勝負はつかず、ハートは減りません。もう一度このラウンドに挑みましょう。"
+
+msgid "Replay"
+msgstr "もう一度"
+
+msgid "Run complete!"
+msgstr "ラン達成！"
+
+msgid "You beat all %d rounds with %s left.\n\nSeed %d: share it and someone else can play the exact same run."
+msgstr "全{0}ラウンドを突破しました（残り {1}）。\n\nシード {2}: 伝えれば、ほかの人もまったく同じランを遊べます。"
+
+msgid "Back to free play"
+msgstr "フリープレイに戻る"
+
+msgid "Run over"
+msgstr "ラン終了"
+
+msgid "Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run to try the same run again."
+msgstr "ラウンド{0}/{1}「{2}」でハートがなくなりました。\n\nシード {3}: 「ラン開始」で入力すると、同じランにもう一度挑めます。"
+
+msgid "Copy result"
+msgstr "結果をコピー"
+
+# ---- Runs: the bar and the rules ----
+
+msgid "Map"
+msgstr "地図"
+
+msgid "Rules"
+msgstr "ルール"
+
+msgid "Hide info"
+msgstr "情報を隠す"
+
+msgid "Show info"
+msgstr "情報を表示"
+
+msgid "Round %d/%d: %s"
+msgstr "ラウンド{0}/{1}: {2}"
+
+msgid "Round %d: %s"
+msgstr "ラウンド{0}: {1}"
+
+msgid "Round %d: %s\n%s: %s"
+msgstr "ラウンド{0}: {1}\n{2}: {3}"
+
+msgid "♥ %d/%d   ·   %d coins"
+msgstr "♥ {0}/{1}   ·   コイン {2}枚"
+
+msgid "Daily %s"
+msgstr "デイリー {0}"
+
+msgid " · Tier %d"
+msgstr " · 難度{0}"
+
+msgid "Seed %d · %s"
+msgstr "シード {0} · {1}"
+
+msgid "Click for the names and rules"
+msgstr "クリックで名前とルールを表示"
+
+msgid "Shapes"
+msgstr "形"
+
+msgid "Avoid"
+msgstr "避ける"
+
+msgid "%d in a row"
+msgstr "{0}つ並び"
+
+msgid "Rival"
+msgstr "ライバル"
+
+msgid "Rival: ?"
+msgstr "ライバル: ?"
+
+msgid "Depends on the road you take."
+msgstr "選ぶ道によって変わります。"
+
+msgid "Boss rule"
+msgstr "ボスルール"
+
+msgid "Relic"
+msgstr "レリック"
+
+msgid "Curse"
+msgstr "呪い"
+
+msgid "Tile"
+msgstr "マス"
+
+msgid "Character"
+msgstr "キャラクター"
+
+msgid "Rules this round"
+msgstr "このラウンドのルール"
+
+msgid "Rules of this game"
+msgstr "このゲームのルール"
+
+msgid "The first shape completed wins."
+msgstr "最初に形を完成させたほうが勝ちです。"
+
+msgid "%s A line is %d in a row."
+msgstr "{0} 直線は{1}つ並びです。"
+
+msgid "You score"
+msgstr "あなたの得点になる形"
+
+msgid "The computer scores"
+msgstr "コンピューターの得点になる形"
+
+msgid "Both players place X, on any live board. Three in a row kills a board, and nobody can play there again. Whoever kills the last board loses."
+msgstr "両者とも、終わっていない盤にXを置きます。3つ並ぶとその盤は終わり、もう誰も置けません。最後の盤を終わらせたほうが負けです。"
+
+msgid " An arrow slides the marks on every live board one step. Marks pushed off a board are gone, and dead boards stay as they are."
+msgstr "矢印を押すと、終わっていない盤すべてのマークが1マス動きます。盤から押し出されたマークは消え、終わった盤はそのままです。"
+
+msgid "First to %d points wins. Both players score these:"
+msgstr "先に{0}点取ったほうが勝ちです。両者とも次の形で得点できます:"
+
+msgid "The first player to make any of these wins:"
+msgstr "次のどれかを先に作ったほうが勝ちです:"
+
+msgid "%s: %d points so far, from"
+msgstr "{0}: ここまで{1}点。内訳:"
+
+msgid "\nCopied from you"
+msgstr "\nあなたのまね"
+
+msgid "\nOnly the computer"
+msgstr "\nコンピューターだけ"
+
+msgid "Sudden Death: the first shape completed wins!"
+msgstr "サドンデス: 最初に形を完成させたほうが勝ち！"
+
+msgid "Watch out!"
+msgstr "要注意！"
+
+msgid "Watch out! The computer has %s to score this round.\n%s"
+msgstr "要注意！ このラウンド、コンピューターには{0}があります。\n{1}"
+
+msgid "an extra way"
+msgstr "別の得点方法"
+
+msgid "%d extra ways"
+msgstr "{0}つの別の得点方法"
+
+msgid "Got it"
+msgstr "わかった"
+
+msgid "Something's hidden in the fog there."
+msgstr "そこには霧で何かが隠れています。"
+
+msgid "That mark would fall into the hole."
+msgstr "そのマークは穴に落ちてしまいます。"
+
+msgid "Anchored"
+msgstr "錨で固定"
+
+msgid "Compass: still your turn"
+msgstr "羅針盤: まだあなたの番です"
+
+msgid "The Banker takes %d coin%s"
+msgstr "銀行家がコインを{0}枚取りました"
+
+msgid "Grudge: +1 arrow"
+msgstr "恨み: 矢印+1"
+
+msgid "Momentum: arrow back"
+msgstr "勢い: 矢印が戻りました"
+
+msgid "%s: no points, it overlaps one already paid"
+msgstr "{0}: 得点済みの形と重なるため0点"
+
+msgid "%s: not one of your shapes this round"
+msgstr "{0}: このラウンドのあなたの形ではありません"
+
+msgid "Crooked Lines: diagonals don't count"
+msgstr "曲がった線: 斜めは無効です"
+
+msgid "The Arsonist lit one of your marks"
+msgstr "放火魔があなたのマークに火をつけました"
+
+msgid "The Mason walls up a square"
+msgstr "石工がマスを壁でふさぎました"
+
+msgid "A square caught fire"
+msgstr "マスが燃え始めました"
+
+msgid "O stole a mark!"
+msgstr "Oがマークを盗みました！"
+
+msgid "Quake! The board lurched %s"
+msgstr "地震！ 盤が{0}に揺れました"
+
+msgid "A wall rises"
+msgstr "壁がせり上がりました"
+
+msgid "Thief: steal %s"
+msgstr "盗賊: 盗み{0}"
+
+msgid "ready"
+msgstr "可能"
+
+msgid "used"
+msgstr "使用済み"
+
+msgid "Quake: %s in %s"
+msgstr "地震: {1}後に{0}"
+
+msgid "Next wall in %s"
+msgstr "次の壁まで{0}"
+
+msgid "Next fire in %s"
+msgstr "次の炎まで{0}"
+
+msgid "%d turn%s"
+msgstr "{0}ターン"
+
+msgid "%s's turn: place %d marks"
+msgstr "{0}の番: {1}つ置いてください"
+
+msgid "%s: %s (press %s again to cancel)"
+msgstr "{0}: {1}（もう一度「{2}」を押すと取り消し）"
+
+msgid "pick one of your marks"
+msgstr "自分のマークを選んでください"
+
+msgid "pick one of %s's marks to trade with"
+msgstr "交換する{0}のマークを選んでください"
+
+msgid "pick one of your marks to trade"
+msgstr "交換する自分のマークを選んでください"
+
+msgid "now press an arrow"
+msgstr "矢印を押してください"
+
+msgid "pick a cell to slide its row or column"
+msgstr "動かしたい行か列のマスを選んでください"
+
+msgid "pick one of %s's marks"
+msgstr "{0}のマークを選んでください"
+
+msgid "%s used %s"
+msgstr "{0}が「{1}」を使用"
+
+msgid "Cancel %s"
+msgstr "{0}を取消"
+
+msgid "On: %s"
+msgstr "使用中: {0}"
+
+# ---- Runs: rewards, map and stops ----
+
+msgid "Choose one more"
+msgstr "もう1つ選んでください"
+
+msgid "Elite beaten! Choose two rewards"
+msgstr "エリート撃破！ 報酬を2つ選んでください"
+
+msgid "Round won! Choose a reward"
+msgstr "ラウンド勝利！ 報酬を選んでください"
+
+msgid "+%d coin%s · you have %d"
+msgstr "コイン+{0} · 所持 {2}枚"
+
+msgid "Next: %s (%d of %d)"
+msgstr "次: {0}（{1}/{2}）"
+
+msgid "Details"
+msgstr "詳細"
+
+msgid "first to %d"
+msgstr "{0}点先取"
+
+msgid "you need %d, CPU %d"
+msgstr "目標 あなた{0}点、CPU {1}点"
+
+msgid "%dx%d · %d in a row · %s · %s computer"
+msgstr "{0}x{1} · {2}つ並び · {3} · CPU: {4}"
+
+msgid "Arrow uses"
+msgstr "矢印の回数"
+
+msgid "Take"
+msgstr "取る"
+
+msgid "Skip"
+msgstr "取らない"
+
+msgid "The road ahead"
+msgstr "この先の道"
+
+msgid "Where you've been, and what's ahead."
+msgstr "通ってきた道と、この先の道です。"
+
+msgid "One last stop before the boss."
+msgstr "ボスの前の最後の立ち寄り先です。"
+
+msgid "Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after."
+msgstr "ラウンド{0}「{1}」の前に行く場所を選んでください。道によって、戦う相手とその先に行ける場所が変わります。"
+
+msgid "Fight"
+msgstr "戦い"
+
+msgid "Elite"
+msgstr "エリート"
+
+msgid "Shop"
+msgstr "店"
+
+msgid "Event"
+msgstr "イベント"
+
+msgid "Rest"
+msgstr "休憩"
+
+msgid "Boss"
+msgstr "ボス"
+
+msgid "You have %d coins. Everything's one of a kind."
+msgstr "コインは{0}枚です。どれも一点ものです。"
+
+msgid "Sold"
+msgstr "売切れ"
+
+msgid "Buy: %d"
+msgstr "買う: {0}"
+
+msgid "Choose"
+msgstr "選ぶ"
+
+msgid "A quiet spot to catch your breath (♥ %d/%d)."
+msgstr "ひと息つける静かな場所です（♥ {0}/{1}）。"
+
+msgid "Your Bandage gives back a heart."
+msgstr "包帯でハートが1つ戻りました。"
+
+msgid "Your Tinkerer found: %s."
+msgstr "いじり屋が見つけました: {0}。"
+
+msgid "New shape: %s"
+msgstr "新しい形: {0}"
+
+msgid "Upgrade: %s +1"
+msgstr "強化: {0} +1"
+
+msgid "Relic: %s"
+msgstr "レリック: {0}"
+
+msgid "Item: %s"
+msgstr "アイテム: {0}"
+
+msgid "Mend"
+msgstr "手当て"
+
+msgid "Lift a curse: %s"
+msgstr "呪いを解く: {0}"
+
+msgid "Cursed bargain"
+msgstr "呪いの取引"
+
+msgid "Everyone scores it next round, but yours pays %d there, and you keep it."
+msgstr "次のラウンドでは誰でも得点できますが、あなたは{0}点になり、その後も使えます。"
+
+msgid "Pays %d next round."
+msgstr "次のラウンドで{0}点になります。"
+
+msgid "Pays %d next round, up from %d."
+msgstr "次のラウンドで{1}点から{0}点に上がります。"
+
+msgid "%s You have %d already."
+msgstr "{0} すでに{1}個持っています。"
+
+msgid "Get back %d hearts (♥ %d/%d now)."
+msgstr "ハートを{0}つ回復します（現在 ♥ {1}/{2}）。"
+
+msgid "No more: %s"
+msgstr "なくなる呪い: {0}"
+
+msgid "Both: %s.\nCurse: %s. %s"
+msgstr "両方もらえます: {0}。\n呪い: {1}。{2}"
+
+msgid "First to %d points"
+msgstr "先に{0}点"
+
+msgid "You need %d points, the computer only %d"
+msgstr "あなたは{0}点、コンピューターは{1}点で勝ち"
+
+msgid "%dx%d board, %d in a row. %s.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d."
+msgstr "{0}x{1}の盤、{2}つ並び。{3}。\nコンピューター（{4}）の形: {5}。\n矢印: あなた{6}回、コンピューター{7}回。"
+
+msgid "\nYou score these here too: %s."
+msgstr "\nここではあなたも得点できる形: {0}。"
+
+msgid "\nOnly the computer scores: %s."
+msgstr "\nコンピューターだけの形: {0}。"
+
+msgid "\nTerrain: %s."
+msgstr "\n地形: {0}。"
+
+msgid "\nRival: %s. %s"
+msgstr "\nライバル: {0}。{1}"
+
+msgid "\nRival: depends on the road you take."
+msgstr "\nライバル: 選ぶ道によって変わります。"
+
+msgid "\nBoss rule: %s. %s"
+msgstr "\nボスルール: {0}。{1}"
+
+msgid "%d %s"
+msgstr "{1}{0}"
+
+msgid "wall"
+msgstr "壁"
+
+msgid "walls"
+msgstr "壁"
+
+msgid "pit"
+msgstr "穴"
+
+msgid "pits"
+msgstr "穴"
+
+msgid "gap"
+msgstr "空白"
+
+msgid "gaps"
+msgstr "空白"
+
+msgid "gold"
+msgstr "金"
+
+msgid "traps"
+msgstr "罠"
+
+msgid "bolts"
+msgstr "固定"
+
+msgid "fires"
+msgstr "炎"
+
+msgid "Rest: get back %d hearts"
+msgstr "休む: ハートを{0}つ回復"
+
+msgid "Train: %s +1 point"
+msgstr "鍛える: {0} +1点"
+
+msgid "You rest and recover (♥ %d/%d)."
+msgstr "休んで回復しました（♥ {0}/{1}）。"
+
+msgid "Your %s pays 1 more from now on."
+msgstr "これから「{0}」は1点高くなります。"
+
+# ---- Relics ----
+
+msgid "Quiver"
+msgstr "矢筒"
+
+msgid "+1 arrow use every round."
+msgstr "毎ラウンド、矢印の回数+1。"
+
+msgid "Head Start"
+msgstr "好スタート"
+
+msgid "Start every round with 1 point already banked."
+msgstr "毎ラウンド、1点を持って始まります。"
+
+msgid "Momentum"
+msgstr "勢い"
+
+msgid "When one of your arrow presses scores, you get that arrow back."
+msgstr "矢印で得点すると、その矢印が戻ります。"
+
+msgid "Wraparound"
+msgstr "回り込み"
+
+msgid "When the board shifts, your pieces wrap to the far edge instead of falling off."
+msgstr "盤が動いたとき、あなたのコマは落ちずに反対側の端へ回り込みます。"
+
+msgid "Star Seeker"
+msgstr "星を追う者"
+
+msgid "★ cells give you 2 arrow uses instead of 1."
+msgstr "★マスでもらえる矢印が1回から2回になります。"
+
+msgid "First Strike"
+msgstr "先制攻撃"
+
+msgid "Place two marks on your first turn of every round."
+msgstr "毎ラウンド、最初のターンにマークを2つ置けます。"
+
+msgid "Lucky Charm"
+msgstr "幸運のお守り"
+
+msgid "The next round you lose costs no heart. Used up when it saves you."
+msgstr "次に負けたとき、ハートが減りません。一度守るとなくなります。"
+
+msgid "Anchor"
+msgstr "錨"
+
+msgid "The first mark you place on plain ground each round is bolted there: arrows can't move it."
+msgstr "毎ラウンド、普通のマスに最初に置いたマークが固定され、矢印で動かなくなります。"
+
+msgid "Deep Pockets"
+msgstr "深いポケット"
+
+msgid "Every win pays 1 more coin."
+msgstr "勝つたびにもらえるコイン+1。"
+
+msgid "Haggler"
+msgstr "値切り上手"
+
+msgid "Everything in shops costs 1 coin less."
+msgstr "店の品がすべてコイン1枚分安くなります。"
+
+msgid "Bandage"
+msgstr "包帯"
+
+msgid "Get 1 heart back each time you win a fight."
+msgstr "戦いに勝つたび、ハートが1つ戻ります。"
+
+msgid "Thick Skin"
+msgstr "厚い皮"
+
+msgid "Losing a fight costs 1 heart less, but always at least 1."
+msgstr "負けたときに失うハートが1つ減ります（最低1つは失います）。"
+
+msgid "Tinkerer"
+msgstr "いじり屋"
+
+msgid "Find a random item each time you win a fight."
+msgstr "戦いに勝つたび、ランダムなアイテムが見つかります。"
+
+msgid "Grudge"
+msgstr "恨み"
+
+msgid "Whenever the computer scores, you get an extra arrow use."
+msgstr "コンピューターが得点するたび、矢印の回数+1。"
+
+msgid "Whetstone"
+msgstr "砥石"
+
+msgid "Every new shape you learn from now on pays 1 more point."
+msgstr "これから覚える新しい形は、どれも1点高くなります。"
+
+msgid "Compass"
+msgstr "羅針盤"
+
+msgid "Your first arrow press each round doesn't end your turn."
+msgstr "毎ラウンド、最初の矢印ではターンが終わりません。"
+
+msgid "Second Wind"
+msgstr "息を吹き返す"
+
+msgid "The first time the computer scores each round, place two marks on your next turn."
+msgstr "毎ラウンド、コンピューターが初めて得点すると、次のターンにマークを2つ置けます。"
+
+msgid "Piggy Bank"
+msgstr "貯金箱"
+
+msgid "Every win pays 1 more coin for each 5 you're holding, up to 3 more."
+msgstr "勝つたび、持っているコイン5枚につき1枚多くもらえます（最大3枚）。"
+
+msgid "Phoenix Feather"
+msgstr "不死鳥の羽根"
+
+msgid "When you lose your last heart, get 3 back. Used up when it saves you."
+msgstr "最後のハートを失うと、3つ戻ります。一度使うとなくなります。"
+
+# ---- Items ----
+
+msgid "Eraser"
+msgstr "消しゴム"
+
+msgid "Remove one of the computer's marks."
+msgstr "コンピューターのマークを1つ消します。"
+
+msgid "Remove one of your opponent's marks."
+msgstr "相手のマークを1つ消します。"
+
+msgid "Double Move"
+msgstr "二手指し"
+
+msgid "Place two marks this turn."
+msgstr "このターン、マークを2つ置けます。"
+
+msgid "Rotate"
+msgstr "回転"
+
+msgid "Turn the whole board a quarter turn clockwise."
+msgstr "盤全体を時計回りに90度回します。"
+
+msgid "Convert"
+msgstr "寝返り"
+
+msgid "Turn one of the computer's marks into yours."
+msgstr "コンピューターのマーク1つを自分のものにします。"
+
+msgid "Turn one of your opponent's marks into yours."
+msgstr "相手のマーク1つを自分のものにします。"
+
+msgid "Pin"
+msgstr "ピン留め"
+
+msgid "Bolt one of your marks on plain ground to its cell for the rest of the round: arrows can't move it."
+msgstr "普通のマスにある自分のマーク1つを、ラウンドが終わるまで固定します。矢印では動きません。"
+
+msgid "Swap"
+msgstr "入れ替え"
+
+msgid "One of your marks trades places with one of the computer's."
+msgstr "自分のマーク1つとコンピューターのマーク1つの場所を入れ替えます。"
+
+msgid "One of your marks trades places with one of your opponent's."
+msgstr "自分のマーク1つと相手のマーク1つの場所を入れ替えます。"
+
+msgid "Nudge"
+msgstr "ひと押し"
+
+msgid "Pick a cell, then an arrow: only that cell's row or column slides, and it costs no arrow."
+msgstr "マスを選んでから矢印を押すと、その行か列だけが動きます。矢印は減りません。"
+
+# ---- Rivals ----
+
+msgid "The Mirror"
+msgstr "鏡"
+
+msgid "Answers each mark you place with one on the opposite cell, unless it spots a threat or a win."
+msgstr "あなたが置くたび、反対側のマスに置き返します。ただし、危ないときや勝てるときは別です。"
+
+msgid "The Shifter"
+msgstr "ずらし屋"
+
+msgid "Carries 8 arrows and is quick to use them."
+msgstr "矢印を8回分持ち、すぐに使ってきます。"
+
+msgid "The Hoarder"
+msgstr "ためこみ屋"
+
+msgid "Starts the round with a mark already on the board."
+msgstr "盤にマークを1つ置いた状態で始まります。"
+
+msgid "The Thief"
+msgstr "盗賊"
+
+msgid "Carries no arrows, but once a round it steals one of your marks instead of placing."
+msgstr "矢印は持ちませんが、ラウンドに1回、置くかわりにあなたのマークを1つ盗みます。"
+
+msgid "The Twins"
+msgstr "双子"
+
+msgid "Every fifth turn, the second twin drops an extra mark at random."
+msgstr "5ターンごとに、もう1人がランダムな場所にマークを追加します。"
+
+msgid "The Copycat"
+msgstr "まねっこ"
+
+msgid "Learns the newest shape you've picked up and scores it too."
+msgstr "あなたが最後に覚えた形をまねて、同じように得点します。"
+
+msgid "The Banker"
+msgstr "銀行家"
+
+msgid "Each time it scores, it takes 2 of your coins."
+msgstr "得点するたび、あなたのコインを2枚取ります。"
+
+msgid "The Arsonist"
+msgstr "放火魔"
+
+msgid "Every 5 turns it sets fire to the ground under one of your marks. Move the mark off, or it burns up 4 turns later."
+msgstr "5ターンごとに、あなたのマークの足元に火をつけます。動かさないと、4ターン後に燃え尽きます。"
+
+msgid "The Mason"
+msgstr "石工"
+
+msgid "Each time you score, it walls up an empty square."
+msgstr "あなたが得点するたび、空いたマスを1つ壁でふさぎます。"
+
+# ---- Boss rules ----
+
+msgid "Quake"
+msgstr "地震"
+
+msgid "Every 3 turns the board lurches one cell. The next direction is shown ahead of time."
+msgstr "3ターンごとに盤が1マス揺れ動きます。次の向きは前もって表示されます。"
+
+msgid "Gravity"
+msgstr "重力"
+
+msgid "Marks fall straight down from where they're placed until they land on something."
+msgstr "置いたマークは、何かに当たるまで真下に落ちます。"
+
+msgid "Fog"
+msgstr "霧"
+
+msgid "You can't see the computer's marks unless they're next to one of yours."
+msgstr "コンピューターのマークは、あなたのマークの隣にあるものしか見えません。"
+
+msgid "Closing In"
+msgstr "迫る壁"
+
+msgid "Every 4 turns a wall rises on an empty cell near the edge, and the board closes in."
+msgstr "4ターンごとに端に近い空きマスに壁がせり上がり、盤が狭くなっていきます。"
+
+msgid "Every 3 turns a square catches fire, sometimes under a mark. A mark left on fire for 4 turns burns up."
+msgstr "3ターンごとにマスが1つ燃え始めます。マークの下のこともあります。燃えたまま4ターンたったマークは燃え尽きます。"
+
+msgid "Sudden Death"
+msgstr "サドンデス"
+
+msgid "No points race: the first shape completed wins the round."
+msgstr "点数は関係なし。最初に形を完成させたほうがラウンドに勝ちます。"
+
+msgid "Double Time"
+msgstr "倍速"
+
+msgid "After your opening turn, both sides place two marks every turn."
+msgstr "あなたの最初のターンの後は、両者とも毎ターン2つ置きます。"
+
+# ---- Curses ----
+
+msgid "Crooked Lines"
+msgstr "曲がった線"
+
+msgid "Your diagonal lines don't score."
+msgstr "斜めの直線では得点できません。"
+
+msgid "Rival's Edge"
+msgstr "相手の利"
+
+msgid "The computer starts every round with 1 point."
+msgstr "コンピューターが毎ラウンド1点を持って始まります。"
+
+msgid "Short Quiver"
+msgstr "短い矢筒"
+
+msgid "1 fewer arrow use every round."
+msgstr "毎ラウンド、矢印の回数−1。"
+
+msgid "Brittle Heart"
+msgstr "もろい心"
+
+msgid "Your maximum hearts drop by 3 (it never takes your last one)."
+msgstr "ハートの最大値が3つ減ります（最後の1つはなくなりません）。"
+
+# ---- Characters and tiers ----
+
+msgid "The Novice"
+msgstr "新米"
+
+msgid "The standard start: lines only, 10 hearts, 4 coins."
+msgstr "標準の始まり方です。直線のみ、ハート10個、コイン4枚。"
+
+msgid "The Architect"
+msgstr "建築家"
+
+msgid "Starts scoring Diamond and 2x2 square as well as lines, but with 8 hearts."
+msgstr "直線に加えて、ひし形と2x2の四角でも最初から得点できます。ただしハートは8個。"
+
+msgid "The Gambler"
+msgstr "ギャンブラー"
+
+msgid "Starts with 12 coins, finds ★ cells every round and +1 coin a win, but has 8 hearts."
+msgstr "コイン12枚で始まり、毎ラウンド★マスがあり、勝つたびコイン+1。ただしハートは8個。"
+
+msgid "The Archer"
+msgstr "射手"
+
+msgid "Carries 1 more arrow every round and starts with the Momentum relic, but has 8 hearts."
+msgstr "毎ラウンド矢印が1回多く、レリック「勢い」を持って始まります。ただしハートは8個。"
+
+msgid "The Tinker"
+msgstr "細工師"
+
+msgid "Starts with the Tinkerer relic, an Eraser and a Swap, but has 8 hearts."
+msgstr "レリック「いじり屋」、「消しゴム」と「入れ替え」を1つずつ持って始まります。ただしハートは8個。"
+
+msgid "Standard"
+msgstr "標準"
+
+msgid "The run as it comes."
+msgstr "そのままのランです。"
+
+msgid "Tier 1: Sharper"
+msgstr "難度1: 切れ者"
+
+msgid "Every computer after the Warm-up plays one level smarter."
+msgstr "「肩慣らし」の後のコンピューターが、すべて1段階強くなります。"
+
+msgid "Tier 2: Thin Purse"
+msgstr "難度2: 薄い財布"
+
+msgid "You start with no coins, and wins pay 1 less."
+msgstr "コインなしで始まり、勝ったときのコインも1枚減ります。"
+
+msgid "Tier 3: Fragile"
+msgstr "難度3: 打たれ弱い"
+
+msgid "2 fewer maximum hearts."
+msgstr "ハートの最大値−2。"
+
+msgid "Tier 4: Tough Crowd"
+msgstr "難度4: 手ごわい観客"
+
+msgid "You need 1 more point than the computer to win a fight."
+msgstr "戦いに勝つには、コンピューターより1点多く必要です。"
+
+msgid "Tier 5: Marked"
+msgstr "難度5: 刻印"
+
+msgid "You start the run with a random curse."
+msgstr "ランダムな呪いを1つ受けて始まります。"
+
+# ---- Rounds ----
+
+msgid "Warm-up"
+msgstr "肩慣らし"
+
+msgid "Open Ground"
+msgstr "平原"
+
+msgid "The Donut"
+msgstr "ドーナツ"
+
+msgid "Boss: The Grandmaster"
+msgstr "ボス: グランドマスター"
+
+msgid "Boss: The Warden"
+msgstr "ボス: 看守"
+
+msgid "Boss: The Frost Queen"
+msgstr "ボス: 氷の女王"
+
+msgid "Boss: The Dragon"
+msgstr "ボス: 竜"
+
+msgid "The Grandmaster"
+msgstr "グランドマスター"
+
+msgid "The Warden"
+msgstr "看守"
+
+msgid "The Frost Queen"
+msgstr "氷の女王"
+
+msgid "The Dragon"
+msgstr "竜"
+
+msgid "Elite: Warm-up"
+msgstr "エリート: 肩慣らし"
+
+msgid "Elite: Open Ground"
+msgstr "エリート: 平原"
+
+msgid "Elite: Ice Rink"
+msgstr "エリート: アイスリンク"
+
+msgid "Elite: The Donut"
+msgstr "エリート: ドーナツ"
+
+# ---- Events ----
+
+msgid "The Dealer"
+msgstr "売人"
+
+msgid "A hooded dealer slides a relic across the table. The price is a curse."
+msgstr "フードをかぶった売人が、テーブル越しにレリックを差し出します。代償は呪いです。"
+
+msgid "Take the relic, and the curse with it"
+msgstr "レリックを呪いごと受け取る"
+
+msgid "Walk away"
+msgstr "立ち去る"
+
+msgid "You take %s. The dealer smiles: %s is yours too."
+msgstr "{0}を受け取りました。売人が笑います。「{1}」もあなたのものです。"
+
+msgid "nothing"
+msgstr "何も入っていない箱"
+
+msgid "Dice Game"
+msgstr "サイコロ勝負"
+
+msgid "A stranger shakes a cup of dice: stake 4 coins, double or nothing."
+msgstr "見知らぬ人がサイコロの入った器を振っています。コイン4枚を賭けて、倍になるか、なくなるか。"
+
+msgid "Stake 4 coins"
+msgstr "コイン4枚を賭ける"
+
+msgid "Keep your coins"
+msgstr "賭けない"
+
+msgid "The dice come up your way: +4 coins."
+msgstr "サイコロはあなたに味方しました。コイン+4。"
+
+msgid "Snake eyes. The stranger pockets your 4 coins."
+msgstr "ピンゾロです。見知らぬ人がコイン4枚を懐に入れました。"
+
+msgid "Forgotten Cache"
+msgstr "忘れられた隠し場所"
+
+msgid "Under a loose floorboard: a purse of coins, and an odd little device."
+msgstr "ゆるんだ床板の下に、コインの入った財布と、小さな奇妙な装置があります。"
+
+msgid "Take the coins (+6)"
+msgstr "コインを取る（+6）"
+
+msgid "Take the device (an item)"
+msgstr "装置を取る（アイテム）"
+
+msgid "You pocket 6 coins."
+msgstr "コインを6枚手に入れました。"
+
+msgid "The device turns out to be a %s."
+msgstr "装置の正体は「{0}」でした。"
+
+msgid "Blood Shrine"
+msgstr "血の祭壇"
+
+msgid "An altar hums. Bleed on it, and every shape you know grows sharper."
+msgstr "祭壇が低くうなっています。血を捧げれば、覚えた形がすべて鋭くなります。"
+
+msgid "Give 3 hearts: +1 point on every shape"
+msgstr "ハートを3つ捧げる: すべての形に+1点"
+
+msgid "Leave it be"
+msgstr "そっとしておく"
+
+msgid "The altar drinks. Every shape you know pays 1 more."
+msgstr "祭壇が血を飲み干しました。覚えた形がすべて1点高くなります。"
+
+msgid "Golden Idol"
+msgstr "黄金の像"
+
+msgid "A golden idol, heavy with coins. It feels like it's watching you."
+msgstr "コインがずっしり詰まった黄金の像です。こちらを見ているような気がします。"
+
+msgid "Take it: +12 coins and a curse"
+msgstr "取る: コイン+12と呪い"
+
+msgid "Leave it"
+msgstr "置いていく"
+
+msgid "Heavy, and cold: +12 coins, and %s."
+msgstr "重く、冷たい。コイン+12、そして「{0}」。"
+
+msgid "The Smith"
+msgstr "鍛冶屋"
+
+msgid "Sparks fly from a roadside forge. \"I can put an edge on that,\" says the smith, nodding at your lines."
+msgstr "道端の鍛冶場から火花が散っています。「そいつを鋭くしてやろうか」と、鍛冶屋があなたの直線を見て言います。"
+
+msgid "Pay 3 coins: In a row +1 point"
+msgstr "コイン3枚を払う: 直線に+1点"
+
+msgid "Pay 7 coins: +1 point on every shape"
+msgstr "コイン7枚を払う: すべての形に+1点"
+
+msgid "Move along"
+msgstr "通り過ぎる"
+
+msgid "The hammer rings. Your lines pay 1 more from now on."
+msgstr "槌の音が響きます。これから直線は1点高くなります。"
+
+msgid "It takes all afternoon. Every shape you know pays 1 more."
+msgstr "午後いっぱいかかりました。覚えた形がすべて1点高くなります。"
+
+msgid "Wishing Fountain"
+msgstr "願いの泉"
+
+msgid "Clear water over a bed of old coins. Travelers say it takes away what ails you."
+msgstr "古いコインの上に澄んだ水が流れています。旅人の話では、悩みごとを洗い流してくれるそうです。"
+
+msgid "Throw in all your coins (3 or more): heal fully"
+msgstr "コインを全部投げ入れる（3枚以上）: 全回復"
+
+msgid "Throw in 3 coins: lift a curse"
+msgstr "コインを3枚投げ入れる: 呪いを1つ解く"
+
+msgid "Take a sip and go: +1 heart"
+msgstr "ひと口飲んで行く: ハート+1"
+
+msgid "The water closes over your coins, and you feel brand new (♥ %d/%d)."
+msgstr "コインが水に沈み、生まれ変わったような気分です（♥ {0}/{1}）。"
+
+msgid "Something lets go of you. %s is gone."
+msgstr "何かがあなたから離れました。「{0}」が消えました。"
+
+msgid "Cold and sweet (♥ %d/%d)."
+msgstr "冷たくて甘い水です（♥ {0}/{1}）。"
+
+msgid "The Pawnbroker"
+msgstr "質屋"
+
+msgid "\"Everything has a price,\" the pawnbroker says, eyeing your pack."
+msgstr "「何にでも値段はあるさ」と、質屋があなたの荷物を眺めて言います。"
+
+msgid "Sell your newest relic: +10 coins"
+msgstr "一番新しいレリックを売る: コイン+10"
+
+msgid "Sell an item: +4 coins"
+msgstr "アイテムを売る: コイン+4"
+
+msgid "Keep your things"
+msgstr "売らない"
+
+msgid "%s goes under the counter: +10 coins."
+msgstr "「{0}」が台の下にしまわれました。コイン+10。"
+
+msgid "One %s, slightly used: +4 coins."
+msgstr "少し使った「{0}」が売れました。コイン+4。"
+
+msgid "The Shapeshifter"
+msgstr "変わり身"
+
+msgid "It has your face, and then it doesn't. It offers to teach you a new trick, if you forget an old one."
+msgstr "あなたと同じ顔をしていたのに、もう違う顔です。古い技を忘れるなら、新しい技を教えてくれるそうです。"
+
+msgid "Trade your newest shape for a different one, +2 points"
+msgstr "一番新しい形を別の形に変える（+2点）"
+
+msgid "Decline"
+msgstr "断る"
+
+msgid "You forget %s, and know %s as if you always had. It pays 2 more than usual."
+msgstr "「{0}」を忘れ、「{1}」をずっと前から知っていたように覚えました。いつもより2点高くなります。"
+
+msgid "Lost Wanderer"
+msgstr "迷った旅人"
+
+msgid "A wanderer with an empty pack asks for help. They have nothing to give but what they know."
+msgstr "空の荷物を背負った旅人が助けを求めています。お礼にできるのは、知っていることだけです。"
+
+msgid "Give an item: learn a new shape"
+msgstr "アイテムを渡す: 新しい形を覚える"
+
+msgid "Wish them well"
+msgstr "無事を祈る"
+
+msgid "They pocket your %s and draw a shape in the dust: you've learned %s."
+msgstr "旅人は「{0}」をしまい、土の上に形を描きました。「{1}」を覚えました。"
+
+msgid "The Trial"
+msgstr "試練"
+
+msgid "A stone door, and a warning carved over it: the worthy leave richer, the rest just leave."
+msgstr "石の扉に警告が刻まれています。「ふさわしき者は富を得て去り、ほかの者はただ去る」"
+
+msgid "Go in: a relic, or lose 2 hearts (even odds)"
+msgstr "入る: レリックか、ハート−2（半々）"
+
+msgid "Walk on"
+msgstr "先へ進む"
+
+msgid "The floor gives way. You climb out with nothing but bruises (♥ %d/%d)."
+msgstr "床が抜けました。あざだらけで、手ぶらのままはい上がりました（♥ {0}/{1}）。"
+
+msgid "At the heart of the maze, on a plinth: %s. %s"
+msgstr "迷宮の奥の台座に「{0}」がありました。{1}"
+
+msgid "You can't do that right now."
+msgstr "今はできません。"
+
+msgid "You move on."
+msgstr "先へ進みます。"
+
+# ---- How to play ----
+
+msgid "The goal"
+msgstr "目的"
+
+msgid "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target. Against the computer you can play either side, and you choose who goes first."
+msgstr "交代でマークを置きます。3つ並びなどの有効な形を作ると、勝ちになるか得点が入ります。どの形が有効か、先に形を作れば勝ちなのか、目標点数を競うのかは、「新しいゲーム」で決めます。コンピューターとの対戦では、どちら側でも遊べて、先手も選べます。"
+
+msgid "Instead of placing, press an arrow beside the board to push every piece one step that way. Pieces pushed off the edge are gone. You only get a few, and an arrow usually takes your turn."
+msgstr "置くかわりに盤の横の矢印を押すと、すべてのコマがその方向に1マス動きます。端から押し出されたコマは消えます。回数は限られていて、ふつうは矢印を押すとターンが終わります。"
+
+msgid "★ squares"
+msgstr "★マス"
+
+msgid "Place on one to earn an extra arrow."
+msgstr "置くと矢印が1回増えます。"
+
+msgid "The curved arrow in the top right corner takes back your last move, along with the computer's reply. It's not there in runs or online."
+msgstr "右上の曲がった矢印で、最後の一手とコンピューターの返し手を取り消せます。ランとオンライン対戦では使えません。"
+
+msgid "Special tiles"
+msgstr "特殊マス"
+
+msgid "Some boards have walls, pits, ice and more. More options in New Game lists what each one does."
+msgstr "壁、穴、氷などのある盤もあります。それぞれの働きは「新しいゲーム」の「詳しい設定」で見られます。"
+
+msgid "A game of its own, among the presets in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."
+msgstr "「新しいゲーム」のプリセットにある別のゲームです。両者ともXを置き、3つ並ぶとその盤は終わり。最後の盤を終わらせたほうが負けです。"
+
+msgid "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."
+msgstr "「入れ替え」や「消しゴム」などのアイテムは、自分のターンに、置く前に使います。盤の上か横のアイテムを押し、対象を選びます。常に有効な能力は、何もしなくても働きます。"
+
+msgid "Runs"
+msgstr "ラン"
+
+msgid "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."
+msgstr "「ラン開始」では、コンピューターとの連戦に挑みます。ラウンドに勝ってコインと報酬を集め、地図で道を選び、ボスまでハートを持たせましょう。ランは自動で保存されるので、ゲームを閉じても後で続けられます。"
+
+msgid "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."
+msgstr "歯車のボタンで、サウンド、アニメーションとコンピューターの速さ、はっきりした配色を設定できます。"
+
+msgid "Keyboard"
+msgstr "キーボード"
+
+msgid "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, B makes the board bigger, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."
+msgstr "矢印キーで盤の上を移動し、Enterで置きます。端を越えるとその先の矢印に移り、Shiftを押しながら矢印キーを押すとすぐに盤を動かせます。Ctrl+ZかUで戻す、1〜9でアイテム、Nで新しいゲーム、Bで盤を大きく、Mでランの地図、Sで設定、Hでこの説明。ほかのボタンにはTabで移れます。"
+
+msgid "Online"
+msgstr "オンライン"
+
+msgid "Open Online play, host a game and send the link to a friend."
+msgstr "「オンライン対戦」を開いて部屋を作り、友達にリンクを送りましょう。"
+
+# ---- Tutorial ----
+
+msgid "Welcome to Tic-Tactical"
+msgstr "Tic-Tacticalへようこそ"
+
+msgid "It's tic-tac-toe with a twist: you can push the whole board around.\n\nNew here? The tutorial takes about a minute. You can also find it under the ? button."
+msgstr "盤ごと動かせる、ひと味ちがう三目並べです。\n\n初めてですか？ チュートリアルは1分ほどで終わります。?ボタンからも始められます。"
+
+msgid "Not now"
+msgstr "今はしない"
+
+msgid "Tutorial: %d of %d"
+msgstr "チュートリアル: {0}/{1}"
+
+msgid "Done"
+msgstr "完了"
+
+msgid "Quit"
+msgstr "やめる"
+
+msgid "Play a real game"
+msgstr "本番を始める"
+
+msgid "You're X, and three in a row is a shape. Finish the top row: place a mark on the outlined square."
+msgstr "あなたはXです。3つ並ぶと「形」になります。枠のついたマスに置いて、一番上の行をそろえましょう。"
+
+msgid "That's a shape! A row pays 3 points here, and the first to 6 wins. Other games add more shapes. The Shapes box always shows which ones count."
+msgstr "形ができました！ ここでは1列で3点、先に6点取れば勝ちです。ほかのゲームでは形が増えます。どれが有効かは、いつも「形」の欄に出ています。"
+
+msgid "The arrows around the board are moves too, but you're out of them. Placing on a ★ earns you one, so take any ★."
+msgstr "盤のまわりの矢印も一手になりますが、今は残っていません。★に置くと1回もらえるので、どれかの★に置きましょう。"
+
+msgid "You have an arrow now. The count is next to your X at the top. Time to use it."
+msgstr "矢印が手に入りました。残りの回数は、上のXの横に出ています。さっそく使いましょう。"
+
+msgid "Trouble: O can finish the top row or the left column, and you can only block one. Press ▲ instead. It pushes every piece up a step, and the ones at the top fall off."
+msgstr "大変です。Oは上の行も左の列もそろえられますが、防げるのは片方だけ。かわりに▲を押しましょう。すべてのコマが1つ上に動き、一番上のコマは落ちます。"
+
+msgid "Two O's gone! An arrow takes your turn, just as placing does. Now look at your X's: they're one short of a shape in two places."
+msgstr "Oが2つ消えました！ 置くときと同じで、矢印を押すとターンが終わります。Xを見てください。あと1つで形になる場所が2か所あります。"
+
+msgid "O could only block one of them. Finish the other to win."
+msgstr "Oが防げたのは片方だけです。もう片方をそろえて勝ちましょう。"
+
+msgid "You win! That's the heart of the game. New Game has more boards and shapes, Start Run is a climb with upgrades, and the ? button explains the rest."
+msgstr "あなたの勝ちです！ これがこのゲームの基本です。「新しいゲーム」にはほかの盤や形があり、「ラン開始」では強化しながら連戦に挑めます。残りは?ボタンで確かめられます。"

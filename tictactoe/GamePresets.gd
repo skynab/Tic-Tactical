@@ -131,4 +131,4 @@ const LIST := [
 # board's, in Notakto).
 static func title(preset: Dictionary) -> String:
 	var size := "3x3" if preset.has("notakto") else "%dx%d" % [preset["cols"], preset["rows"]]
-	return "%s · %s" % [String(preset["name"]).trim_suffix(" " + size), size]
+	return "%s · %s" % [Lang.t(String(preset["name"]).trim_suffix(" " + size)), size]

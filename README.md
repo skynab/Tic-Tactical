@@ -237,7 +237,8 @@ separate small Node.js service used only for online play.
 - **Puzzles** *(the **Puzzles** button in the New Game dialog)*: 24 positions where you're X, O never moves, and you have 2 to 4 moves to score a set number of points. Each asks for the most that can be scored, and can't be done without an arrow. **Undo** takes a move back, **Hint** points out the next move, and solved ones get a tick. Your own game comes back when you leave.
 - **Achievements** *(in Settings, and on the run history screen)*: 20 badges for things like scoring three shapes in one move, beating each boss, winning a run as every character, a week of daily runs, and solving every puzzle. They unlock nothing; runs already in your history count.
 - **Touch and hold**: on a touch screen, holding a finger on a board with small squares shows them enlarged, clear of your hand. Slide to the square you want and lift to play there, or slide off the board to play nothing. A quick tap works as usual. You can turn it off in Settings.
-- **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the sound and the music, each with its volume, vibration (on phones that can buzz), how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, high-contrast X and O colors, and the tutorial. Changes take effect right away and are remembered.
+- **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the language, the sound and the music, each with its volume, vibration (on phones that can buzz), how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, high-contrast X and O colors, and the tutorial. Changes take effect right away and are remembered.
+- **Languages**: English and Japanese. The game follows the device's language unless you pick one in Settings, which takes effect at once. In an online game, a few notes about the last move come in the language of whoever's hosting.
 - **Music**: a calm track in free play and between fights, a faster one in a run's rounds, and another for the boss. The speaker button silences it along with the sounds, and it stops while a phone or browser tab is put away.
 - **Vibration**: phones buzz for your own marks, scoring, traps, quakes and pieces lost. In a browser that's Android only: iPhones don't let web pages vibrate.
 - **Keyboard controls**: everything can be played without a mouse.
@@ -329,6 +330,7 @@ Inside `tictactoe/`:
 - `Cell.gd` — Individual board cell button behavior, including how each terrain tile is drawn (`set_tile`), and the cover the animations lay over a cell's mark while they draw the piece moving (`set_covered`, which changes nothing else about the cell)
 - `BoardFX.gd` — The board's animations, the arrow preview and the sounds: a layer over the board that plays each change after the game has already made it. Every change is a *beat* holding the board from just before it; while beats play, the marks are drawn here and the cells' own marks are covered, then the covers come off. Purely visual: it never changes the game.
 - `BoardMotion.gd` — Pure and static like `GameLogic.gd`: each piece's trip when the board shifts (cell by cell, with how it ends: stays, moves, falls into a hole, goes off the edge, or wraps), a Gravity drop's fall, and Rotate's turn. It follows `GameLogic`'s rules one piece at a time so the animations and preview can draw each trip; the tests check it always ends where `GameLogic` puts the pieces.
+- `Lang.gd` / `lang/` — The languages, and a translation file for each besides English; see **Translations** below.
 - `Music.gd` — Fades between the music tracks as the game changes.
 - `music/` — The tracks, and `make_music.gd`, which writes them from the notes in its `TRACKS` table; the commands to run after changing one are at its top.
 - `Tutorial.gd` — The guided first game: its steps (`STEPS`), the panel that explains them, and which moves are open during each.
@@ -342,6 +344,15 @@ Inside `tictactoe/`:
 At the repo root:
 
 - `relay_server/` — tiny Node.js WebSocket relay used for online play. See its own README for local-run and deployment instructions.
+
+## Translations
+The English text in the code is the key to each translation: `lang/ja.po` lists every English phrase with its Japanese. Labels and buttons look plain text up by themselves. Text put together from parts goes through `Lang.t("Round %d: %s", [n, name])`, which also translates names among the parts.
+
+- **Changing or adding text**: change the phrase in the code, then its `msgid` and `msgstr` in `lang/ja.po`. A phrase with no translation shows in English, and `test_translations_are_whole` lists any that are missing.
+- **Numbers and names**: a translation writes `{0}`, `{1}`... for the English `%s` and `%d`, counted from the left, so they can come in any order.
+- **Adding a language**: add its `.po` file to `lang/`, list it in `project.godot` under `internationalization`, and add it to `LANGUAGES` in `Lang.gd`.
+- **The Japanese font** (`fonts/NotoSansJP-Medium-subset.otf`, free to redistribute; its license is beside it) is cut down from Noto Sans JP to kana, about 3,000 common kanji and the others `ja.po` uses. The test says if a new phrase needs a character it lacks. Its line height was lowered too, because a taller fallback font stretches every line of the game, in English as well.
+- `include_text_server_data` in `project.godot` ships the rules for where Japanese lines may break. It adds about 5 MB to each build.
 
 ## Automated Builds
 `.github/workflows/build.yml` exports the game on every push and pull request against `dev` (and on demand from the **Actions** tab), producing three downloadable artifacts per run:

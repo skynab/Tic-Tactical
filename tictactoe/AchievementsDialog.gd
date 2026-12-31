@@ -86,7 +86,7 @@ func _process(delta: float) -> void:
 func _show_note(id: String) -> void:
 	var info: Dictionary = Achievements.LIST[id]
 	RunIcon.put_on(note, info["icon"], 40)
-	note.text = "Achievement: %s" % info["name"]
+	note.text = Lang.t("Achievement: %s", info["name"])
 	note.modulate.a = 1.0
 	note.reset_size()
 	note.position = Vector2((main.size.x - note.get_combined_minimum_size().x) / 2, 8)
@@ -107,7 +107,7 @@ func open(back := Callable()) -> void:
 	for child in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
-	var count := _label("%d of %d earned" % [profile.achievements.size(), Achievements.LIST.size()], 18, COLOR_GOLD)
+	var count := _label(Lang.t("%d of %d earned", [profile.achievements.size(), Achievements.LIST.size()]), 18, COLOR_GOLD)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(count)
 	for id in Achievements.LIST:

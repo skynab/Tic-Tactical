@@ -36,6 +36,7 @@ const GAME_SCRIPTS := [
 	"res://BoardMotion.gd",
 	"res://BoardFX.gd",
 	"res://Music.gd",
+	"res://Lang.gd",
 	"res://RunController.gd",
 	"res://ScreenLayout.gd",
 	"res://GamePresets.gd",

@@ -726,8 +726,8 @@ static func computer_target(spec: Dictionary) -> int:
 # "First to 4 points", or what each side needs when that differs.
 static func target_text(spec: Dictionary) -> String:
 	if computer_target(spec) == int(spec["target"]):
-		return "First to %d points" % int(spec["target"])
-	return "You need %d points, the computer only %d" % [int(spec["target"]), computer_target(spec)]
+		return Lang.t("First to %d points", int(spec["target"]))
+	return Lang.t("You need %d points, the computer only %d", [int(spec["target"]), computer_target(spec)])
 
 # The relics and shapes that can turn up in this run (not locked).
 func _relic_pool() -> Array:
@@ -912,7 +912,7 @@ func _pay(margin: int, elite: bool) -> void:
 		rng.seed = hash("%d:tinkerer:%d:%s" % [run_seed, round_index, elite])
 		var found := _pick_item(rng)
 		apply_reward({"type": "item", "id": found})
-		last_perks.append("Your Tinkerer found: %s." % ITEMS[found]["name"])
+		last_perks.append(Lang.t("Your Tinkerer found: %s.", ITEMS[found]["name"]))
 
 # Keep `max_coins` up with the purse.
 func _note_coins() -> void:
@@ -946,35 +946,35 @@ static func loss_damage(margin: int) -> int:
 # left out for a plain board.
 func describe(spec: Dictionary) -> String:
 	spec = _tuned(spec)
-	var text := "%dx%d board, %d in a row. %s.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d." % [
+	var text := Lang.t("%dx%d board, %d in a row. %s.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d.", [
 		int(spec["cols"]), int(spec["rows"]), int(spec["k"]), target_text(spec),
 		AIPlayer.NAMES.get(int(spec["ai"]), "?"),
 		_shape_list(computer_shape_config(spec)),
 		player_arrows(spec), enemy_arrows(spec),
-	]
+	])
 	if spec.has("shared"):
 		var names: Array = []
 		for kind in spec["shared"]:
 			names.append(GameLogic.KIND_NAMES.get(kind, kind))
-		text += "\nYou score these here too: %s." % ", ".join(names)
+		text += Lang.t("\nYou score these here too: %s.", Lang.list(names))
 	# Squares and diamonds count for you on the shared boards and then stop, so
 	# say so.
 	var theirs: Array = []
 	for kind in computer_only_shapes(spec):
 		theirs.append(GameLogic.KIND_NAMES.get(kind, kind))
 	if not theirs.is_empty():
-		text += "\nOnly the computer scores: %s." % ", ".join(theirs)
+		text += Lang.t("\nOnly the computer scores: %s.", Lang.list(theirs))
 	var terrain := terrain_summary(spec)
 	if terrain != "":
-		text += "\nTerrain: %s." % terrain
+		text += Lang.t("\nTerrain: %s.", terrain)
 	var rival := rival_for(spec)
 	if rival != "":
-		text += "\nRival: %s. %s" % [RIVALS[rival]["name"], RIVALS[rival]["text"]]
+		text += Lang.t("\nRival: %s. %s", [RIVALS[rival]["name"], RIVALS[rival]["text"]])
 	elif String(spec.get("rival", "")) == "random":
-		text += "\nRival: depends on the road you take."
+		text += Lang.t("\nRival: depends on the road you take.")
 	var rule := boss_rule_for(spec)
 	if rule != "":
-		text += "\nBoss rule: %s. %s" % [BOSS_RULES[rule]["name"], BOSS_RULES[rule]["text"]]
+		text += Lang.t("\nBoss rule: %s. %s", [BOSS_RULES[rule]["name"], BOSS_RULES[rule]["text"]])
 	return text
 
 # ---------------------------------------------------------------------------
@@ -1025,8 +1025,8 @@ static func terrain_summary(spec: Dictionary) -> String:
 		# "1 wall", "2 walls"; gold and ice don't take an s.
 		if n != 1 and kind not in [GameLogic.TILE_GOLD, GameLogic.TILE_ICE]:
 			label += "s"
-		parts.append("%d %s" % [n, label])
-	return ", ".join(parts)
+		parts.append(Lang.t("%d %s", [n, label]))
+	return Lang.list(parts)
 
 # How many of each tile `spec`'s board has.
 static func terrain_counts(spec: Dictionary) -> Dictionary:
@@ -1153,8 +1153,8 @@ func has_curse(id: String) -> bool:
 static func _shape_list(config: Dictionary) -> String:
 	var parts: Array = []
 	for kind in config:
-		parts.append("%s %d" % [GameLogic.KIND_NAMES.get(kind, kind), int(config[kind]["points"])])
-	return ", ".join(parts)
+		parts.append(Lang.t("%s %d", [GameLogic.KIND_NAMES.get(kind, kind), int(config[kind]["points"])]))
+	return Lang.list(parts)
 
 # ---------------------------------------------------------------------------
 # Rewards
@@ -1331,17 +1331,17 @@ func remove_curse(id: String) -> void:
 static func reward_title(reward: Dictionary) -> String:
 	match String(reward.get("type", "")):
 		"shape":
-			return "New shape: %s" % GameLogic.KIND_NAMES.get(reward["kind"], reward["kind"])
+			return Lang.t("New shape: %s", GameLogic.KIND_NAMES.get(reward["kind"], reward["kind"]))
 		"upgrade":
-			return "Upgrade: %s +1" % GameLogic.KIND_NAMES.get(reward["kind"], reward["kind"])
+			return Lang.t("Upgrade: %s +1", GameLogic.KIND_NAMES.get(reward["kind"], reward["kind"]))
 		"relic":
-			return "Relic: %s" % RELICS[reward["id"]]["name"]
+			return Lang.t("Relic: %s", RELICS[reward["id"]]["name"])
 		"item":
-			return "Item: %s" % ITEMS[reward["id"]]["name"]
+			return Lang.t("Item: %s", ITEMS[reward["id"]]["name"])
 		"heart":
 			return "Mend"
 		"cleanse":
-			return "Lift a curse: %s" % CURSES.get(String(reward.get("curse", "")), {"name": "?"})["name"]
+			return Lang.t("Lift a curse: %s", CURSES.get(String(reward.get("curse", "")), {"name": "?"})["name"])
 		"bargain":
 			return "Cursed bargain"
 	return "?"
@@ -1358,28 +1358,28 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 			var kind := String(reward["kind"])
 			var worth := base_points(spec, kind) + (1 if has_relic("whetstone") else 0)
 			if spec.get("shared", []).has(kind):
-				return "Everyone scores it next round, but yours pays %d there, and you keep it." % (worth + SHARED_BONUS)
-			return "Pays %d next round." % worth
+				return Lang.t("Everyone scores it next round, but yours pays %d there, and you keep it.", (worth + SHARED_BONUS))
+			return Lang.t("Pays %d next round.", worth)
 		"upgrade":
 			var kind := String(reward["kind"])
-			return "Pays %d next round, up from %d." % [_worth_now(spec, kind) + 1, _worth_now(spec, kind)]
+			return Lang.t("Pays %d next round, up from %d.", [_worth_now(spec, kind) + 1, _worth_now(spec, kind)])
 		"relic":
 			return String(RELICS[reward["id"]]["text"])
 		"item":
 			var held := item_count(String(reward["id"]))
 			var text := String(ITEMS[reward["id"]]["text"])
-			return text if held == 0 else "%s You have %d already." % [text, held]
+			return text if held == 0 else Lang.t("%s You have %d already.", [text, held])
 		"heart":
-			return "Get back %d hearts (♥ %d/%d now)." % [MEND_HEAL, hearts, max_hearts]
+			return Lang.t("Get back %d hearts (♥ %d/%d now).", [MEND_HEAL, hearts, max_hearts])
 		"cleanse":
 			var curse: Dictionary = CURSES.get(String(reward.get("curse", "")), {"text": ""})
-			return "No more: %s" % curse["text"]
+			return Lang.t("No more: %s", curse["text"])
 		"bargain":
 			var parts: Array = []
 			for part in reward.get("rewards", []):
 				parts.append(reward_title(part).get_slice(": ", 1))
 			var curse: Dictionary = CURSES.get(String(reward.get("curse", "")), {"name": "?", "text": ""})
-			return "Both: %s.\nCurse: %s. %s" % [" + ".join(parts), curse["name"], curse["text"]]
+			return Lang.t("Both: %s.\nCurse: %s. %s", [" + ".join(parts), curse["name"], curse["text"]])
 	return ""
 
 # ---------------------------------------------------------------------------
@@ -1652,7 +1652,7 @@ func resolve_event(id: String, choice: int) -> String:
 				gained = RELICS[relic]["name"]
 			var curse := _random_curse(rng)
 			add_curse(curse)
-			return "You take %s. The dealer smiles: %s is yours too." % [gained, CURSES[curse]["name"]]
+			return Lang.t("You take %s. The dealer smiles: %s is yours too.", [gained, CURSES[curse]["name"]])
 		["dice", 0]:
 			if rng.randf() < 0.5:
 				coins += 4
@@ -1667,7 +1667,7 @@ func resolve_event(id: String, choice: int) -> String:
 		["cache", 1]:
 			var item := _pick_item(rng)
 			apply_reward({"type": "item", "id": item})
-			return "The device turns out to be a %s." % ITEMS[item]["name"]
+			return Lang.t("The device turns out to be a %s.", ITEMS[item]["name"])
 		["shrine", 0]:
 			hearts -= 3
 			for kind in shapes:
@@ -1678,7 +1678,7 @@ func resolve_event(id: String, choice: int) -> String:
 			_note_coins()
 			var curse := _random_curse(rng)
 			add_curse(curse)
-			return "Heavy, and cold: +12 coins, and %s." % CURSES[curse]["name"]
+			return Lang.t("Heavy, and cold: +12 coins, and %s.", CURSES[curse]["name"])
 		["smith", 0]:
 			coins -= 3
 			apply_reward({"type": "upgrade", "kind": GameLogic.KIND_LINE})
@@ -1691,48 +1691,48 @@ func resolve_event(id: String, choice: int) -> String:
 		["fountain", 0]:
 			coins = 0
 			hearts = max_hearts
-			return "The water closes over your coins, and you feel brand new (♥ %d/%d)." % [hearts, max_hearts]
+			return Lang.t("The water closes over your coins, and you feel brand new (♥ %d/%d).", [hearts, max_hearts])
 		["fountain", 1]:
 			coins -= 3
 			var lifted := String(curses[rng.randi_range(0, curses.size() - 1)])
 			remove_curse(lifted)
-			return "Something lets go of you. %s is gone." % CURSES[lifted]["name"]
+			return Lang.t("Something lets go of you. %s is gone.", CURSES[lifted]["name"])
 		["fountain", 2]:
 			hearts = mini(hearts + 1, max_hearts)
-			return "Cold and sweet (♥ %d/%d)." % [hearts, max_hearts]
+			return Lang.t("Cold and sweet (♥ %d/%d).", [hearts, max_hearts])
 		["pawnbroker", 0]:
 			var sold := String(relics.pop_back())
 			coins += 10
 			_note_coins()
-			return "%s goes under the counter: +10 coins." % RELICS[sold]["name"]
+			return Lang.t("%s goes under the counter: +10 coins.", RELICS[sold]["name"])
 		["pawnbroker", 1]:
 			var item := _give_item(rng)
 			coins += 4
 			_note_coins()
-			return "One %s, slightly used: +4 coins." % ITEMS[item]["name"]
+			return Lang.t("One %s, slightly used: +4 coins.", ITEMS[item]["name"])
 		["shapeshifter", 0]:
 			var fresh := _new_shapes()
 			var old := String(shapes.keys()[-1])
 			var learned := String(fresh[rng.randi_range(0, fresh.size() - 1)])
 			shapes.erase(old)
 			shapes[learned] = 2
-			return "You forget %s, and know %s as if you always had. It pays 2 more than usual." % [
-				GameLogic.KIND_NAMES[old], GameLogic.KIND_NAMES[learned]]
+			return Lang.t("You forget %s, and know %s as if you always had. It pays 2 more than usual.", [
+				GameLogic.KIND_NAMES[old], GameLogic.KIND_NAMES[learned]])
 		["wanderer", 0]:
 			var fresh := _new_shapes()
 			var given := _give_item(rng)
 			var taught := String(fresh[rng.randi_range(0, fresh.size() - 1)])
 			apply_reward({"type": "shape", "kind": taught})
-			return "They pocket your %s and draw a shape in the dust: you've learned %s." % [
-				ITEMS[given]["name"], GameLogic.KIND_NAMES[taught]]
+			return Lang.t("They pocket your %s and draw a shape in the dust: you've learned %s.", [
+				ITEMS[given]["name"], GameLogic.KIND_NAMES[taught]])
 		["trial", 0]:
 			if rng.randf() < 0.5:
 				hearts -= 2
-				return "The floor gives way. You climb out with nothing but bruises (♥ %d/%d)." % [hearts, max_hearts]
+				return Lang.t("The floor gives way. You climb out with nothing but bruises (♥ %d/%d).", [hearts, max_hearts])
 			var fresh := _new_relics()
 			var prize := String(fresh[rng.randi_range(0, fresh.size() - 1)])
 			apply_reward({"type": "relic", "id": prize})
-			return "At the heart of the maze, on a plinth: %s. %s" % [RELICS[prize]["name"], RELICS[prize]["text"]]
+			return Lang.t("At the heart of the maze, on a plinth: %s. %s", [RELICS[prize]["name"], RELICS[prize]["text"]])
 	return "You move on."
 
 # Hand over one of your items, drawn at random, and say which.
@@ -1758,22 +1758,22 @@ func _random_curse(rng: RandomNumberGenerator) -> String:
 
 # What a rest offers: heal, or train one of your shapes (+1 point).
 func rest_options() -> Array:
-	var options: Array = [{"action": "heal", "label": "Rest: get back %d hearts" % REST_HEAL}]
+	var options: Array = [{"action": "heal", "label": Lang.t("Rest: get back %d hearts", REST_HEAL)}]
 	for kind in shapes:
 		options.append({"action": "train", "kind": kind,
-			"label": "Train: %s +1 point" % GameLogic.KIND_NAMES.get(kind, kind)})
+			"label": Lang.t("Train: %s +1 point", GameLogic.KIND_NAMES.get(kind, kind))})
 	return options
 
 func take_rest(option: Dictionary) -> String:
 	match String(option.get("action", "")):
 		"heal":
 			hearts = mini(hearts + REST_HEAL, max_hearts)
-			return "You rest and recover (♥ %d/%d)." % [hearts, max_hearts]
+			return Lang.t("You rest and recover (♥ %d/%d).", [hearts, max_hearts])
 		"train":
 			var kind := String(option["kind"])
 			if shapes.has(kind):
 				shapes[kind] = int(shapes[kind]) + 1
-			return "Your %s pays 1 more from now on." % GameLogic.KIND_NAMES.get(kind, kind)
+			return Lang.t("Your %s pays 1 more from now on.", GameLogic.KIND_NAMES.get(kind, kind))
 	return ""
 
 # Turn what the player typed in the seed box into a seed. Blank (or 0) means
