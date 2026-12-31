@@ -80,7 +80,8 @@ var _swap_from := -1
 var _anchored: Dictionary = {}
 # What each side has left of the items free play hands out (see Main.powers).
 var _free_items: Dictionary = {1: {}, 2: {}}
-# True until O has had the two-mark first turn that First Strike gives it.
+# True until whoever goes second has had the two-mark first turn that First Strike
+# gives them.
 var _strike_due := false
 # The cell a Nudge has picked, waiting for an arrow to slide its row or
 # column, or -1.
@@ -294,7 +295,7 @@ func reset_round_state() -> void:
 	_nudge_cell = -1
 	_ai_plan = -1
 	_anchored = {}
-	# Free play's powers, the same for both sides. X is up first.
+	# Free play's powers, the same for both sides.
 	var each: Dictionary = {}
 	for id in main.powers:
 		if RunState.ITEMS.has(id):
@@ -466,8 +467,8 @@ func on_turn_passed() -> bool:
 	# Extra placements are for the turn they were granted in.
 	_extra_placements = 0
 	_cancel_targeting()
-	# First Strike in free play: O's first turn is a double one too.
-	if _strike_due and main.current_player == 2:
+	# First Strike in free play: the second side's first turn is a double one too.
+	if _strike_due and main.current_player != main.first_player:
 		_strike_due = false
 		_extra_placements = 1
 	# The Twins get a second (random) mark every TWINS_EVERY-th turn.
@@ -579,7 +580,7 @@ func update_run_button(in_lobby: bool) -> void:
 		return
 	run_button.text = "Abandon Run" if run != null else "Continue Run" if profile.has_saved_run() else "Start Run"
 	# Runs are single-player: none can start while connected to a room.
-	run_button.disabled = in_lobby and run == null
+	run_button.disabled = (in_lobby and run == null) or main.tutorial.active
 
 # ---------------------------------------------------------------------------
 # Rivals and boss rules in play
@@ -1523,7 +1524,7 @@ func _them() -> int:
 func _bar_player() -> int:
 	if main.multiplayer_enabled:
 		return main.my_side if main.my_side != 0 else main.current_player
-	return main.current_player if main.ai_level == Main.Opponent.HUMAN and run == null else RunState.PLAYER
+	return main.current_player if main.ai_level == Main.Opponent.HUMAN and run == null else 3 - main.ai_side
 
 # True when the person at this screen is on move, and so can use an item.
 func _can_use_items() -> bool:
@@ -1538,7 +1539,7 @@ static func power_text(id: String) -> String:
 	var info: Dictionary = RunState.ITEMS[id] if RunState.ITEMS.has(id) else RunState.RELICS[id]
 	return String(info["text"]).replace("the computer's", "your opponent's")
 
-# What's left of the free-play powers, for an online game's snapshot, and
+# What's left of the free-play powers, for an online game's snapshot or Undo, and
 # putting it back from one that came by way of JSON.
 func power_state() -> Dictionary:
 	return {
@@ -1568,6 +1569,7 @@ func restore_power_state(raw: Variant) -> void:
 			_anchored[player] = true
 	_extra_placements = maxi(0, int(raw.get("extra", 0)))
 	_strike_due = bool(raw.get("strike", false))
+	_ai_plan = -1
 
 # Whether item `id` would do anything right now.
 func _item_usable(id: String) -> bool:
@@ -1700,6 +1702,8 @@ func _play_item(id: String, index: int = -1, from: int = -1, direction: String =
 	_targeting_item = ""
 	_swap_from = -1
 	_nudge_cell = -1
+	if _item_count(id) > 0:
+		main.remember_position()
 	if not _spend_item(id):
 		main._refresh_cells()
 		main._refresh_bonus_icons()
@@ -2069,9 +2073,10 @@ func _show_free_rules() -> void:
 	main.layout.popup(rules_dialog)
 
 const HELP := [
-	["The goal", "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target."],
+	["The goal", "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target. Against the computer you can play either side, and you choose who goes first."],
 	["Arrows", "Instead of placing, press an arrow beside the board to push every piece one step that way. Pieces pushed off the edge are gone. You only get a few, and an arrow usually takes your turn."],
 	["★ squares", "Place on one to earn an extra arrow."],
+	["Undo", "The curved arrow in the top right corner takes back your last move, along with the computer's reply. It's not there in runs or online."],
 	["Special tiles", "Some boards have walls, pits, ice and more. New Game lists what each one does."],
 	["Notakto", "A game of its own, under Ends on in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],
 	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
@@ -2083,6 +2088,15 @@ const HELP := [
 func show_help() -> void:
 	_clear(rules_box)
 	rules_dialog.title = "How to play"
+	if main.tutorial.can_start():
+		var play := Button.new()
+		play.name = "TutorialButton"
+		play.text = "Play the tutorial"
+		play.custom_minimum_size.y = ScreenLayout.TOUCH_HEIGHT
+		play.pressed.connect(func():
+			rules_dialog.hide()
+			main.tutorial.start())
+		rules_box.add_child(play)
 	for part in HELP:
 		var pair := VBoxContainer.new()
 		pair.add_theme_constant_override("separation", 0)

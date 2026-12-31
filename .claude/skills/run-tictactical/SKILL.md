@@ -36,6 +36,7 @@ bash .claude/skills/run-tictactical/run.sh drive \
 | `cell=N` | Clicks a board cell, counted from 0 at the top left, row by row. |
 | `hover=NAME` | Moves the mouse onto a button (arrows preview their shift). |
 | `type=TEXT` | Fills the open dialog's text box (the run seed). |
+| `newcomer` | Put it first to be offered the tutorial, as someone new is. |
 | `wait=SECONDS` | Waits. The computer needs about 2 to finish its turn. |
 | `shot=PATH` | Saves a PNG. Use a full `C:/...` path in the scratchpad, not the repo. |
 | `state` | Prints the visible labels, the board and every clickable button. |

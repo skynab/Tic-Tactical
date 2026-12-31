@@ -464,6 +464,13 @@ tooltip_text = "How to play"
 script = ExtResource("6")
 picture = "help"
 
+[node name="UndoButton" type="Button" parent="VBox/ButtonRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(44, 44)
+tooltip_text = "Undo"
+script = ExtResource("6")
+picture = "undo"
+
 [node name="ConfigDialog" type="ConfirmationDialog" parent="."]
 title = "New Game Settings"
 size = Vector2i(1160, 660)
@@ -528,12 +535,36 @@ theme_override_constants/separation = 10
 
 [node name="OpponentLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow"]
 layout_mode = 2
-text = "Opponent (plays O):"
+text = "Opponent:"
 theme_override_font_sizes/font_size = 17
 
 [node name="OpponentOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
+
+[node name="SideRow" type="HFlowContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 6
+
+[node name="SideLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow"]
+layout_mode = 2
+text = "You play:"
+theme_override_font_sizes/font_size = 17
+
+[node name="SideOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(70, 0)
+
+[node name="StarterLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow"]
+layout_mode = 2
+text = "Goes first:"
+theme_override_font_sizes/font_size = 17
+
+[node name="StarterOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(120, 0)
 
 [node name="GridSizeRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left"]
 layout_mode = 2

@@ -45,10 +45,12 @@ func test_save_and_load() -> void:
 	p.unlocks = ["architect", "ring"]
 	p.tier_unlocked = 2
 	p.daily = {"2026-12-25": 640}
+	p.tutorial_seen = true
 	_expect_eq(p.save(), OK, "saving should work")
 	var back := Profile.open(FILE)
 	_expect_eq(back.runs_started, 3, "runs started come back")
 	_expect_eq(back.runs_won, 1, "wins come back")
+	_expect_true(back.tutorial_seen, "the tutorial isn't offered twice")
 	_expect_eq(back.unlocks, ["architect", "ring"], "unlocks come back")
 	_expect_eq(back.tier_unlocked, 2, "the tier comes back")
 	_expect_eq(back.daily_best("2026-12-25"), 640, "daily bests come back")

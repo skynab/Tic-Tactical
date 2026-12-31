@@ -15,6 +15,11 @@ var main: Node
 func _initialize() -> void:
 	Engine.set_meta("tictactical_profile_path", profile_path)
 	_clear_profile()
+	# A new player is offered the tutorial, which would cover the board.
+	if not OS.get_cmdline_user_args().has("newcomer"):
+		var profile := Profile.open(profile_path)
+		profile.tutorial_seen = true
+		profile.save()
 	_run.call_deferred()
 
 func _clear_profile() -> void:
@@ -45,6 +50,8 @@ func _step(step: String) -> String:
 	var verb := step.get_slice("=", 0)
 	var value := step.substr(verb.length() + 1)
 	match verb:
+		"newcomer":
+			pass
 		"click":
 			return await _click_when_ready(func(): return _find_button(value))
 		"cell":

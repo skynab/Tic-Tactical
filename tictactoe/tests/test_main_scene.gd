@@ -150,6 +150,19 @@ func run_all(root: Window) -> Array:
 	test_presets_set_up_their_games(root)
 	test_preset_follows_the_controls(root)
 	test_presets_play_to_a_finish(root)
+	test_playing_as_o(root)
+	test_taking_turns_to_go_first(root)
+	test_runs_ignore_your_side(root)
+	test_second_side_gets_first_strike_too(root)
+	test_undo_between_two_people(root)
+	test_undo_against_the_computer(root)
+	test_undo_puts_everything_back(root)
+	test_undo_after_the_game_ends(root)
+	test_no_undo_in_a_run_or_online(root)
+	test_the_tutorial(root)
+	test_leaving_the_tutorial_restores_the_game(root)
+	test_the_tutorial_is_offered_once(root)
+	test_the_tutorial_fits(root)
 	test_thinking_is_spread_over_frames(root)
 	test_new_game_while_thinking(root)
 	test_the_donut_has_a_hole(root)
@@ -3259,6 +3272,265 @@ func test_preset_follows_the_controls(root: Window) -> void:
 	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic",
 		"cancelling goes back to the game being played")
 	_free_main(root, main)
+
+# Set who's who in the dialog and start a game, as a player would.
+func _start_as(main: Node, side: int, starter: int, level: int) -> void:
+	main.side_option.select(main.side_option.get_item_index(side))
+	main.starter_option.select(main.starter_option.get_item_index(starter))
+	_select_opponent(main, level)
+
+func test_playing_as_o(root: Window) -> void:
+	var main := _make_main(root)
+	_start_as(main, 2, 1, main.Opponent.HARD)
+	_expect_eq(main.board.count(1), 1, "the computer should open, as X")
+	_expect_eq(main.current_player, 2, "then it's your turn, as O")
+	_expect_eq(main.turn_x_label.text, "X (CPU)", "the chips say who's who")
+	_expect_eq(main.turn_o_label.text, "O (You)", "on both sides")
+	main._on_cell_pressed(main.board.find(0))
+	_expect_eq(main.board.count(2), 1, "your mark is an O")
+	_expect_true(main.board.count(1) == 2 or main.shifts_left[1] < 3, "and the computer answers")
+	_expect_eq(main.run_mode._bar_player(), 2, "the item bar shows O's items")
+	# O can go first as well.
+	_start_as(main, 2, 2, main.Opponent.EASY)
+	_expect_eq(main.board.count(0), 9, "nobody has moved")
+	_expect_eq(main.current_player, 2, "it's yours to open")
+	_free_main(root, main)
+
+func test_taking_turns_to_go_first(root: Window) -> void:
+	var main := _make_main(root)
+	_start_as(main, 1, main.TAKE_TURNS, main.Opponent.HUMAN)
+	_expect_eq(main.first_player, 1, "X goes first to start with")
+	main._on_restart_pressed()
+	_expect_eq(main.first_player, 1, "and still does if that game wasn't finished")
+	main._end_round(1)
+	main._on_restart_pressed()
+	_expect_eq(main.current_player, 2, "then it's O's turn to go first")
+	main._end_round(-1)
+	main._on_restart_pressed()
+	_expect_eq(main.current_player, 1, "and X's again")
+	_free_main(root, main)
+
+func test_runs_ignore_your_side(root: Window) -> void:
+	var main := _make_main(root)
+	_start_as(main, 2, 2, main.Opponent.EASY)
+	main.run_mode.start_run(12345)
+	_expect_eq([main.ai_side, main.current_player], [2, 1], "in a run you're X and go first")
+	main.run_mode.end_run()
+	_expect_eq([main.ai_side, main.current_player], [1, 2], "and free play comes back as it was")
+	_free_main(root, main)
+
+func test_second_side_gets_first_strike_too(root: Window) -> void:
+	var main := _with_powers(root, {"first_strike": 1})
+	_start_as(main, 1, 2, main.Opponent.HUMAN)
+	_play(main, [0, 1])
+	_expect_eq([main.board[0], main.board[1], main.current_player], [2, 2, 1], "O opens with two")
+	_play(main, [3, 5])
+	_expect_eq([main.board[3], main.board[5], main.current_player], [1, 1, 2], "and X answers with two")
+	_free_main(root, main)
+
+func test_undo_between_two_people(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_true(main.undo_button.visible and main.undo_button.disabled, "nothing to undo yet")
+	_play(main, [4, 0])
+	main._on_shift("left")
+	_expect_false(main.undo_button.disabled, "now there is")
+	main.undo_button.pressed.emit()
+	_expect_eq([main.board[4], main.board[0], main.shifts_left[1]], [1, 2, 3], "the arrow is taken back")
+	_expect_eq(main.current_player, 1, "and it's X's turn again")
+	main.undo_button.pressed.emit()
+	_expect_eq([main.board[0], main.current_player], [0, 2], "then O's mark")
+	_expect_false(main.cells[0].disabled, "its cell can be played again")
+	main.undo_button.pressed.emit()
+	_expect_eq(main.board.count(0), 9, "back to the start")
+	_expect_true(main.undo_button.disabled, "with nothing left to undo")
+	_play(main, [0])
+	main._on_restart_pressed()
+	_expect_true(main.undo_button.disabled, "nor is there in a new game")
+	_free_main(root, main)
+
+func test_undo_against_the_computer(root: Window) -> void:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.MEDIUM)
+	main._on_cell_pressed(4)
+	var answered: Array = main.board.duplicate()
+	main.undo_button.pressed.emit()
+	_expect_eq(main.board.count(0), 9, "its reply goes back along with your move")
+	_expect_eq(main.current_player, 1, "to your turn")
+	main._on_cell_pressed(4)
+	_expect_eq(main.board, answered, "the same move gets the same answer")
+	# While it's still thinking.
+	main._on_restart_pressed()
+	main.ai_move_delay = 60.0
+	main._on_cell_pressed(4)
+	var token: int = main._ai_token
+	main.undo_button.pressed.emit()
+	main._take_ai_turn(token)
+	_expect_eq(main.board.count(0), 9, "the move it was thinking about is dropped")
+	_free_main(root, main)
+
+func test_undo_puts_everything_back(root: Window) -> void:
+	var main := _with_powers(root, {"eraser": 1, "convert": 1, "anchor": 1, "swap": 1})
+	_configure(main, main.WinMode.POINTS, 9, {"line": {"enabled": true, "points": 3}})
+	main.tiles = ["", "trap", "", "", "", "", "", "", ""]
+	main._apply_tile_visuals()
+	main._init_bonuses([0, 2])
+	var seen: Array = []
+	var steps: Array = [
+		func(): main._on_cell_pressed(0),
+		func(): main._on_cell_pressed(1),
+		func(): main._on_cell_pressed(2),
+		func(): main._on_shift("down"),
+		func():
+			main.run_mode._on_item_pressed("convert")
+			main._on_cell_pressed(1),
+		func(): main._on_cell_pressed(2),
+	]
+	for step in steps:
+		seen.append(main._position())
+		step.call()
+	_expect_eq(main.round_points[1], 4, "a trap and a finished row, for X")
+	while not seen.is_empty():
+		main.undo_button.pressed.emit()
+		_expect_eq(main._position(), seen.pop_back(), "undoing step %d" % (seen.size() + 1))
+	_expect_eq(main.cells[1].tile, "trap", "the trap shows again")
+	_expect_true(main.cells[0].bonus_icon.visible, "and the ★")
+	_expect_true(main.undo_button.disabled, "one undo for each move")
+	_free_main(root, main)
+
+func test_undo_after_the_game_ends(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [0, 3, 1, 4, 2])
+	_expect_true(main.game_over and main.scores[1] == 1, "X wins")
+	main.undo_button.pressed.emit()
+	_expect_false(main.game_over, "the game is on again")
+	_expect_eq([main.scores[1], main.score_x.text], [0, "0"], "without the win on the tally")
+	_expect_eq([main.board[2], main.current_player], [0, 1], "and X to move")
+	main._on_cell_pressed(8)
+	_expect_eq(main.board[8], 1, "somewhere else, say")
+	_free_main(root, main)
+
+func test_no_undo_in_a_run_or_online(root: Window) -> void:
+	var main := _make_main(root)
+	_play(main, [4])
+	main.run_mode.start_run(12345)
+	main.run_mode.threat_dialog.hide()
+	main._on_cell_pressed(4)
+	_expect_false(main.undo_button.visible, "a run has no undo")
+	_expect_true(main._undo.is_empty(), "and remembers nothing")
+	main.run_mode.end_run()
+	_expect_true(main.undo_button.visible, "it's back in free play")
+	_free_main(root, main)
+	var host := _host_mid_game(root)
+	host._on_cell_pressed(host.board.find(0))
+	_expect_false(host.undo_button.visible, "nor has an online game")
+	_expect_true(host._undo.is_empty(), "which remembers nothing either")
+	_free_main(root, host)
+
+func test_the_tutorial(root: Window) -> void:
+	var main := _make_main(root)
+	var tutorial: Tutorial = main.tutorial
+	tutorial.start()
+	_expect_true(tutorial.panel.visible and not main.status_label.visible, "its panel takes the status line's place")
+	_expect_true(main.get_node("%RestartButton").disabled and main.run_mode.run_button.disabled, "nothing else can start")
+	main._on_cell_pressed(8)
+	main._on_shift("up")
+	_expect_eq(main.board, [1, 1, 0, 2, 2, 0, 0, 0, 0], "only the move it asks for is open")
+	main._on_cell_pressed(2)
+	_expect_eq(main.round_points[1], 3, "the row pays")
+	_expect_true(tutorial.next_button.visible, "and it moves on")
+	main._on_cell_pressed(8)
+	_expect_eq(main.board[8], 0, "with the board closed until then")
+	tutorial.next_button.pressed.emit()
+	main._on_cell_pressed(6)
+	_expect_eq(main.shifts_left[1], 1, "the ★ gives an arrow")
+	tutorial.next_button.pressed.emit()
+	_expect_true(main.shift_down_button.disabled and not main.shift_up_button.disabled, "only ▲ is open")
+	var threats := AIPlayer.threat_cells(main.board, main.win_patterns, {1: {}, 2: {}}, 2)
+	_expect_eq(threats.size(), 2, "O should threaten in two places, as it says")
+	main.shift_up_button.mouse_entered.emit()
+	_expect_true(main.board_fx.has_preview(), "and shows what it will do")
+	main._on_shift("up")
+	_expect_false(main.board_fx.has_preview(), "but not a second push once it's pressed")
+	_expect_eq(main.board.count(2), 1, "two O's should fall off")
+	threats = AIPlayer.threat_cells(main.board, main.win_patterns, {1: {}, 2: {}}, 1)
+	_expect_eq(threats.keys().size(), 2, "and leave X with two ways to finish")
+	tutorial.next_button.pressed.emit()
+	_expect_eq(main.board[7], 2, "O blocks one")
+	main._on_cell_pressed(6)
+	_expect_true(main.game_over and main.round_winner == 1, "and the other wins")
+	tutorial.next_button.pressed.emit()
+	_expect_false(tutorial.active, "that's the end")
+	_expect_eq([main.ai_level, main.board.count(0), main.scores[1]], [main.Opponent.EASY, 9, 0],
+		"on to a real game against the Easy computer, with nothing on the tally")
+	_expect_false(main.get_node("%RestartButton").disabled, "with the buttons back")
+	_free_main(root, main)
+
+func test_leaving_the_tutorial_restores_the_game(root: Window) -> void:
+	var main := _make_main(root)
+	_pick_preset(main, "Gold Rush" if GamePresets.LIST.any(func(p): return p["name"] == "Gold Rush") else "Ice Rink")
+	main._on_restart_pressed()
+	for turn in range(3):
+		for i in range(main.board.size()):
+			if main.board[i] == 0 and GameLogic.is_open(main.tiles, i):
+				main._on_cell_pressed(i)
+				break
+	var settings: Dictionary = main._capture_settings()
+	var position: Dictionary = main._position()
+	var patterns := str(main.win_patterns)
+	main.tutorial.start()
+	main._on_cell_pressed(2)
+	main.tutorial.quit_button.pressed.emit()
+	_expect_eq(main._capture_settings(), settings, "the settings should come back")
+	_expect_eq(main._position(), position, "and the game, move for move")
+	_expect_eq(str(main.win_patterns), patterns, "worth what it was")
+	_expect_true(main.status_label.visible and not main.tutorial.panel.visible, "the panel goes away")
+	_expect_false(main.undo_button.disabled, "and there's still a move to undo")
+	_expect_eq(main.run_mode.profile.free_play, {}, "none of it is saved as your game")
+	# On the computer's turn, it picks up where it was.
+	_configure(main, main.WinMode.FIRST, 5, {"line": {"enabled": true, "points": 3}})
+	main.ai_move_delay = 60.0
+	_select_opponent(main, main.Opponent.EASY)
+	main._on_cell_pressed(main.tiles.find("") if main.tiles.size() > 0 else 0)
+	main.tutorial.start()
+	main.ai_move_delay = 0.0
+	main.tutorial.stop()
+	_expect_eq(main.current_player, 1, "the computer should have its turn on the way back")
+	main.run_mode.start_run(12345)
+	main.tutorial.start()
+	_expect_false(main.tutorial.active, "there's no tutorial during a run")
+	_free_main(root, main)
+
+func test_the_tutorial_is_offered_once(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	main.tutorial.offer()
+	_expect_true(main.tutorial.offer_dialog.visible, "someone new should be offered it")
+	main.tutorial.offer_dialog.hide()
+	main.tutorial.offer()
+	_expect_false(main.tutorial.offer_dialog.visible, "but not twice")
+	main.run_mode.show_help()
+	var button: Button = main.run_mode.rules_box.get_node("TutorialButton")
+	button.pressed.emit()
+	_expect_true(main.tutorial.active, "it can still be started from How to Play")
+	_free_main(root, main)
+	var regular := _fresh_profile_main(root)
+	regular.run_mode.profile.runs_started = 1
+	regular.tutorial.offer()
+	_expect_false(regular.tutorial.offer_dialog.visible, "nor to someone who has played")
+	_free_main(root, regular)
+
+func test_the_tutorial_fits(root: Window) -> void:
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		var main := _make_main(root)
+		root.size = size
+		main.layout.update()
+		main.tutorial.start()
+		for i in range(2):
+			main.layout.fit()
+		var needed: float = main.get_node("VBox").get_combined_minimum_size().y
+		_expect_true(needed <= main.get_viewport_rect().size.y, "the tutorial needs %d of height at %s" % [needed, size])
+		_expect_true(main.cells[0].custom_minimum_size.y >= ScreenLayout.MIN_TOUCH_CELL, "with cells easy to tap")
+		_free_main(root, main)
+	root.size = Vector2i(_design_viewport())
 
 # A game where the computer is on move and stops for a frame at every chance.
 func _make_thinking_main(root: Window) -> Node:

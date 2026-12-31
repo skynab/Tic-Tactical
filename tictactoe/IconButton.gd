@@ -5,6 +5,7 @@ extends Button
 #           through it when it's off
 #   map   — the folded map that opens a run's road
 #   help  — the question mark that opens How to Play
+#   undo  — the curved arrow that takes a move back, dim when there's none
 
 const COLOR := Color(0.82, 0.82, 0.9)
 const PAPER := Color(0.93, 0.8, 0.55)
@@ -33,6 +34,8 @@ func _draw() -> void:
 			_draw_map(unit)
 		"help":
 			_draw_question(unit)
+		"undo":
+			_draw_undo(unit)
 
 func _draw_speaker(unit: float) -> void:
 	var color := COLOR if button_pressed else COLOR.darkened(0.35)
@@ -51,6 +54,12 @@ func _draw_question(unit: float) -> void:
 	line.append(Vector2(0, 0.42) * unit)
 	draw_polyline(line, COLOR, 0.24 * unit, true)
 	draw_circle(Vector2(0, 0.82) * unit, 0.17 * unit, COLOR, true, -1.0, true)
+
+func _draw_undo(unit: float) -> void:
+	var color := COLOR.darkened(0.6) if disabled else COLOR
+	# Most of a circle, running back to an arrowhead at its top left.
+	draw_arc(Vector2(0.1, 0.12) * unit, 0.68 * unit, -PI * 0.72, PI * 0.72, 24, color, 0.22 * unit, true)
+	_shape([Vector2(-0.98, -0.36), Vector2(-0.18, -0.92), Vector2(-0.1, 0.02)], unit, color)
 
 func _draw_map(unit: float) -> void:
 	# Three folded panels, a dotted trail and an X at the end of it.

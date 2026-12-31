@@ -172,6 +172,8 @@ func _apply(on: bool) -> void:
 	if not on:
 		main.help_button.offset_top -= TOUCH_HEIGHT + MARGIN
 		main.help_button.offset_bottom -= TOUCH_HEIGHT + MARGIN
+	# Undo shares its corner with a run's map: a run has no undo.
+	_place_in_corner(main.undo_button, main, Control.PRESET_TOP_RIGHT)
 	row.columns = 4 if on else 3
 	row.size_flags_horizontal = Control.SIZE_FILL
 	row.add_theme_constant_override("h_separation", 6 if on else 10)

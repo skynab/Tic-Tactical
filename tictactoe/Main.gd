@@ -139,12 +139,25 @@ var _remote_bonus_indices: Variant = null
 var arrows_end_turn := true
 
 # ---- Computer opponent ----
-# Who plays O. Opponent.HUMAN is hot-seat play; the others hand O to AIPlayer
-# at that difficulty (the ids match AIPlayer.EASY / MEDIUM / HARD). Picked in
+# Who you're playing. Opponent.HUMAN is hot-seat play; the others hand the other
+# side to AIPlayer at that difficulty (the ids match AIPlayer.EASY / MEDIUM / HARD). Picked in
 # the New Game dialog, and set per round during a run. Ignored in networked
 # games, where O is always the remote player.
 enum Opponent { HUMAN = 0, EASY = 1, MEDIUM = 2, HARD = 3 }
 const AI_SIDE := 2
+# The side the computer plays: AI_SIDE in a run, and whichever you don't in free
+# play.
+var ai_side := AI_SIDE
+# Free play's settings for who's who: the side you play against the computer,
+# and the side that goes first. TAKE_TURNS swaps after every finished game.
+const TAKE_TURNS := 0
+var your_side := 1
+var starter := 1
+# The side that went first in this game, and that TAKE_TURNS has go first next.
+var first_player := 1
+var _next_first := 1
+var side_option: OptionButton
+var starter_option: OptionButton
 var ai_level: int = Opponent.HUMAN
 # Seconds the computer "thinks" before moving, so its move doesn't land the
 # same frame as yours. The tests set this to 0, which makes it reply
@@ -222,6 +235,10 @@ var _preview_dir := ""
 var _finger_lifted := false
 var help_button: Button
 var sound_button: Button
+var undo_button: Button
+# The positions Undo goes back to, the latest last (see remember_position).
+var _undo: Array = []
+var tutorial: Tutorial
 
 var cells: Array = []
 var status_label: Label
@@ -371,6 +388,11 @@ func _ready() -> void:
 	help_button = $VBox/ButtonRow/HelpButton
 	help_button.pressed.connect(func(): run_mode.show_help())
 	_on_sound_toggled(sound_button.button_pressed)
+	undo_button = $VBox/ButtonRow/UndoButton
+	undo_button.pressed.connect(_on_undo_pressed)
+	tutorial = Tutorial.new()
+	add_child(tutorial)
+	tutorial.setup(self)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
@@ -417,6 +439,15 @@ func _ready() -> void:
 	opponent_option.add_item("Computer: Medium", Opponent.MEDIUM)
 	opponent_option.add_item("Computer: Hard", Opponent.HARD)
 	opponent_option.select(opponent_option.get_item_index(ai_level))
+	side_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow/SideOption
+	starter_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow/StarterOption
+	for option in [side_option, starter_option]:
+		option.clear()
+		option.add_item("X", 1)
+		option.add_item("O", 2)
+	starter_option.add_item("Take turns", TAKE_TURNS)
+	side_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
+	starter_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 
 	points_row = $VBox/PointsRow
 	points_label_x = $VBox/PointsRow/PointsX
@@ -541,6 +572,7 @@ func _ready() -> void:
 
 	# Opened from a shared link: go straight to that game.
 	_open_page_link()
+	tutorial.offer.call_deferred()
 	SessionLink.on_page_code_changed(_open_page_link)
 
 # Godot's built-in font has no arrows, stars, hearts or ticks. On a desktop it
@@ -673,6 +705,8 @@ func _rebuild_patterns() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_cell_pressed(index: int) -> void:
+	if tutorial.blocks_cell(index):
+		return
 	# A run's item waiting for a target takes the click instead of a placement.
 	if run_mode.take_click(index):
 		return
@@ -710,6 +744,7 @@ func _on_cell_pressed(index: int) -> void:
 			if int(drop.get("to", 0)) < 0:
 				board_fx.play_failed_drop(board, clicked, drop["path"], current_player)
 		return
+	remember_position()
 	var before: Array = board.duplicate()
 	run_mode.note_placement(index, current_player)
 	# In Notakto everyone's mark is the same X.
@@ -743,6 +778,7 @@ func _on_cell_pressed(index: int) -> void:
 	# second mark) keeps the turn going.
 	_resolve_board(not run_mode.use_extra_placement(current_player))
 	_save_online_game()
+	tutorial.on_moved()
 
 # ---------------------------------------------------------------------------
 # Resolution & scoring
@@ -798,7 +834,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	notes.append_array(run_mode.after_scoring(mover, points_before, by_shift))
 	# The computer replies within half a second, so its move adds to the note
 	# rather than wiping what you just scored before you can read it.
-	var replying: bool = mover == AI_SIDE and ai_level != Opponent.HUMAN and not multiplayer_enabled
+	var replying: bool = mover == ai_side and ai_level != Opponent.HUMAN and not multiplayer_enabled
 	if (replying or _keep_note) and last_score_note != "":
 		notes.push_front(last_score_note)
 	_keep_note = false
@@ -850,6 +886,8 @@ func _end_round(winner: int) -> void:
 		scores["draw"] += 1
 	else:
 		scores[winner] += 1
+	if not run_mode.is_active() and not multiplayer_enabled:
+		_next_first = 3 - first_player
 	_show_scores()
 	_show_round_result(winner)
 	# A run records the round; its result screen follows.
@@ -884,7 +922,7 @@ func _show_round_result(winner: int) -> void:
 # Pieces that slide off the edge are removed. Uses the current player's
 # arrow budget.
 func _on_shift(direction: String) -> void:
-	if game_over:
+	if game_over or tutorial.blocks_shift(direction):
 		return
 	# A run's Nudge, with its cell picked, takes the press: just that row or
 	# column slides, and no arrow is spent.
@@ -901,6 +939,7 @@ func _on_shift(direction: String) -> void:
 			return
 		Multiplayer.send({"t": "shift", "d": direction, "g": mp_game})
 
+	remember_position()
 	run_mode.on_shift(current_player)
 	shifts_left[current_player] -= 1
 
@@ -915,6 +954,7 @@ func _on_shift(direction: String) -> void:
 	# only ends the turn when the "arrows end turn" rule is on.
 	_resolve_board(arrows_end_turn, true)
 	_save_online_game()
+	tutorial.on_moved()
 
 # Slide the marks one cell in `direction` and show it: an arrow press, a Quake
 # when `quake`, or a Nudge's one row or column through `only_cell`.
@@ -1015,12 +1055,13 @@ func _is_ai_turn() -> bool:
 		ai_level != Opponent.HUMAN
 		and not multiplayer_enabled
 		and not game_over
-		and current_player == AI_SIDE)
+		and current_player == ai_side)
 
 # If the computer is on move, have it move: after `ai_move_delay` seconds, or
 # right away when the delay is 0.
 func _maybe_schedule_ai() -> void:
-	if not _is_ai_turn():
+	# The tutorial makes the other side's moves itself.
+	if not _is_ai_turn() or tutorial.active:
 		return
 	_ai_token += 1
 	var token := _ai_token
@@ -1092,7 +1133,7 @@ func _ai_state(armed: Array) -> Dictionary:
 		"round_points": round_points,
 		"points_mode": win_mode == WinMode.POINTS,
 		"target": points_target,
-		"player": AI_SIDE,
+		"player": ai_side,
 		"shifts_left": shifts_left,
 		"arrows_end_turn": arrows_end_turn,
 		"difficulty": ai_level,
@@ -1134,7 +1175,89 @@ func _capture_settings() -> Dictionary:
 		"tiles": tile_counts.duplicate(),
 		"powers": powers.duplicate(),
 		"ai_level": ai_level,
+		"your_side": your_side,
+		"starter": starter,
 	}
+
+# ---------------------------------------------------------------------------
+# Undo
+# ---------------------------------------------------------------------------
+#
+# Free play only: a run is played for keeps, and an online game is someone
+# else's too. Against the computer it goes back to before your last move, which
+# takes its reply back as well.
+
+# Everything about the game on the board that a move can change.
+func _position() -> Dictionary:
+	return {
+		"board": board,
+		"tiles": tiles,
+		"stars": bonus_armed,
+		"player": current_player,
+		"over": game_over,
+		"winner": round_winner,
+		"note": last_score_note,
+		"shifts": shifts_left,
+		"points": round_points,
+		"claimed": claimed_patterns,
+		"scores": scores,
+		"next_first": _next_first,
+		"powers": run_mode.power_state(),
+		# So that the same move gets the same answer.
+		"dice": ai_rng.state,
+	}.duplicate(true)
+
+# Put back what _position gave, for a game with the same settings.
+func _restore_position(at: Dictionary) -> void:
+	# Whatever the computer was about to do, or the board was still showing, is off.
+	_ai_token += 1
+	run_mode._cancel_targeting()
+	board_fx.clear()
+	_pending_notes.clear()
+	tiles = at["tiles"]
+	board = at["board"]
+	bonus_armed = at["stars"]
+	current_player = at["player"]
+	game_over = at["over"]
+	round_winner = at["winner"]
+	last_score_note = at["note"]
+	shifts_left = at["shifts"]
+	round_points = at["points"]
+	scores = at["scores"]
+	_next_first = at["next_first"]
+	ai_rng.state = at["dice"]
+	run_mode.restore_power_state(at["powers"])
+	# This starts the claims afresh, so they come after it.
+	_rebuild_patterns()
+	claimed_patterns = at["claimed"]
+	_apply_tile_visuals()
+	_refresh_cells()
+	_refresh_bonus_icons()
+	_show_scores()
+	if game_over:
+		_show_round_result(round_winner)
+		return
+	_update_status()
+	_update_shift_ui()
+	_update_points_ui()
+	_refresh_turn_indicator()
+
+# Called just before a move changes anything, so Undo can come back to here.
+# The computer's own moves aren't places to come back to.
+func remember_position() -> void:
+	if run_mode.is_active() or multiplayer_enabled or tutorial.active or _is_ai_turn():
+		return
+	_undo.append(_position())
+
+func _on_undo_pressed() -> void:
+	if _undo.is_empty() or run_mode.is_active() or multiplayer_enabled or tutorial.active:
+		return
+	_restore_position(_undo.pop_back())
+	_refresh_undo()
+
+func _refresh_undo() -> void:
+	undo_button.visible = not (run_mode.is_active() or multiplayer_enabled or tutorial.active)
+	undo_button.disabled = _undo.is_empty()
 
 # Start Game in the New Game dialog: play it, and remember it for next time.
 # An online game isn't remembered, since it's never against the computer.
@@ -1157,7 +1280,8 @@ func _restore_free_play() -> void:
 			settings[key] = saved[key]
 	settings["pattern_config"] = _sanitize_pattern_config(settings["pattern_config"])
 	var options := {"grid_mode": grid_size_option, "bonus_mode": bonus_option,
-		"win_mode": win_mode_option, "ai_level": opponent_option}
+		"win_mode": win_mode_option, "ai_level": opponent_option,
+		"your_side": side_option, "starter": starter_option}
 	for key in options:
 		if options[key].get_item_index(settings[key]) < 0:
 			settings[key] = get(key)
@@ -1172,7 +1296,7 @@ func _apply_settings(settings: Dictionary) -> void:
 	_on_restart_pressed()
 
 # Show `settings` on the dialog's controls, without starting anything. The
-# opponent stays as it is if they don't name one.
+# opponent, and who plays what, stay as they are if they don't say.
 func _fill_dialog(settings: Dictionary) -> void:
 	_filling_dialog = true
 	_arrows_aside = -1
@@ -1195,6 +1319,10 @@ func _fill_dialog(settings: Dictionary) -> void:
 	_show_powers(settings.get("powers", {}))
 	if settings.has("ai_level"):
 		opponent_option.select(opponent_option.get_item_index(int(settings["ai_level"])))
+	if settings.has("your_side"):
+		side_option.select(maxi(0, side_option.get_item_index(int(settings["your_side"]))))
+	if settings.has("starter"):
+		starter_option.select(maxi(0, starter_option.get_item_index(int(settings["starter"]))))
 	_refresh_mnk_row_visibility()
 	_filling_dialog = false
 	_refresh_win_rule_visibility()
@@ -1242,7 +1370,7 @@ func player_name(player: int) -> String:
 	if multiplayer_enabled:
 		return "You" if player == my_side else "Player %d" % player
 	if ai_level != Opponent.HUMAN:
-		return "CPU" if player == AI_SIDE else "You"
+		return "CPU" if player == ai_side else "You"
 	return "Player %d" % player
 
 # Work out which Notakto boards are dead, and close and dim them.
@@ -1441,9 +1569,19 @@ func _on_restart_pressed() -> void:
 	# anything a run round left over from it (an item, an extra placement,
 	# a rival's or boss rule's count).
 	_ai_token += 1
+	_undo.clear()
+	# In a run you're X and go first, and online the host is and does.
+	if run_mode.is_active() or multiplayer_enabled:
+		ai_side = AI_SIDE
+		first_player = 1
+	else:
+		your_side = int(side_option.get_selected_id())
+		starter = int(starter_option.get_selected_id())
+		ai_side = 3 - your_side
+		first_player = _next_first if starter == TAKE_TURNS else starter
 	run_mode.reset_round_state()
 
-	current_player = 1
+	current_player = first_player
 	game_over = false
 	round_winner = 0
 	_update_shift_ui()
@@ -1588,8 +1726,12 @@ func _refresh_win_rule_visibility() -> void:
 	points_target_spin.visible = not notakto
 	notakto_boards_label.visible = notakto
 	notakto_boards_spin.visible = notakto
-	$ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow/OpponentLabel.text = \
-		"Opponent (goes second):" if notakto else "Opponent (plays O):"
+	# You only pick a side against the computer. In Notakto both sides play X.
+	for option in [side_option, starter_option]:
+		option.set_item_text(0, "Player 1" if notakto else "X")
+		option.set_item_text(1, "Player 2" if notakto else "O")
+	side_option.disabled = multiplayer_enabled or opponent_option.get_selected_id() == Opponent.HUMAN
+	starter_option.disabled = multiplayer_enabled
 	_refresh_rule_locks()
 	if pattern_warn_label != null:
 		pattern_warn_label.text = _win_rule_warning()
@@ -1660,7 +1802,8 @@ func _win_rule_warning() -> String:
 		return ""
 	if _dialog_is_notakto():
 		# Solved, without arrows: with an even number of boards, going second wins.
-		if int(shift_limit_spin.value) == 0 and int(notakto_boards_spin.value) == 2 and opponent_option.get_selected_id() == Opponent.HARD:
+		if int(shift_limit_spin.value) == 0 and int(notakto_boards_spin.value) == 2 and opponent_option.get_selected_id() == Opponent.HARD \
+				and starter_option.get_selected_id() == side_option.get_selected_id():
 			return "On two boards whoever goes second can always win, and that's the computer. On Hard, it will."
 		return ""
 	# Warn against the dimensions the dialog will actually apply, not the
@@ -2154,7 +2297,7 @@ func _refresh_turn_indicator() -> void:
 	elif multiplayer_enabled:
 		_label_turn_chips("X (You)" if my_side == 1 else "X", "O (You)" if my_side == 2 else "O")
 	elif ai_level != Opponent.HUMAN:
-		_label_turn_chips("X (You)", "O (CPU)")
+		_label_turn_chips("X (CPU)" if ai_side == 1 else "X (You)", "O (CPU)" if ai_side == 2 else "O (You)")
 	else:
 		_label_turn_chips("X", "O")
 
@@ -2246,6 +2389,9 @@ func _update_shift_ui() -> void:
 		shift_right_button.disabled = disabled
 	# A run's item bar follows the same turn changes as the arrows.
 	run_mode.update_items_ui()
+	_refresh_undo()
+	# In the tutorial, only what it asks for is open.
+	tutorial.sync_controls()
 	# And the arrow preview follows the board.
 	_refresh_preview()
 
@@ -2278,6 +2424,7 @@ func _open_page_link() -> void:
 		SessionLink.set_page_code("")
 		_show_hint("Finish or abandon your run before joining an online game.")
 		return
+	tutorial.stop()
 	mp_toggle.button_pressed = true
 	_join_room(code)
 
@@ -2602,13 +2749,14 @@ func _update_mp_ui() -> void:
 		return
 	var plugin_ok: bool = Multiplayer.is_relay_configured()
 	var in_lobby: bool = multiplayer_enabled or Multiplayer.is_busy()
+	var teaching := tutorial.active
 	var run_active := run_mode.is_active()
 	# Multiplayer is off-limits during a run, so its controls step aside and
 	# leave the room to the run bar.
 	_refresh_mp_section()
 	# A run is single-player, so hosting or joining waits until it's over.
-	mp_host_button.disabled = (not plugin_ok) or in_lobby or run_active
-	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active
+	mp_host_button.disabled = (not plugin_ok) or in_lobby or run_active or teaching
+	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active or teaching
 	mp_lobby_edit.editable = not in_lobby
 	mp_leave_button.disabled = not in_lobby
 	mp_copy_button.disabled = not Multiplayer.is_in_room()
@@ -2628,6 +2776,6 @@ func _update_mp_ui() -> void:
 	# A connected game is always two people, so the opponent can't be changed.
 	if opponent_option != null:
 		opponent_option.disabled = multiplayer_enabled
-	%RestartButton.disabled = client_locked or run_active
-	%ResetScoresButton.disabled = client_locked or run_active
+	%RestartButton.disabled = client_locked or run_active or teaching
+	%ResetScoresButton.disabled = client_locked or run_active or teaching
 	run_mode.update_run_button(in_lobby)
