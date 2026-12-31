@@ -3424,6 +3424,7 @@ func test_no_undo_in_a_run_or_online(root: Window) -> void:
 	host._on_cell_pressed(host.board.find(0))
 	_expect_false(host.undo_button.visible, "nor has an online game")
 	_expect_true(host._undo.is_empty(), "which remembers nothing either")
+	_disconnect(host)
 	_free_main(root, host)
 
 func test_the_tutorial(root: Window) -> void:
