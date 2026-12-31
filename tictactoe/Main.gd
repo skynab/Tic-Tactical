@@ -158,6 +158,11 @@ const SYMBOL_FONT: Font = preload("res://fonts/DejaVuSans.ttf")
 # Bumped whenever a pending computer move should be dropped (New Game, a run
 # starting or ending), so a timer from the old board can't move on the new one.
 var _ai_token := 0
+# How long the computer thinks at a stretch before letting the game draw a
+# frame, in milliseconds: most of a frame at 60 a second. And when it started
+# this stretch.
+var ai_think_ms := 12
+var _ai_think_from := 0
 # True while the computer's own move is being applied, which is what lets it
 # past the "not your turn" gate in _on_cell_pressed and _on_shift.
 var _ai_acting := false
@@ -1022,11 +1027,13 @@ func _maybe_schedule_ai() -> void:
 	if ai_move_delay <= 0.0 or not is_inside_tree():
 		_take_ai_turn(token)
 	else:
-		get_tree().create_timer(ai_move_delay).timeout.connect(_take_ai_turn.bind(token))
+		get_tree().create_timer(ai_move_delay).timeout.connect(_take_ai_turn.bind(token, _ai_pause.bind(token)))
 
 # Ask AIPlayer for a move and play it through the normal handlers. `token`
-# drops a move scheduled for a board that has since been replaced.
-func _take_ai_turn(token: int) -> void:
+# drops a move scheduled for a board that has since been replaced. With a
+# `pause` (see AIPlayer.think_move) the thinking is spread over as many frames
+# as it needs; without one it's all done before this returns.
+func _take_ai_turn(token: int, pause := Callable()) -> void:
 	if token != _ai_token or not _is_ai_turn():
 		return
 	var armed: Array = []
@@ -1034,15 +1041,21 @@ func _take_ai_turn(token: int) -> void:
 		if bonus_armed[idx]:
 			armed.append(int(idx))
 	var state := _ai_state(armed)
+	_ai_think_from = Time.get_ticks_msec()
 	# In a run the round's rival may move in the computer's place (the
 	# Twins' random second mark) or change the move it picks (the Mirror).
 	var move: Dictionary = run_mode.rival_move()
-	if move.is_empty() and run_mode.ai_use_item(state):
+	if move.is_empty() and await run_mode.ai_use_item(state, pause):
+		return
+	# The board may have been replaced while it thought.
+	if token != _ai_token:
 		return
 	if move.is_empty():
 		move = run_mode.ai_planned_move()
 	if move.is_empty():
-		move = AIPlayer.choose_move(state, ai_rng)
+		move = await AIPlayer.think_move(state, ai_rng, pause)
+	if token != _ai_token:
+		return
 	move = run_mode.adjust_ai_move(state, move)
 	if move.is_empty():
 		return
@@ -1056,6 +1069,16 @@ func _take_ai_turn(token: int) -> void:
 		_:
 			_on_cell_pressed(int(move["index"]))
 	_ai_acting = false
+
+# The computer's breather while it thinks: waits for the next frame once it has
+# thought for ai_think_ms. False when the move is no longer wanted.
+func _ai_pause(token: int) -> bool:
+	if Time.get_ticks_msec() - _ai_think_from >= ai_think_ms:
+		if not is_inside_tree():
+			return false
+		await get_tree().process_frame
+		_ai_think_from = Time.get_ticks_msec()
+	return token == _ai_token and _is_ai_turn()
 
 # What AIPlayer is told about the round, with a run round's rival and boss
 # rule.

@@ -106,8 +106,19 @@ const DEEP_WORK_LIMIT := 40000
 # {"type": "steal", "index": int}, or {} when there is no legal move. `rng` supplies the noise, so a seeded RNG
 # makes the AI repeatable.
 static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	# Without a pause it never waits, so the answer comes straight back. It
+	# goes through a Callable because GDScript won't call a function with an
+	# `await` in it any other way unless this one waits too.
+	return think_move.call(state, rng, Callable())
+
+# choose_move, but a big board can take seconds to think about, so this stops
+# for breath: `pause` is awaited between one candidate and the next, and can
+# let the game draw a frame. It returns false to give up (the board has been
+# replaced), and then the answer is {}. The answer is otherwise the same as
+# choose_move's.
+static func think_move(state: Dictionary, rng: RandomNumberGenerator, pause: Callable) -> Dictionary:
 	if int(state.get("notakto_boards", 0)) > 0:
-		return NotaktoAI.choose_move(state, rng)
+		return await NotaktoAI.think_move(state, rng, pause)
 	var moves := legal_moves(state)
 	if moves.is_empty():
 		return {}
@@ -120,6 +131,8 @@ static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictio
 	var best_move: Dictionary = {}
 	var best_score := -INF
 	for move in moves:
+		if pause.is_valid() and not await pause.call():
+			return {}
 		var score := score_move(state, move, profile, watching, deep)
 		score += rng.randf_range(-1.0, 1.0) * float(profile["noise"])
 		if score > best_score:
@@ -154,7 +167,10 @@ const ITEM_PLAY_OUT_CELLS := 64
 #
 # Each use is played out on a copy of the round, then judged by the best move
 # it leaves; it has to beat the best move without it by ITEM_COST.
-static func choose_item(state: Dictionary, items: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+#
+# `pause` is as in think_move; without one the answer comes straight back.
+static func think_item(
+		state: Dictionary, items: Dictionary, rng: RandomNumberGenerator, pause: Callable) -> Dictionary:
 	var difficulty := int(state.get("difficulty", MEDIUM))
 	if items.is_empty() or rng.randf() >= float(ITEM_CHANCE.get(difficulty, 1.0)):
 		return {}
@@ -164,13 +180,15 @@ static func choose_item(state: Dictionary, items: Dictionary, rng: RandomNumberG
 	var me := int(state["player"])
 	var huge := (state["board"] as Array).size() > ITEM_PLAY_OUT_CELLS
 	var without := potential(state["board"], state["patterns"], state["claimed"], me) if huge \
-		else _best_value(state, profile, not big)
+		else await _best_value(state, profile, not big, pause)
 	if without >= WIN_SCORE:
 		return {}
 	var looks: Array = []
 	var uses := _item_uses(state, items)
 	var most := maxi(12, ITEM_WORK / maxi(1, patterns))
 	for n in range(mini(most, uses.size())):
+		if pause.is_valid() and not await pause.call():
+			return {}
 		if uses.size() > most:
 			var pick := rng.randi_range(n, uses.size() - 1)
 			var swapped: Dictionary = uses[n]
@@ -190,11 +208,17 @@ static func choose_item(state: Dictionary, items: Dictionary, rng: RandomNumberG
 	var best: Dictionary = {}
 	var best_value := without + ITEM_COST
 	for entry in looks.slice(0, ITEM_SHORTLIST_BIG if big else ITEM_SHORTLIST):
-		var value: float = entry["look"] if huge \
-			else entry["banked"] + _best_value(entry["state"], profile, not big)
+		if pause.is_valid() and not await pause.call():
+			return {}
+		var value: float = entry["look"]
+		if not huge:
+			value = entry["banked"] + await _best_value(entry["state"], profile, not big, pause)
 		if value > best_value:
 			best_value = value
 			best = entry["use"]
+	# The last look may have been cut short.
+	if pause.is_valid() and not await pause.call():
+		return {}
 	return best
 
 # Points the player has gained on their opponent between two states, as a score.
@@ -206,9 +230,13 @@ static func _banked(before: Dictionary, after: Dictionary) -> float:
 		gain += points if player == me else -points
 	return float(gain) * POINT_WEIGHT
 
-static func _best_value(state: Dictionary, profile: Dictionary, deep: bool) -> float:
+# The score of the best move there is. Cut short, it means nothing: whoever asked
+# has to ask `pause` again before using it.
+static func _best_value(state: Dictionary, profile: Dictionary, deep: bool, pause: Callable) -> float:
 	var best := -INF
 	for move in legal_moves(state):
+		if pause.is_valid() and not await pause.call():
+			return 0.0
 		best = maxf(best, score_move(state, move, profile, true, deep))
 	return best if best > -INF else 0.0
 

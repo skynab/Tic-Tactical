@@ -1756,12 +1756,12 @@ var _ai_plan := -1
 
 # Have the computer use one of its free-play items, if one would help. It's
 # still its turn afterwards, so it gets to think again: about another item, or
-# its move.
-func ai_use_item(state: Dictionary) -> bool:
+# its move. `pause` is as in AIPlayer.think_move.
+func ai_use_item(state: Dictionary, pause: Callable) -> bool:
 	# Half way through a double turn, just finish it.
 	if run != null or _extra_placements > 0:
 		return false
-	var use := AIPlayer.choose_item(state, _items_of(main.current_player), main.ai_rng)
+	var use := await AIPlayer.think_item(state, _items_of(main.current_player), main.ai_rng, pause)
 	if use.is_empty():
 		return false
 	var id := String(use["id"])

@@ -48,7 +48,9 @@ static var _guessed := false
 # Pick a move. Of the `state` AIPlayer.choose_move takes, this needs "board",
 # "notakto_boards" and "difficulty", and with arrows "player", "shifts_left" and
 # "arrows_end_turn". Returns a placement, a shift, or {} if there's no move.
-static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+#
+# `pause` is as in AIPlayer.think_move.
+static func think_move(state: Dictionary, rng: RandomNumberGenerator, pause: Callable) -> Dictionary:
 	var boards := int(state["notakto_boards"])
 	var masks := board_masks(state["board"], boards)
 	var moves := _moves(masks)
@@ -69,15 +71,23 @@ static func choose_move(state: Dictionary, rng: RandomNumberGenerator) -> Dictio
 	if rng.randf() >= float(PERFECT.get(int(state.get("difficulty", AIPlayer.MEDIUM)), 1.0)):
 		return _place(safe, boards, rng)
 	if mine > 0 or theirs > 0:
-		return _place(_best_with_arrows(masks, safe, mine, theirs,
-			bool(state.get("arrows_end_turn", true))), boards, rng)
-	var winning := _winning_moves(masks)
+		var best: Array = await _best_with_arrows(masks, safe, mine, theirs,
+			bool(state.get("arrows_end_turn", true)), pause)
+		return {} if best.is_empty() else _place(best, boards, rng)
+	var winning: Array = []
+	for move in _moves(masks):
+		if pause.is_valid() and not await pause.call():
+			return {}
+		if not mover_wins(_after(masks, move)):
+			winning.append(move)
 	if not winning.is_empty():
 		return _place(winning, boards, rng)
 	# Lost against perfect play, so leave as few right answers as possible.
 	var fewest := 1 << 30
 	var hardest: Array = []
 	for move in safe:
+		if pause.is_valid() and not await pause.call():
+			return {}
 		var answers := _winning_moves(_after(masks, move)).size()
 		if answers < fewest:
 			fewest = answers
@@ -106,8 +116,9 @@ static func mover_wins(masks: Array) -> bool:
 # The moves of `safe` to choose from when there are arrows left. Looks one move
 # further ahead at a time until it has seen to the end or done enough work, and
 # keeps the moves that still look won. If none do in the end, it takes those that
-# held out longest.
-static func _best_with_arrows(masks: Array, safe: Array, mine: int, theirs: int, ends_turn: bool) -> Array:
+# held out longest. Returns [] if `pause` gives up.
+static func _best_with_arrows(
+		masks: Array, safe: Array, mine: int, theirs: int, ends_turn: bool, pause: Callable) -> Array:
 	if _solved_arrows.size() > REMEMBER:
 		_solved_arrows.clear()
 	_work = WORK
@@ -119,6 +130,8 @@ static func _best_with_arrows(masks: Array, safe: Array, mine: int, theirs: int,
 		var winning: Array = []
 		var certain: Array = []
 		for move in safe:
+			if pause.is_valid() and not await pause.call():
+				return []
 			var before := _guessed
 			_guessed = false
 			if _wins_by(masks, move, mine, theirs, ends_turn, depth):

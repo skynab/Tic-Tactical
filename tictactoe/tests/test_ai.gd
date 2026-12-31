@@ -47,6 +47,8 @@ func run_all() -> Array:
 	test_notakto_moves_are_legal()
 	test_notakto_arrows_match_brute_force()
 	test_notakto_plays_out_with_arrows()
+	test_pausing_does_not_change_the_answer()
+	test_giving_up_part_way()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -575,3 +577,46 @@ func _expect_true(value: bool, msg: String) -> void:
 func _expect_false(value: bool, msg: String) -> void:
 	if value:
 		failures.append("%s (expected false)" % msg)
+
+# A mid-game board for each way of thinking: AIPlayer's and Notakto's, with and
+# without arrows.
+func _thinking_states() -> Array:
+	var arrows := _state([1, 0, 0, 0, 2, 0, 0, 0, 1], AIPlayer.HARD)
+	arrows["shifts_left"] = {1: 2, 2: 2}
+	var notakto := {"board": [1, 0, 0, 0, 0, 0, 0, 0, 0], "notakto_boards": 1, "player": 2,
+		"difficulty": AIPlayer.HARD, "shifts_left": {1: 0, 2: 0}, "arrows_end_turn": true}
+	var sliding := notakto.duplicate()
+	sliding["shifts_left"] = {1: 1, 2: 1}
+	return [arrows, notakto, sliding]
+
+func test_pausing_does_not_change_the_answer() -> void:
+	var pauses := [0]
+	var pause := func() -> bool:
+		pauses[0] += 1
+		return true
+	for state in _thinking_states():
+		for s in SEEDS:
+			var before: int = pauses[0]
+			_expect_eq(AIPlayer.think_move.call(state, _rng(s), pause), AIPlayer.choose_move(state, _rng(s)),
+				"seed %d: pausing shouldn't change the move" % s)
+			_expect_true(pauses[0] > before, "it should have paused")
+	var items := {"eraser": 1, "convert": 1, "double_move": 1}
+	var state: Dictionary = _thinking_states()[0]
+	for s in SEEDS:
+		_expect_eq(AIPlayer.think_item.call(state, items, _rng(s), pause),
+			AIPlayer.think_item.call(state, items, _rng(s), Callable()),
+			"seed %d: pausing shouldn't change the item" % s)
+
+# Told to stop at any pause, it has no move and no item.
+func test_giving_up_part_way() -> void:
+	for at in [1, 2, 4]:
+		var left := [0]
+		var pause := func() -> bool:
+			left[0] -= 1
+			return left[0] > 0
+		for state in _thinking_states():
+			left[0] = at
+			_expect_eq(AIPlayer.think_move.call(state, _rng(1), pause), {}, "given up at pause %d" % at)
+		left[0] = at
+		_expect_eq(AIPlayer.think_item.call(_thinking_states()[0], {"convert": 1}, _rng(1), pause), {},
+			"no item when given up at pause %d" % at)

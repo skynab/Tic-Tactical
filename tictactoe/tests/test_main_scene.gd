@@ -150,6 +150,8 @@ func run_all(root: Window) -> Array:
 	test_presets_set_up_their_games(root)
 	test_preset_follows_the_controls(root)
 	test_presets_play_to_a_finish(root)
+	test_thinking_is_spread_over_frames(root)
+	test_new_game_while_thinking(root)
 	test_the_donut_has_a_hole(root)
 	test_gold_pays_extra(root)
 	test_traps_go_off_once(root)
@@ -3256,6 +3258,40 @@ func test_preset_follows_the_controls(root: Window) -> void:
 	main.config_dialog.canceled.emit()
 	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic",
 		"cancelling goes back to the game being played")
+	_free_main(root, main)
+
+# A game where the computer is on move and stops for a frame at every chance.
+func _make_thinking_main(root: Window) -> Node:
+	var main := _make_main(root)
+	_select_opponent(main, main.Opponent.HARD)
+	main.ai_move_delay = 60.0
+	main.ai_think_ms = 0
+	main._on_cell_pressed(4)
+	main._take_ai_turn(main._ai_token, main._ai_pause.bind(main._ai_token))
+	return main
+
+func test_thinking_is_spread_over_frames(root: Window) -> void:
+	var main := _make_thinking_main(root)
+	_expect_eq(main.board.count(2), 0, "it should still be thinking")
+	main._on_cell_pressed(0)
+	_expect_eq(main.board[0], 0, "and it's still not your turn")
+	var frames := 0
+	while main.board.count(2) == 0 and frames < 100:
+		main.get_tree().process_frame.emit()
+		frames += 1
+	_expect_true(frames > 1, "it should take a few frames")
+	_expect_eq(main.board.count(2), 1, "then it plays its one mark")
+	_expect_eq(main.current_player, 1, "and it's your turn")
+	_free_main(root, main)
+
+func test_new_game_while_thinking(root: Window) -> void:
+	var main := _make_thinking_main(root)
+	main.get_tree().process_frame.emit()
+	main._on_restart_pressed()
+	for frame in range(100):
+		main.get_tree().process_frame.emit()
+	_expect_eq(main.board.count(0), main.board.size(), "the old game's move shouldn't land on the new board")
+	_expect_eq(main.current_player, 1, "and X still goes first")
 	_free_main(root, main)
 
 # Two computers play each preset out: every one has to reach a result.
