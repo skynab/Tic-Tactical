@@ -66,10 +66,12 @@ var puzzles: Array = []
 # Whether to show a run's info on the board screen: "show", "hide", or "" to
 # show it wherever there's room.
 var run_info: String = ""
-# Whether the game's sounds are on.
 # One of Lang.LANGUAGES, or "" to go by the device.
 var language: String = ""
+# Whether the sound effects are on, as `music` is for the music, and whether the
+# speaker button has silenced both.
 var sound: bool = true
+var muted: bool = false
 # The Settings screen's choices (ANIMATIONS and PAUSES).
 var volume: float = 1.0
 var music: bool = true
@@ -131,6 +133,12 @@ static func open(file: String = "") -> Profile:
 	if not Lang.LANGUAGES.has(profile.language):
 		profile.language = ""
 	profile.sound = bool(cfg.get_value(SECTION, "sound", true))
+	if cfg.has_section_key(SECTION, "muted"):
+		profile.muted = bool(cfg.get_value(SECTION, "muted"))
+	elif not profile.sound:
+		# From when "sound" was the speaker, which silenced the music too.
+		profile.muted = true
+		profile.sound = true
 	profile.volume = clampf(float(cfg.get_value(SECTION, "volume", 1.0)), 0.0, 1.0)
 	profile.music = bool(cfg.get_value(SECTION, "music", true))
 	profile.music_volume = clampf(float(cfg.get_value(SECTION, "music_volume", 0.7)), 0.0, 1.0)
@@ -168,6 +176,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "run_info", run_info)
 	cfg.set_value(SECTION, "language", language)
 	cfg.set_value(SECTION, "sound", sound)
+	cfg.set_value(SECTION, "muted", muted)
 	cfg.set_value(SECTION, "volume", volume)
 	cfg.set_value(SECTION, "music", music)
 	cfg.set_value(SECTION, "music_volume", music_volume)

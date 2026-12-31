@@ -106,7 +106,7 @@ const SOUND_RATE := 22050
 const SOUND_VOLUME_DB := -9.0
 
 var main: Main
-# The Sound button's setting. Nothing plays in a headless run (the tests)
+# Whether the effects are on (see Main.apply_sound). Nothing plays in a headless run (the tests)
 # whatever it says.
 var sound_on := true
 var _can_play := true

@@ -220,7 +220,6 @@ func setup(board_owner: Main) -> void:
 	run_start_dialog = $RunStartDialog
 	run_intro_label = $RunStartDialog/RunStartBox/RunIntroLabel
 	profile = Profile.open()
-	main.sound_button.button_pressed = profile.sound
 	main.size_button.set_pressed_no_signal(profile.big_board)
 	run_character_option = $RunStartDialog/RunStartBox/RunCharacterRow/RunCharacterOption
 	run_character_text = $RunStartDialog/RunStartBox/RunCharacterText

@@ -80,6 +80,7 @@ func run_all(root: Window) -> Array:
 	test_preview_hides_fogged_marks(root)
 	test_rules_and_items_animate(root)
 	test_sound_button(root)
+	test_effects_and_music_are_separate(root)
 	test_music_follows_the_game(root)
 	test_phone_buzzes(root)
 	test_switching_language(root)
@@ -378,7 +379,6 @@ func test_points_mode_wins_on_target(root: Window) -> void:
 	_expect_eq(main.scores[1], 1, "X should have taken the round on points")
 	_free_main(root, main)
 
-# O holds a square on a full board, X's arrow pushes half of it off, and O fills
 # Godot ignores the window's X while an exclusive dialog is open. Ours aren't,
 # and still keep clicks off the game behind them.
 func test_dialogs_let_the_window_close(root: Window) -> void:
@@ -405,6 +405,7 @@ func test_dialogs_let_the_window_close(root: Window) -> void:
 	main.config_dialog.hide()
 	_free_main(root, main)
 
+# O holds a square on a full board, X's arrow pushes half of it off, and O fills
 # it in again. Whether that pays is an option.
 func test_rebuilt_pays_option(root: Window) -> void:
 	for pays in [true, false]:
@@ -1508,7 +1509,7 @@ func test_rules_and_items_animate(root: Window) -> void:
 # Put the profile's settings back as they start out, for the tests that follow.
 func _reset_settings(main: Node) -> void:
 	var fresh := Profile.new()
-	for key in ["language", "sound", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
+	for key in ["language", "sound", "muted", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
 		main.run_mode.profile.set(key, fresh.get(key))
 	main.run_mode.profile.save()
 	main.settings_dialog.apply()
@@ -1524,7 +1525,7 @@ func test_settings_take_effect(root: Window) -> void:
 	dialog.pause_option.item_selected.emit(2)
 	_expect_eq([main.board_fx.pace, main.ai_move_delay], [2.0, 1.2], "Fast animations and a long pause")
 	dialog.sound_check.button_pressed = false
-	_expect_false(main.sound_button.button_pressed, "the sound box works the speaker")
+	_expect_true(main.sound_button.button_pressed, "the speaker stays on for the music")
 	dialog.volume_slider.value = 0.5
 	_expect_eq(main.board_fx.volume, 0.5, "the slider sets the volume")
 	_expect_true(main.board_fx.sound_on, "and turns the sound back on")
@@ -1975,7 +1976,7 @@ func test_sound_button(root: Window) -> void:
 	main.sound_button.button_pressed = false
 	_expect_false(main.board_fx.sound_on, "the Sound button turns it off")
 	_expect_eq(main.sound_button.tooltip_text, "Sound is off", "and says so")
-	_expect_false(Profile.open(main.run_mode.profile.path).sound, "and it stays off next time")
+	_expect_true(Profile.open(main.run_mode.profile.path).muted, "and it stays off next time")
 	main.sound_button.button_pressed = true
 	var before := root.size
 	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
@@ -1990,6 +1991,48 @@ func test_sound_button(root: Window) -> void:
 	for sound in BoardFX.SOUNDS:
 		var stream: AudioStreamWAV = BoardFX.make_sound(sound)
 		_expect_true(stream != null and stream.data.size() > 100, "the %s sound should synthesize" % sound)
+	_free_main(root, main)
+
+func test_effects_and_music_are_separate(root: Window) -> void:
+	var main := _make_main(root)
+	var dialog: SettingsDialog = main.settings_dialog
+	var heard := func() -> Array: return [main.board_fx.sound_on, main.music.is_wanted(), main.sound_button.button_pressed]
+	dialog.open()
+	dialog.sound_check.button_pressed = false
+	_expect_eq(heard.call(), [false, true, true], "music without effects")
+	dialog.sound_check.button_pressed = true
+	dialog.music_check.button_pressed = false
+	_expect_eq(heard.call(), [true, false, true], "effects without music")
+	dialog.hide()
+	# The speaker silences it all, and brings back what there was.
+	main.sound_button.button_pressed = false
+	_expect_eq(heard.call(), [false, false, false], "the speaker turns everything off")
+	main.sound_button.button_pressed = true
+	_expect_eq(heard.call(), [true, false, true], "and only the effects back on")
+	# From silence, Settings turns on just what you tick.
+	main.sound_button.button_pressed = false
+	dialog.open()
+	_expect_eq([dialog.sound_check.button_pressed, dialog.music_check.button_pressed], [false, false], "Settings shows the silence")
+	dialog.music_check.button_pressed = true
+	_expect_eq(heard.call(), [false, true, true], "ticking the music brings back only the music")
+	var saved := Profile.open(main.run_mode.profile.path)
+	_expect_eq([saved.sound, saved.music, saved.muted], [false, true, false], "and that's remembered")
+	dialog.music_check.button_pressed = false
+	_expect_eq(heard.call(), [false, false, false], "with both off the speaker shows it")
+	dialog.hide()
+	main.sound_button.button_pressed = true
+	_expect_eq(heard.call(), [true, true, true], "and then the speaker turns both on")
+	# A profile from when the speaker's setting was the only one for effects.
+	var cfg := ConfigFile.new()
+	cfg.load(main.run_mode.profile.path)
+	cfg.set_value(Profile.SECTION, "sound", false)
+	cfg.erase_section_key(Profile.SECTION, "muted")
+	var old_path := "user://test_old_sound_%d.cfg" % OS.get_process_id()
+	cfg.save(old_path)
+	var old := Profile.open(old_path)
+	_expect_eq([old.muted, old.sound, old.music], [true, true, true], "an old profile with the speaker off is still silent")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(old_path))
+	_reset_settings(main)
 	_free_main(root, main)
 
 func test_music_follows_the_game(root: Window) -> void:

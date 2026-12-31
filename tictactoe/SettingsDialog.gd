@@ -40,12 +40,12 @@ func setup(board_owner: Main) -> void:
 	_add_row(box, "Language", [language_option])
 	sound_check = CheckBox.new()
 	sound_check.text = "On"
-	sound_check.toggled.connect(_on_sound_toggled)
+	sound_check.toggled.connect(_on_sound_choice)
 	volume_slider = _make_volume_slider(_on_volume_changed)
-	_add_row(box, "Sound", [sound_check, volume_slider])
+	_add_row(box, "Sound effects", [sound_check, volume_slider])
 	music_check = CheckBox.new()
 	music_check.text = "On"
-	music_check.toggled.connect(_on_choice_made.unbind(1))
+	music_check.toggled.connect(func(_on): _on_sound_choice(false))
 	music_slider = _make_volume_slider(_on_music_volume_changed)
 	_add_row(box, "Music", [music_check, music_slider])
 	# Only where there's something to buzz.
@@ -129,9 +129,10 @@ func open() -> void:
 	var profile: Profile = main.run_mode.profile
 	_filling = true
 	language_option.select(1 + Lang.LANGUAGES.keys().find(profile.language))
-	sound_check.button_pressed = profile.sound
+	# What you can hear: with the speaker off, that's neither.
+	sound_check.button_pressed = profile.sound and not profile.muted
 	volume_slider.value = profile.volume
-	music_check.button_pressed = profile.music
+	music_check.button_pressed = profile.music and not profile.muted
 	music_slider.value = profile.music_volume
 	if vibration_check != null:
 		vibration_check.button_pressed = profile.vibration
@@ -146,25 +147,32 @@ func open() -> void:
 		row.custom_minimum_size.y = ScreenLayout.TOUCH_HEIGHT if main.layout.compact else 36
 	main.layout.popup(self)
 
-# Put the saved settings into effect. (The speaker button has the sound's
-# on and off, which the music goes along with.)
+# Put the saved settings into effect.
 func apply() -> void:
 	var profile: Profile = main.run_mode.profile
 	if Lang.use(profile.language):
 		main.refresh_text()
 	main.board_fx.volume = profile.volume
 	main.board_fx.vibration = profile.vibration
-	main.music.on = profile.music
+	main.apply_sound()
 	main.music.volume = profile.music_volume
 	main.board_fx.pace = Profile.ANIMATIONS[profile.animations][1]
 	main.ai_move_delay = Profile.PAUSES[profile.ai_pause][1]
 	main.show_palette(profile.high_contrast)
 
-func _on_sound_toggled(on: bool) -> void:
+# The effects or the music switched on or off, each without the other. If the
+# speaker was off, only what's ticked here comes back.
+func _on_sound_choice(sample: bool) -> void:
 	if _filling:
 		return
-	main.sound_button.button_pressed = on
-	main.board_fx.play_sound("place")
+	var profile: Profile = main.run_mode.profile
+	profile.sound = sound_check.button_pressed
+	profile.music = music_check.button_pressed
+	profile.muted = false
+	profile.save()
+	main.apply_sound()
+	if sample:
+		main.board_fx.play_sound("place")
 
 func _on_volume_changed(value: float) -> void:
 	if _filling:
@@ -196,7 +204,6 @@ func _on_choice_made() -> void:
 	profile.language = "" if language_option.selected <= 0 else Lang.LANGUAGES.keys()[language_option.selected - 1]
 	profile.animations = Profile.ANIMATIONS.keys()[animation_option.selected]
 	profile.ai_pause = Profile.PAUSES.keys()[pause_option.selected]
-	profile.music = music_check.button_pressed
 	if vibration_check != null:
 		profile.vibration = vibration_check.button_pressed
 	profile.high_contrast = contrast_check.button_pressed

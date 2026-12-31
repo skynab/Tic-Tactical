@@ -1054,8 +1054,8 @@ msgstr "言語 (Language)"
 msgid "Same as this device"
 msgstr "端末と同じ"
 
-msgid "Sound"
-msgstr "サウンド"
+msgid "Sound effects"
+msgstr "効果音"
 
 msgid "Music"
 msgstr "音楽"

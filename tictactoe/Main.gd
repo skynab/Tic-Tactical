@@ -429,7 +429,6 @@ func _ready() -> void:
 	sound_button.toggled.connect(_on_sound_toggled)
 	help_button = $VBox/ButtonRow/HelpButton
 	help_button.pressed.connect(func(): run_mode.show_help())
-	_on_sound_toggled(sound_button.button_pressed)
 	undo_button = $VBox/ButtonRow/UndoButton
 	undo_button.pressed.connect(_on_undo_pressed)
 	tutorial = Tutorial.new()
@@ -1254,12 +1253,26 @@ func show_palette(high_contrast: bool) -> void:
 		control.queue_redraw()
 	_refresh_turn_indicator()
 
+# The speaker silences the effects and the music, and brings back whichever of
+# them Settings has on, or both if that's neither.
 func _on_sound_toggled(on: bool) -> void:
-	if run_mode != null and run_mode.profile.sound != on:
-		run_mode.profile.sound = on
-		run_mode.profile.save()
-	board_fx.sound_on = on
-	music.muted = not on
+	var profile: Profile = run_mode.profile
+	profile.muted = not on
+	if on and not (profile.sound or profile.music):
+		profile.sound = true
+		profile.music = true
+	profile.save()
+	apply_sound()
+
+# Put the profile's sound settings into effect.
+func apply_sound() -> void:
+	var profile: Profile = run_mode.profile
+	board_fx.sound_on = profile.sound and not profile.muted
+	music.on = profile.music
+	music.muted = profile.muted
+	var on := not profile.muted and (profile.sound or profile.music)
+	sound_button.set_pressed_no_signal(on)
+	sound_button.queue_redraw()
 	sound_button.tooltip_text = "Sound is on" if on else "Sound is off"
 
 # ---------------------------------------------------------------------------
