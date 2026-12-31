@@ -17,6 +17,8 @@ func run_all() -> Array:
 	test_tiers_climb_one_at_a_time()
 	test_a_top_tier_win_on_a_fresh_profile()
 	test_daily_bests()
+	test_daily_streaks()
+	test_achievements()
 	test_run_history()
 	test_bad_history_is_made_good()
 	_remove(FILE)
@@ -101,7 +103,7 @@ func test_each_milestone() -> void:
 	run.hearts = 0                            # and lost there
 	_expect_true(Profile._met("shapes3", run), "3 shapes taken")
 	_expect_true(Profile._met("elite", run), "an elite beaten")
-	_expect_true(Profile._met("coins15", run), "15 coins held")
+	_expect_true(Profile._met("coins10", run), "10 coins held")
 	_expect_true(Profile._met("boss", run), "the boss reached")
 	_expect_false(Profile._met("won", run), "not won")
 	var p := Profile.open(FILE)
@@ -160,6 +162,69 @@ func test_daily_bests() -> void:
 	_expect_false(bool(p.record_run(worse)["daily_best"]), "a lower score isn't")
 	_expect_eq(p.daily_best(day), run.score(), "the best is kept")
 	_expect_eq(p.daily_best("2026-12-26"), -1, "another day has none")
+
+func test_daily_streaks() -> void:
+	_expect_eq(Profile.day_before("2027-01-01"), "2026-12-31", "days go back over a new year")
+	_expect_eq(Profile.day_before("2028-03-01"), "2028-02-29", "and a leap day")
+	var p := Profile.new()
+	_expect_eq([p.daily_streak("2027-01-02"), p.best_daily_streak()], [0, 0], "no dailies, no streak")
+	for day in ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-31", "2027-01-01"]:
+		p.daily[day] = 100
+	_expect_eq(p.daily_streak("2027-01-01"), 2, "days in a row, today's done")
+	_expect_eq(p.daily_streak("2027-01-02"), 2, "today's still to come")
+	_expect_eq(p.daily_streak("2027-01-03"), 0, "a day missed ends it")
+	_expect_eq(p.best_daily_streak(), 3, "the best is remembered")
+	_expect_true("\n".join(HistoryDialog.stats_lines(_played(p))).contains("Best streak 3"), "and shown")
+	var run := RunState.new(1, {"daily": "2027-01-01"})
+	run.round_index = 2
+	run.hearts = 0
+	var text := HistoryDialog.share_text(Profile._summary(run), 2)
+	_expect_true(text.contains("🟩🟩🟥⬜⬜") and text.contains("%d points" % run.score()) and text.contains("2 days in a row"), "a lost daily to share: %s" % text)
+	_expect_true(text.ends_with(SessionLink.PAGE_URL), "with where to play")
+	run.round_index = run.round_count()
+	run.hearts = 4
+	text = HistoryDialog.share_text(Profile._summary(run), 1)
+	_expect_true(text.contains("🟩🟩🟩🟩🟩\u0020") or text.contains("🟩🟩🟩🟩🟩 "), "a won one: %s" % text)
+	_expect_true(text.contains("♥ 4") and not text.contains("in a row"), "with the hearts left, and no streak of one")
+
+func _played(p: Profile) -> Profile:
+	p.runs_finished = 1
+	return p
+
+func test_achievements() -> void:
+	for id in Achievements.LIST:
+		_expect_true(RunIcon.has(Achievements.LIST[id]["icon"]), "%s needs a picture" % id)
+	var p := Profile.new()
+	var run := RunState.new(5, {"character": "archer", "tier": RunState.TIERS.size() - 1})
+	run.round_index = run.round_count()
+	run.curses = ["brittle"]
+	p.record_run(run)
+	var got := Achievements.for_run(p.history[0], p)
+	for id in ["unhurt", "cursed", "simple", "top_tier", run.boss_icon()]:
+		_expect_true(got.has(id), "a won run should earn %s: %s" % [id, got])
+	_expect_false(got.has("full_cast") or got.has("three_wins"), "but not what takes several")
+	_expect_eq(p.won_as, ["archer"], "who won is kept")
+	p.record_run(run)
+	p.record_run(run)
+	_expect_true(Achievements.for_run(p.history[0], p).has("three_wins"), "three in a row")
+	run.round_index = 1
+	run.hearts = 0
+	p.record_run(run)
+	_expect_eq(Achievements.for_run(p.history[0], p), [], "a lost run earns nothing")
+	var facts := {"by_arrow": true, "hard": true, "k": 5, "notakto": false, "run": false, "undone": false}
+	_expect_eq(Achievements.for_win(facts), ["first_win", "arrow_win", "on_merit", "five"], "a win over the Hard computer")
+	facts.merge({"undone": true, "by_arrow": false, "notakto": true, "k": 3}, true)
+	_expect_eq(Achievements.for_win(facts), ["first_win", "notakto"], "Undo costs you On Merit")
+	facts["run"] = true
+	_expect_eq(Achievements.for_win(facts), ["first_win"], "free play's don't count in a run")
+	var file := "user://test_badges.cfg"
+	p.path = file
+	p.achievements = {"triple": "2027-01-01"}
+	p.puzzles = ["Nudge"]
+	p.save()
+	var back := Profile.open(file)
+	_remove(file)
+	_expect_eq([back.achievements, back.puzzles, back.won_as], [p.achievements, p.puzzles, ["archer"]], "they're saved")
 
 func test_run_history() -> void:
 	var file := "user://test_history.cfg"

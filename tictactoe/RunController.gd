@@ -50,6 +50,8 @@ var run_intro_label: Label
 var run_seed_edit: LineEdit
 var run_result_dialog: AcceptDialog
 var run_abandon_dialog: ConfirmationDialog
+# On a finished daily run's result.
+var run_copy_button: Button
 
 # ---- Progress between runs ----
 # Your saved profile: unlocks, difficulty tiers, bests (see Profile.gd).
@@ -75,9 +77,13 @@ var _run_record_text := ""
 # a GameLogic.build_patterns config. Empty in free play, where both sides
 # share Main's `pattern_config`. Main's _rebuild_patterns reads it.
 var round_shape_configs: Dictionary = {}
+# The points the computer needs this round, or 0 outside a run (see Main.targets).
+var computer_target := 0
 # Extra placements the player still has this turn, from First Strike or the
 # Double Move item. Spent one per placement; dropped when the turn ends.
 var _extra_placements := 0
+# True once the item bar has had an item in it this round.
+var _bar_kept := false
 # The item waiting for the player to pick a mark, or "".
 var _targeting_item := ""
 # Swap's first pick (one of your marks) while it waits for the second, or -1.
@@ -112,6 +118,9 @@ var items_row: HFlowContainer
 var reward_dialog: AcceptDialog
 var reward_intro_label: Label
 var reward_cards: BoxContainer
+# What's next, under the cards: icons, with the rest behind a Details button.
+var reward_next: PanelContainer
+var reward_details: Label
 const PatternIconScript = preload("res://PatternIcon.gd")
 
 # ---- What each side scores ----
@@ -249,6 +258,8 @@ func setup(board_owner: Main) -> void:
 	# behind a dismissed dialog.
 	run_result_dialog.confirmed.connect(_on_run_result_closed)
 	run_result_dialog.canceled.connect(_on_run_result_closed)
+	run_copy_button = run_result_dialog.add_button("Copy result")
+	run_copy_button.pressed.connect(func(): HistoryDialog.copy_from(run_copy_button, profile.history[0], profile))
 	run_abandon_dialog = $RunAbandonDialog
 	run_abandon_dialog.confirmed.connect(end_run)
 
@@ -288,6 +299,11 @@ func setup(board_owner: Main) -> void:
 	reward_dialog = $RewardDialog
 	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
 	reward_cards = $RewardDialog/RewardBox/RewardCards
+	reward_intro_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reward_intro_label.add_theme_color_override("font_color", COIN_COLOR)
+	reward_next = PanelContainer.new()
+	reward_next.name = "RewardNext"
+	$RewardDialog/RewardBox.add_child(reward_next)
 	# The dialog's own button is Skip; closing it skips too, so the run can't
 	# get stuck behind a dismissed reward screen.
 	_let_scroll(reward_dialog, $RewardDialog/RewardBox)
@@ -345,6 +361,7 @@ func is_active() -> bool:
 # target, an extra placement, the rivals' and boss rules' counters). Called
 # from Main's New Game; a run round then sets up its own right after.
 func reset_round_state() -> void:
+	_bar_kept = false
 	_targeting_item = ""
 	_swap_from = -1
 	_nudge_cell = -1
@@ -686,7 +703,7 @@ func update_run_button(in_lobby: bool) -> void:
 		return
 	run_button.text = "Abandon Run" if run != null else "Continue Run" if profile.has_saved_run() else "Start Run"
 	# Runs are single-player: none can start while connected to a room.
-	run_button.disabled = (in_lobby and run == null) or main.tutorial.active
+	run_button.disabled = (in_lobby and run == null) or main.tutorial.active or main.puzzle.active
 
 # ---------------------------------------------------------------------------
 # Rivals and boss rules in play
@@ -914,6 +931,9 @@ func _fill_start_dialog() -> void:
 	run_profile_label.text = "Runs %d · Wins %d · Best score %d · Today's daily best: %s" % [
 		profile.runs_finished, profile.runs_won, profile.best_score,
 		str(best) if best >= 0 else "none yet"]
+	var streak := profile.daily_streak(today)
+	if streak > 0:
+		run_profile_label.text += " · Daily streak: %d day%s" % [streak, "" if streak == 1 else "s"]
 	var pending: Array = []
 	for m in profile.pending_milestones():
 		pending.append("%s (%s)" % [m["label"], String(m["goal"]).trim_suffix(".").to_lower()])
@@ -1099,12 +1119,16 @@ func _record_finished_run() -> void:
 	profile.clear_run()
 	var record := profile.record_run(run)
 	profile.save()
+	main.achievements.earn(Achievements.for_run(profile.history[0], profile))
 	var text := "\n\nScore: %d" % int(record["score"])
 	if bool(record["daily_best"]):
 		text += " (your best for today's daily run)"
 	elif run.daily_key == "" and int(record["score"]) >= profile.best_score:
 		text += " (your best yet)"
 	text += "."
+	var streak := profile.daily_streak(run.daily_key) if run.daily_key != "" else 0
+	if streak > 1:
+		text += "\n%d days in a row!" % streak
 	for m in record["unlocked"]:
 		text += "\nUnlocked %s." % m["label"]
 	if int(record["tier_up"]) > 0:
@@ -1130,6 +1154,7 @@ func _start_run_round(announce: bool = true) -> void:
 	boss_rule = run.boss_rule_for(spec)
 	# The round's terrain, rolled from the round seed; New Game lays it down.
 	_round_tiles = run.round_tiles(spec)
+	computer_target = RunState.computer_target(spec)
 	main._apply_settings(_run_round_settings(spec))
 	# New Game gives both sides the same arrow budget; a run round may not:
 	# the Quiver adds one to yours, Short Quiver takes one, and the Shifter
@@ -1201,6 +1226,7 @@ func end_run() -> void:
 		node_dialog.hide()
 	# Back to both sides sharing the free-play shapes, with no twists.
 	round_shape_configs = {}
+	computer_target = 0
 	rival = ""
 	boss_rule = ""
 	_round_tiles = []
@@ -1304,6 +1330,8 @@ func _show_run_result(token: int) -> void:
 	run_result_dialog.title = title
 	run_result_dialog.dialog_text = text
 	run_result_dialog.ok_button_text = ok
+	run_copy_button.visible = run.is_over() and run.daily_key != "" and _run_recorded and not profile.history.is_empty()
+	run_copy_button.text = "Copy result"
 	_run_result_open = true
 	main.layout.popup(run_result_dialog)
 
@@ -1342,19 +1370,20 @@ func _next_fight_spec() -> Dictionary:
 # with a Take button. The dialog's own button skips.
 func _show_rewards(again: bool = false) -> void:
 	var next := _next_fight_spec()
-	var beaten: String = run.current_round()["name"] if run.in_elite else run.last_round()["name"]
 	if again:
 		reward_dialog.title = "Choose one more"
 	elif run.in_elite:
 		reward_dialog.title = "Elite beaten! Choose two rewards"
 	else:
 		reward_dialog.title = "Round won! Choose a reward"
-	var pay := "+%d coins (you have %d). " % [run.last_coins, run.coins] if run.last_coins > 0 and not again else ""
-	if not run.last_perks.is_empty() and not again:
-		pay += " ".join(run.last_perks) + " "
-	reward_intro_label.text = "You beat %s. %sPick %s to keep for the rest of the run.\n\nNext, round %d of %d: %s\n%s" % [
-		beaten, pay, "two" if run.picks_left > 1 else "one",
-		run.round_number(), run.round_count(), next["name"], run.describe(next)]
+	# Just what the win paid; the cards and icons say the rest.
+	var paid: Array = []
+	if run.last_coins > 0 and not again:
+		paid.append("+%d coin%s · you have %d" % [run.last_coins, "" if run.last_coins == 1 else "s", run.coins])
+	if not again:
+		paid.append_array(run.last_perks)
+	reward_intro_label.text = "\n".join(paid)
+	reward_intro_label.visible = not paid.is_empty()
 	for child in reward_cards.get_children():
 		reward_cards.remove_child(child)
 		child.queue_free()
@@ -1362,12 +1391,125 @@ func _show_rewards(again: bool = false) -> void:
 	reward_cards.vertical = main.layout.compact
 	for i in range(run.offers.size()):
 		reward_cards.add_child(_make_reward_card(i, run.offers[i], next))
+	_show_next(next)
 	_reward_open = true
 	_save_run("rewards")
 	main.layout.popup(reward_dialog)
 	# Enter shouldn't skip the reward by accident, so start on the first one.
 	if reward_cards.get_child_count() > 0:
 		reward_cards.get_child(0).find_children("*", "Button", true, false)[0].grab_focus()
+
+const COIN_COLOR := Color(1.0, 0.85, 0.35)
+const DIM_COLOR := Color(0.75, 0.75, 0.82)
+
+# The next fight at a glance: the board and the computer in a line, what each
+# side scores as diagrams, and a chip for each kind of tile and any twist.
+# Details has it all in words.
+func _show_next(next: Dictionary) -> void:
+	next = run._tuned(next)
+	for child in reward_next.get_children():
+		reward_next.remove_child(child)
+		child.queue_free()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.13, 0.17)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(10)
+	reward_next.add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	reward_next.add_child(box)
+
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	if next.has("icon"):
+		head.add_child(RunIcon.make(String(next["icon"]), 32))
+	var title := _small_label("Next: %s (%d of %d)" % [next["name"], run.round_number(), run.round_count()], 18, Color.WHITE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.add_child(title)
+	var more := Button.new()
+	more.name = "RewardDetails"
+	more.text = "Details"
+	more.toggle_mode = true
+	more.add_theme_font_size_override("font_size", main.layout.text_px(16))
+	more.custom_minimum_size = Vector2(84, ScreenLayout.TOUCH_HEIGHT if main.layout.compact else 34)
+	head.add_child(more)
+	var goal := "first to %d" % next["target"] if RunState.computer_target(next) == int(next["target"]) \
+		else "you need %d, CPU %d" % [next["target"], RunState.computer_target(next)]
+	box.add_child(_small_label("%dx%d · %d in a row · %s · %s computer" % [next["cols"], next["rows"], next["k"],
+		goal, AIPlayer.NAMES.get(int(next["ai"]), "?")], 16, DIM_COLOR))
+
+	for side in [["You", Main.CellScript.color_x, run.player_shape_config(next), run.player_arrows(next)],
+			["CPU", Main.CellScript.color_o, run.computer_shape_config(next), run.enemy_arrows(next)]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		box.add_child(row)
+		var who := _small_label(side[0], 16, side[1])
+		who.custom_minimum_size.x = CAPTION_WIDTH
+		row.add_child(who)
+		var arrows := _small_label("▲ %d" % side[3], 16, side[1])
+		arrows.tooltip_text = "Arrow uses"
+		arrows.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(arrows)
+		var shapes := HFlowContainer.new()
+		shapes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		shapes.add_theme_constant_override("h_separation", 10)
+		row.add_child(shapes)
+		_fill_shapes(shapes, _shape_points(side[2]), 24, 15, side[0] == "CPU", false)
+
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", 6)
+	chips.add_theme_constant_override("v_separation", 6)
+	var tiles := RunState.terrain_counts(next)
+	for kind in tiles:
+		chips.add_child(_tile_chip(kind, int(tiles[kind])))
+	var twist := run.rival_for(next)
+	var rule := run.boss_rule_for(next)
+	if twist != "":
+		chips.add_child(_make_chip(_rule_entry("Rival", twist, RunState.RIVALS[twist])))
+	elif String(next.get("rival", "")) == "random":
+		chips.add_child(_make_chip({"group": "Rival", "name": "Rival: ?", "text": "Depends on the road you take."}))
+	if rule != "":
+		chips.add_child(_make_chip(_rule_entry("Boss rule", rule, RunState.BOSS_RULES[rule])))
+	if chips.get_child_count() > 0:
+		box.add_child(chips)
+
+	reward_details = _small_label(run.describe(next), 16, DIM_COLOR)
+	reward_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reward_details.custom_minimum_size.x = 440
+	reward_details.visible = false
+	box.add_child(reward_details)
+	more.toggled.connect(func(on: bool):
+		reward_details.visible = on
+		main.layout.refit(reward_dialog))
+
+func _small_label(text: String, px: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", main.layout.text_px(px))
+	label.add_theme_color_override("font_color", color)
+	return label
+
+# A tile as it looks on the board, and how many there'll be.
+func _tile_chip(kind: String, count: int) -> Control:
+	var look: Dictionary = Main.CellScript.TILE_LOOKS.get(kind, {"bg": Color(0, 0, 0, 0), "border": Color(0.34, 0.34, 0.42)})
+	var chip := HBoxContainer.new()
+	chip.tooltip_text = "%s: %s" % [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]]
+	var swatch := Panel.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = look["bg"]
+	style.border_color = look["border"]
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(5)
+	swatch.add_theme_stylebox_override("panel", style)
+	swatch.custom_minimum_size = Vector2(24, 24)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(swatch)
+	var label := _small_label("%s ×%d" % [GameLogic.TILE_NAMES[kind], count], 16, DIM_COLOR)
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.add_child(label)
+	return chip
 
 # One reward card: a diagram for shape rewards, the headline, what it does,
 # and a Take button. On a phone it's a row, with the button on the right.
@@ -2033,16 +2175,17 @@ func update_items_ui() -> void:
 	for child in items_row.get_children():
 		items_row.remove_child(child)
 		child.queue_free()
-	# The bar keeps its height for the whole run, even with nothing in it:
-	# hiding it when the last item is used would shift the board mid-round.
-	var shown := run != null or not main.powers.is_empty()
+	# Once it has shown items the bar keeps its height for the round, even with
+	# nothing left in it: hiding it then would shift the board mid-round.
+	var player := _bar_player()
+	var held := _items_of(player)
+	_bar_kept = _bar_kept or run != null and not held.is_empty()
+	var shown := _bar_kept if run != null else not main.powers.is_empty()
 	if items_row.visible != shown and main.layout != null:
 		main.layout.queue_fit()
 	items_row.visible = shown
 	var height := ScreenLayout.TOUCH_HEIGHT if main.layout != null and main.layout.compact else ITEM_BUTTON_HEIGHT
 	items_row.custom_minimum_size = Vector2(0, height)
-	var player := _bar_player()
-	var held := _items_of(player)
 	var my_turn: bool = _can_use_items() and main.current_player == player
 	for id in held:
 		var info: Dictionary = RunState.ITEMS[id]
@@ -2079,6 +2222,7 @@ func relayout() -> void:
 		_free_shown = ""
 		update_free_shapes()
 		return
+	_keep_two_lines()
 	if map_overlay.visible:
 		_build_map()
 	_update_shapes_panel()
@@ -2115,6 +2259,7 @@ func update_run_ui() -> void:
 	var face := String(spec.get("icon", rival))
 	run_portrait.visible = face != ""
 	run_portrait.texture = RunIcon.texture_of(face)
+	_keep_two_lines()
 	run_hearts_label.text = "♥ %d/%d   ·   %d coins" % [run.hearts, run.max_hearts, run.coins]
 	var who := ""
 	if run.daily_key != "":
@@ -2126,6 +2271,14 @@ func update_run_ui() -> void:
 	run_seed_label.text = "Seed %d · %s" % [run.run_seed, who]
 	_update_rule_label()
 	_fill_chips()
+
+# On a phone the run bar is two lines between the corner buttons. A short
+# title mustn't let it close up to one, or what's below goes under them.
+func _keep_two_lines() -> void:
+	var compact: bool = main.layout != null and main.layout.compact
+	run_row.custom_minimum_size.y = 50 if compact else 0
+	run_round_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	run_round_label.custom_minimum_size.x = 340 if compact and not run_portrait.visible else 0
 
 # True while an item is waiting to be aimed at a square.
 func is_aiming() -> bool:
@@ -2196,28 +2349,32 @@ func _fill_chips() -> void:
 		return
 	_clear(run_chips)
 	for entry in rule_entries():
-		var color: Color = RULE_COLORS[entry["group"]]
-		var chip := Button.new()
-		chip.text = entry["name"]
-		chip.tooltip_text = "%s: %s" % [entry["group"], entry["text"]]
-		if entry.has("icon"):
-			RunIcon.put_on(chip, entry["icon"], 24)
-		chip.focus_mode = Control.FOCUS_NONE
-		chip.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
-		for state in ["font_color", "font_hover_color", "font_pressed_color"]:
-			chip.add_theme_color_override(state, color)
-		for state in ["normal", "hover", "pressed"]:
-			var style := StyleBoxFlat.new()
-			style.bg_color = Color(color, 0.22 if state != "normal" else 0.08)
-			style.border_color = Color(color, 0.6)
-			style.set_border_width_all(1)
-			style.set_corner_radius_all(8)
-			style.set_content_margin_all(5)
-			style.content_margin_left = 10
-			style.content_margin_right = 10
-			chip.add_theme_stylebox_override(state, style)
+		var chip := _make_chip(entry)
 		chip.pressed.connect(_show_rule.bind(entry))
 		run_chips.add_child(chip)
+
+func _make_chip(entry: Dictionary) -> Button:
+	var color: Color = RULE_COLORS[entry["group"]]
+	var chip := Button.new()
+	chip.text = entry["name"]
+	chip.tooltip_text = "%s: %s" % [entry["group"], entry["text"]]
+	if entry.has("icon"):
+		RunIcon.put_on(chip, entry["icon"], 24)
+	chip.focus_mode = Control.FOCUS_NONE
+	chip.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
+	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+		chip.add_theme_color_override(state, color)
+	for state in ["normal", "hover", "pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(color, 0.22 if state != "normal" else 0.08)
+		style.border_color = Color(color, 0.6)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(8)
+		style.set_content_margin_all(5)
+		style.content_margin_left = 10
+		style.content_margin_right = 10
+		chip.add_theme_stylebox_override(state, style)
+	return chip
 
 func _clear(box: Container) -> void:
 	for child in box.get_children():
@@ -2242,7 +2399,7 @@ func _show_rules() -> void:
 	_clear(rules_box)
 	rules_dialog.title = "Rules this round"
 	var spec: Dictionary = run.current_round()
-	var goal := "The first shape completed wins." if boss_rule == "sudden_death" else "First to %d points wins." % main.points_target
+	var goal := "The first shape completed wins." if boss_rule == "sudden_death" else RunState.target_text(spec) + "."
 	_add_rules_text("%s A line is %d in a row." % [goal, main.win_length], 18)
 	for side in [
 			["You score", run.player_shape_config(spec), false],
@@ -2576,11 +2733,11 @@ func _show_threats() -> void:
 	var spec: Dictionary = run.current_round()
 	var extra: Dictionary = run.computer_extra_shapes(spec)
 	var twists: Array = rule_entries().filter(func(entry): return entry["group"] in ["Rival", "Boss rule"])
-	if extra.is_empty() and twists.is_empty():
+	if extra.is_empty() and twists.is_empty() and RunState.computer_target(spec) == int(spec["target"]):
 		return
 	threat_dialog.title = String(spec["name"]) if run.in_elite else "Round %d: %s" % [run.round_number(), spec["name"]]
 	var goal := "Sudden Death: the first shape completed wins!" if boss_rule == "sudden_death" \
-		else "First to %d points wins." % int(spec["target"])
+		else RunState.target_text(spec) + "."
 	if not extra.is_empty():
 		goal = "Watch out! The computer has %s to score this round.\n%s" % [
 			"an extra way" if extra.size() == 1 else "%d extra ways" % extra.size(), goal]

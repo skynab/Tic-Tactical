@@ -24,7 +24,7 @@ const MILESTONES := [
 	{"id": "lucky_charm", "kind": "relic", "label": "Relic: Lucky Charm", "goal": "Finish a run.", "check": "finished"},
 	{"id": "ring", "kind": "shape", "label": "Shape: Ring", "goal": "Take 3 new shapes in one run.", "check": "shapes3"},
 	{"id": "x_cross", "kind": "shape", "label": "Shape: X cross", "goal": "Beat an elite.", "check": "elite"},
-	{"id": "first_strike", "kind": "relic", "label": "Relic: First Strike", "goal": "Hold 15 coins at once.", "check": "coins15"},
+	{"id": "first_strike", "kind": "relic", "label": "Relic: First Strike", "goal": "Hold 10 coins at once.", "check": "coins10"},
 	{"id": "architect", "kind": "character", "label": "Character: The Architect", "goal": "Reach the boss.", "check": "boss"},
 	{"id": "gambler", "kind": "character", "label": "Character: The Gambler", "goal": "Win a run.", "check": "won"},
 	{"id": "archer", "kind": "character", "label": "Character: The Archer", "goal": "Beat 2 elites in one run.", "check": "elites2"},
@@ -57,6 +57,12 @@ var unlocks: Array = []
 var tier_unlocked: int = 0
 # Daily runs: "YYYY-MM-DD" -> best score that day.
 var daily: Dictionary = {}
+# Achievements earned: id -> the day you got it (see Achievements).
+var achievements: Dictionary = {}
+# The characters you've won a run as.
+var won_as: Array = []
+# The puzzles you've solved, by name (see Puzzles).
+var puzzles: Array = []
 # Whether to show a run's info on the board screen: "show", "hide", or "" to
 # show it wherever there's room.
 var run_info: String = ""
@@ -107,6 +113,14 @@ static func open(file: String = "") -> Profile:
 	profile.tier_unlocked = clampi(int(cfg.get_value(SECTION, "tier_unlocked", 0)), 0, RunState.TIERS.size() - 1)
 	var saved_daily: Variant = cfg.get_value(SECTION, "daily", {})
 	profile.daily = (saved_daily as Dictionary).duplicate() if saved_daily is Dictionary else {}
+	var saved_badges: Variant = cfg.get_value(SECTION, "achievements", {})
+	profile.achievements = (saved_badges as Dictionary).duplicate() if saved_badges is Dictionary else {}
+	var saved_wins: Variant = cfg.get_value(SECTION, "won_as", [])
+	profile.won_as = (saved_wins as Array).filter(func(id): return RunState.CHARACTERS.has(id)) if saved_wins is Array else []
+	for entry in profile.history:
+		profile._note_character(entry)
+	var saved_puzzles: Variant = cfg.get_value(SECTION, "puzzles", [])
+	profile.puzzles = (saved_puzzles as Array).duplicate() if saved_puzzles is Array else []
 	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
 	profile.sound = bool(cfg.get_value(SECTION, "sound", true))
 	profile.volume = clampf(float(cfg.get_value(SECTION, "volume", 1.0)), 0.0, 1.0)
@@ -137,6 +151,9 @@ func save() -> Error:
 	cfg.set_value(SECTION, "unlocks", unlocks)
 	cfg.set_value(SECTION, "tier_unlocked", tier_unlocked)
 	cfg.set_value(SECTION, "daily", daily)
+	cfg.set_value(SECTION, "achievements", achievements)
+	cfg.set_value(SECTION, "won_as", won_as)
+	cfg.set_value(SECTION, "puzzles", puzzles)
 	cfg.set_value(SECTION, "run_info", run_info)
 	cfg.set_value(SECTION, "sound", sound)
 	cfg.set_value(SECTION, "volume", volume)
@@ -220,6 +237,25 @@ func pending_milestones() -> Array:
 func daily_best(date_key: String) -> int:
 	return int(daily.get(date_key, -1))
 
+# How many days in a row you've finished the daily run, up to `today`. Today's
+# still to be played doesn't break it.
+func daily_streak(today: String) -> int:
+	var day := today if daily.has(today) else day_before(today)
+	var days := 0
+	while daily.has(day):
+		days += 1
+		day = day_before(day)
+	return days
+
+func best_daily_streak() -> int:
+	var best := 0
+	for day in daily:
+		best = maxi(best, daily_streak(day))
+	return best
+
+static func day_before(date_key: String) -> String:
+	return Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string(date_key + "T12:00:00") - 86400)
+
 # ---------------------------------------------------------------------------
 # Recording
 # ---------------------------------------------------------------------------
@@ -240,6 +276,7 @@ func record_run(run: RunState) -> Dictionary:
 	best_streak = maxi(best_streak, win_streak)
 	history.push_front(_summary(run))
 	history.resize(mini(history.size(), HISTORY_MAX))
+	_note_character(history[0])
 	if won:
 		runs_won += 1
 	best_round = maxi(best_round, run.furthest_round())
@@ -261,6 +298,10 @@ func record_run(run: RunState) -> Dictionary:
 		day_best = true
 	return {"score": score, "unlocked": unlocked, "tier_up": tier_up, "daily_best": day_best}
 
+func _note_character(entry: Dictionary) -> void:
+	if entry["won"] and not won_as.has(entry["character"]):
+		won_as.append(entry["character"])
+
 # What the history keeps of a finished run.
 static func _summary(run: RunState) -> Dictionary:
 	return {
@@ -271,6 +312,7 @@ static func _summary(run: RunState) -> Dictionary:
 		"round_name": String(run.current_round()["name"]),
 		"score": run.score(),
 		"hearts": maxi(0, run.hearts),
+		"unhurt": run.hearts >= run.max_hearts,
 		"character": run.character,
 		"tier": run.tier,
 		"seed": run.run_seed,
@@ -290,7 +332,7 @@ static func _clean_summary(raw: Dictionary) -> Dictionary:
 		var n: Variant = raw.get(field)
 		out[field] = int(n) if n is int or n is float else 0
 	out["tier"] = clampi(out["tier"], 0, RunState.TIERS.size() - 1)
-	for field in ["daily", "won"]:
+	for field in ["daily", "won", "unhurt"]:
 		out[field] = raw.get(field) is bool and raw[field]
 	var kinds: Variant = raw.get("shapes")
 	out["shapes"] = {}
@@ -312,8 +354,8 @@ static func _met(check: String, run: RunState) -> bool:
 			return run.shapes_taken >= 3
 		"elite":
 			return run.elites_beaten >= 1
-		"coins15":
-			return run.max_coins >= 15
+		"coins10":
+			return run.max_coins >= 10
 		"boss":
 			return run.furthest_round() >= run.round_count()
 		"won":

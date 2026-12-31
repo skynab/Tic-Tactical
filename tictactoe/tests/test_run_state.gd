@@ -219,7 +219,7 @@ func test_describe_mentions_the_essentials() -> void:
 	var spec: Dictionary = RunState.ROUNDS[1]
 	_expect_true(text.contains("%dx%d" % [int(spec["cols"]), int(spec["rows"])]),
 		"the description should give the board size: %s" % text)
-	_expect_true(text.contains("first to %d" % int(spec["target"])),
+	_expect_true(text.contains("First to %d" % int(spec["target"])),
 		"the description should give the target: %s" % text)
 	_expect_true(text.contains(String(AIPlayer.NAMES[int(spec["ai"])])),
 		"the description should name the computer's level: %s" % text)
@@ -633,8 +633,8 @@ func test_roads_branch() -> void:
 func test_wins_pay_coins() -> void:
 	var run := RunState.new(1)
 	run.record_result(RunState.PLAYER, 3)
-	_expect_eq(run.last_coins, RunState.COIN_BASE + 3, "a win pays the base plus the margin")
-	_expect_eq(run.coins, RunState.COINS_START + RunState.COIN_BASE + 3, "and it's banked")
+	_expect_eq(run.last_coins, RunState.COIN_BASE + 1, "a win pays the base plus half the margin")
+	_expect_eq(run.coins, RunState.COINS_START + RunState.COIN_BASE + 1, "and it's banked")
 	var rout := RunState.new(1)
 	rout.record_result(RunState.PLAYER, 30)
 	_expect_eq(rout.last_coins, RunState.COIN_BASE + RunState.COIN_MARGIN_MAX, "a blowout's margin is capped")
@@ -702,7 +702,7 @@ func test_elites() -> void:
 		"an elite is a harder rematch of the fight before it")
 	var coins := run.coins
 	_expect_eq(run.record_result(RunState.PLAYER, 2), RunState.ELITE_WON, "beating it is an elite win")
-	_expect_eq(run.coins - coins, 2 * (RunState.COIN_BASE + 2), "an elite pays double")
+	_expect_eq(run.coins - coins, 2 * (RunState.COIN_BASE + 1), "an elite pays double")
 	_expect_eq(run.picks_left, 2, "and lets you take two rewards")
 	run.take_offer(0)
 	_expect_eq(run.offers.size(), RunState.OFFER_COUNT - 1, "after the first pick the rest stay up")
@@ -842,7 +842,7 @@ func test_run_relics() -> void:
 	run.record_result(RunState.COMPUTER, 0)
 	_expect_eq(run.hearts, run.max_hearts - 3, "but a near miss still costs 1")
 	run.record_result(RunState.PLAYER, 2)
-	_expect_eq(run.last_coins, RunState.COIN_BASE + 2 + RunState.PURSE_COINS, "Deep Pockets pays extra")
+	_expect_eq(run.last_coins, RunState.COIN_BASE + 1 + RunState.PURSE_COINS, "Deep Pockets pays extra")
 	_expect_eq(run.hearts, run.max_hearts - 2, "the Bandage gives a heart back")
 	_expect_eq(run.items.size(), 1, "the Tinkerer finds an item")
 	_expect_eq(run.last_perks.size(), 2, "and the reward screen can say so")
@@ -952,8 +952,10 @@ func test_tiers() -> void:
 	_expect_eq(two.last_coins, RunState.COIN_BASE - 1, "and wins pay 1 less")
 	_expect_eq(RunState.new(1, {"tier": 3}).max_hearts, RunState.STARTING_HEARTS - 2, "tier 3: 2 fewer hearts")
 	var four := RunState.new(1, {"tier": 4})
-	_expect_eq(int(four.current_round()["target"]), int(base["target"]) + 1, "tier 4: targets 1 higher")
-	_expect_true(four.describe(base).contains("first to %d" % (int(base["target"]) + 1)),
+	_expect_eq(int(four.current_round()["target"]), int(base["target"]) + 1, "tier 4: your target's 1 higher")
+	_expect_eq(RunState.computer_target(four.current_round()), int(base["target"]), "but not the computer's")
+	_expect_eq(RunState.computer_target(base), int(base["target"]), "otherwise they're the same")
+	_expect_true(four.describe(base).contains("You need %d" % (int(base["target"]) + 1)),
 		"and round previews show the higher target")
 	_expect_eq(RunState.new(1, {"tier": 5}).curses.size(), 1, "tier 5: you start with a curse")
 	_expect_eq(RunState.new(1, {"tier": 99}).tier, RunState.TIERS.size() - 1, "tiers past the top are the top")
@@ -1047,7 +1049,7 @@ func test_new_relics_and_characters() -> void:
 		run.relics = ["piggy_bank"]
 		run.coins = coins[0]
 		run.record_result(RunState.PLAYER, 1)
-		_expect_eq(run.last_coins, RunState.COIN_BASE + 1 + coins[1], "the Piggy Bank on %d coins" % coins[0])
+		_expect_eq(run.last_coins, RunState.COIN_BASE + coins[1], "the Piggy Bank on %d coins" % coins[0])
 	var archer := RunState.new(1, {"character": "archer"})
 	_expect_eq(archer.player_arrows(RunState.ROUNDS[0]), int(RunState.ROUNDS[0]["player_arrows"]) + 1, "the Archer's extra arrow")
 	_expect_eq(archer.relics, ["momentum"], "and relic")

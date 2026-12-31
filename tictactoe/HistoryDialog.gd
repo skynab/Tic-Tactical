@@ -8,6 +8,9 @@ extends AcceptDialog
 const COLOR_DIM := Color(0.74, 0.74, 0.82)
 const COLOR_GOLD := Color(1.0, 0.85, 0.35)
 
+# How many days' best daily scores the totals list.
+const DAYS_SHOWN := 7
+
 var main: Main
 var box: VBoxContainer
 
@@ -17,6 +20,11 @@ func setup(board_owner: Main) -> void:
 	ok_button_text = "Back"
 	visible = false
 	size = Vector2i(660, 0)
+	var badges := add_button("Achievements")
+	badges.name = "AchievementsButton"
+	badges.pressed.connect(func():
+		hide()
+		main.achievements.open(open))
 	var scroll := ScrollContainer.new()
 	scroll.name = "HistoryScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -55,6 +63,15 @@ static func stats_lines(profile: Profile) -> Array:
 	]
 	if profile.best_streak > 1:
 		lines.append("Best winning streak %d · Now %d" % [profile.best_streak, profile.win_streak])
+	var today := RunState.today_key()
+	if not profile.daily.is_empty():
+		var days: Array = profile.daily.keys()
+		days.sort()
+		days.reverse()
+		lines.append("Daily runs: %d day%s · Streak %d · Best streak %d" % [days.size(), "" if days.size() == 1 else "s",
+			profile.daily_streak(today), profile.best_daily_streak()])
+		lines.append("Daily scores: " + ", ".join(days.slice(0, DAYS_SHOWN).map(func(day):
+			return "%s: %d" % ["today" if day == today else String(day).substr(5), profile.daily[day]])))
 	# The rest is worked out from the runs still listed.
 	var ends: Dictionary = {}
 	for entry in profile.history:
@@ -86,6 +103,25 @@ static func run_lines(entry: Dictionary) -> Array:
 	var last := "%s · %s %d" % [entry["date"], "Daily run, seed" if entry["daily"] else "Seed", entry["seed"]]
 	return [head, who, build, last]
 
+# A daily run to boast about, for pasting into a chat. (The squares are only
+# ever copied: the game's own font hasn't got them.)
+static func share_text(entry: Dictionary, streak: int) -> String:
+	var rounds := RunState.ROUNDS.size()
+	var beaten := rounds if entry["won"] else clampi(entry["round"] - 1, 0, rounds - 1)
+	var squares := "🟩".repeat(beaten) + ("" if entry["won"] else "🟥") + "⬜".repeat(maxi(0, rounds - beaten - 1))
+	var lines := ["Tic-Tactical daily run, %s" % entry["date"], "%s %d points" % [squares, entry["score"]]]
+	if entry["won"]:
+		lines.append("Won with ♥ %d" % entry["hearts"])
+	if streak > 1:
+		lines.append("%d days in a row" % streak)
+	lines.append(SessionLink.page())
+	return "\n".join(lines)
+
+# Have `button` copy the daily run `entry` when it's pressed, and say so.
+static func copy_from(button: Button, entry: Dictionary, profile: Profile) -> void:
+	DisplayServer.clipboard_set(share_text(entry, profile.daily_streak(entry["date"])))
+	button.text = "Copied"
+
 func _add_run(entry: Dictionary) -> void:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
@@ -114,7 +150,16 @@ func _add_run(entry: Dictionary) -> void:
 		lines.add_child(icons)
 		for id in entry["relics"]:
 			icons.add_child(RunIcon.make(id, 26, RunState.RELICS[id]["name"]))
-	_add_text(lines, text[3], 16, COLOR_DIM)
+	var foot := HBoxContainer.new()
+	lines.add_child(foot)
+	_add_text(foot, text[3], 16, COLOR_DIM).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if entry["daily"]:
+		var copy := Button.new()
+		copy.text = "Copy"
+		copy.tooltip_text = "Copy the result to share"
+		copy.custom_minimum_size = Vector2(84, ScreenLayout.TOUCH_HEIGHT if main.layout.compact else 32)
+		copy.pressed.connect(func(): copy_from(copy, entry, main.run_mode.profile))
+		foot.add_child(copy)
 	box.add_child(panel)
 
 func _add_text(into: Container, text: String, px: int, color: Color) -> Label:

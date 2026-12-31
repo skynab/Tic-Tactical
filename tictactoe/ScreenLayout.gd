@@ -53,7 +53,7 @@ const MAX_CELL := 170
 # than squeeze the cells below this, about the smallest that's easy to tap, or
 # below this share of the size they'd have without it.
 const MIN_TOUCH_CELL := 56
-const MIN_CELL_SHARE := 0.85
+const MIN_CELL_SHARE := 0.95
 
 var main: Main
 var compact := false
@@ -166,7 +166,6 @@ func _apply(on: bool) -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.size_flags_horizontal = Control.SIZE_FILL
 	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	status.custom_minimum_size.y = 64
 	# Until it's been given its width it wraps at every letter; don't let that
 	# height squeeze the board.
 	status.max_lines_visible = 3
@@ -229,8 +228,6 @@ func _apply(on: bool) -> void:
 	var run_row: Control = main.run_mode.run_row
 	run_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if on else Control.SIZE_FILL
 	run_row.custom_minimum_size.x = COMPACT_SIZE.x - 2 * (2 * MARGIN + TOUCH_HEIGHT) if on else 0
-	main.run_mode.rules_button.custom_minimum_size = Vector2(72, 40)
-	main.run_mode.info_button.custom_minimum_size = Vector2(100, 40)
 	main.run_mode.run_row.add_theme_constant_override("h_separation", 10 if on else 18)
 	# On a phone the seed is in the Rules screen instead.
 	main.run_mode.run_seed_label.visible = not on
@@ -283,7 +280,32 @@ func _place_rows() -> void:
 func sync_run() -> void:
 	var show: bool = not main.run_mode.is_active()
 	main.get_node("%Title").visible = show and not (big and compact)
-	main.get_node("%ScoreContainer").visible = show and not big
+	main.get_node("%ScoreContainer").visible = show and not big and not main.puzzle.active
+	_make_room(compact and not show)
+
+# On a phone a run gives the board more of the screen: Rules and Show info take
+# the places of the buttons a run can't use, so the run bar is only text, and
+# the status and the space round the board are smaller.
+func _make_room(on: bool) -> void:
+	var row: Control = main.get_node("%ButtonRow")
+	var bar: Control = main.run_mode.run_row
+	var moved := [main.run_mode.rules_button, main.run_mode.info_button]
+	for i in range(moved.size()):
+		var button: Button = moved[i]
+		if button.get_parent() != (row if on else bar):
+			button.reparent(row if on else bar, false)
+			# First in the button row, or just before the rule in the run bar.
+			button.get_parent().move_child(button, i if on else main.run_mode.run_rule_label.get_index())
+			queue_fit()
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+		button.custom_minimum_size = Vector2(0, 56) if on else Vector2(72 if i == 0 else 100, 40)
+	main.get_node("%RestartButton").visible = not on
+	main.get_node("%ResetScoresButton").visible = not on
+	# Both leave room for two lines.
+	main.status_label.add_theme_font_size_override("font_size", SMALL_TEXT if on else 22)
+	main.status_label.custom_minimum_size.y = 54 if on else 64
+	main.get_node("VBox/Spacer2b").custom_minimum_size.y = 4 if on else 10
+	main.get_node("VBox/Spacer3").custom_minimum_size.y = 10 if on else 16
 
 func _sync_points() -> void:
 	for label in [main.points_label_x, main.points_label_o]:

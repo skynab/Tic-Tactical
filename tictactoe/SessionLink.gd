@@ -45,10 +45,11 @@ static func code_in(text: String) -> String:
 	return code
 
 static func link_to(code: String) -> String:
-	var page := PAGE_URL
-	if on_web():
-		page = str(JavaScriptBridge.eval("location.href.split('#')[0]", true))
-	return page + "#" + code
+	return page() + "#" + code
+
+# The game's own address.
+static func page() -> String:
+	return str(JavaScriptBridge.eval("location.href.split('#')[0]", true)) if on_web() else PAGE_URL
 
 # ---------------------------------------------------------------------------
 # The page

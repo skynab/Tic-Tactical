@@ -4,6 +4,7 @@ extends Control
 # Press and hold on the board with a finger and the squares under it show
 # enlarged, clear of your hand. Slide to the square you want and lift to play
 # there; slide off the board to change your mind. A quick tap plays as usual.
+# (Taps that miss a square by a hair are Main's: see its _on_gap_input.)
 #
 # Only for boards whose squares are small on the screen, only for touch, and
 # only if it's on in Settings (Profile.hold_zoom).
@@ -103,12 +104,12 @@ func _play(index: int) -> void:
 		main._on_cell_pressed(index)
 
 func _follow() -> void:
-	target = _cell_at(_finger)
+	target = cell_at(_finger)
 	position = _place(_finger, main.get_viewport_rect().size)
 	queue_redraw()
 
 # The square at `at`, the gaps between them included, or -1 off the board.
-func _cell_at(at: Vector2) -> int:
+func cell_at(at: Vector2) -> int:
 	var gap: float = main.grid_container.get_theme_constant("h_separation") / 2.0
 	for i in range(main.cells.size()):
 		if main.cells[i].get_global_rect().grow(gap).has_point(at):

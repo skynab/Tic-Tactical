@@ -882,6 +882,7 @@ static func total_points(entries: Array, player: int) -> int:
 #                  round, and already moved along with the marks if this move
 #                  slid any (see `carry_claims`)
 #   round_points — player -> points banked so far this round
+#                  (`target` can differ by player: see `target_of`)
 #   points_mode  — true for "first to `target` points", false for the classic
 #                  "first completed condition takes the round"
 #   mover        — the player who just moved; wins exact ties
@@ -908,7 +909,7 @@ static func resolve_round(
 		claimed: Dictionary,
 		round_points: Dictionary,
 		points_mode: bool,
-		target: int,
+		target: Variant,
 		mover: int,
 		tiles: Array = [],
 		arrows: Dictionary = {}) -> Dictionary:
@@ -963,6 +964,12 @@ static func resolve_round(
 
 	return {"winner": winner, "awarded": awarded, "points": points, "claimed": new_claimed, "turn": turn}
 
+# True when an arrow press by `player` leaves them on turn: the board is full,
+# and the other side has no arrows to open it with. Running out has a price:
+# they don't get first pick of the squares someone else had to clear.
+static func arrow_keeps_turn(board: Array, tiles: Array, shifts_left: Dictionary, player: int) -> bool:
+	return int(shifts_left.get(3 - player, 0)) <= 0 and is_board_full(board, tiles)
+
 # Who plays on once the board is full: a side with an arrow that would move
 # something, unless it's ahead (it would only be giving the lead away, so it
 # waits for the other side to run out). 0 means nobody can, and the round is
@@ -988,14 +995,19 @@ static func full_board_turn(board: Array, points: Dictionary, tiles: Array, arro
 			return player
 	return 0
 
+# The points `player` needs: `target` is a number for both sides, or
+# {1: ..., 2: ...} when one side needs fewer.
+static func target_of(target: Variant, player: int) -> int:
+	return int(target[player]) if target is Dictionary else int(target)
+
 # Which player, if any, has reached `target`. If both crossed it in the same
 # resolution the higher total takes the round, and a dead-even tie goes to
 # `mover`, the player who just moved.
-static func points_leader(points: Dictionary, target: int, mover: int) -> int:
+static func points_leader(points: Dictionary, target: Variant, mover: int) -> int:
 	var px: int = int(points.get(1, 0))
 	var po: int = int(points.get(2, 0))
-	var x_hit: bool = px >= target
-	var o_hit: bool = po >= target
+	var x_hit: bool = px >= target_of(target, 1)
+	var o_hit: bool = po >= target_of(target, 2)
 	if x_hit and o_hit:
 		if px != po:
 			return 1 if px > po else 2

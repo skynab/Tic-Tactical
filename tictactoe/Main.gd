@@ -247,6 +247,12 @@ var _undo: Array = []
 var tutorial: Tutorial
 var keyboard: Keyboard
 var settings_dialog: SettingsDialog
+var puzzle: PuzzleMode
+var achievements: AchievementsDialog
+# For the achievements: whether an arrow press made the last move, and whether
+# this game has had a move taken back.
+var _by_shift := false
+var _undone := false
 var size_button: Button
 var hold_zoom: HoldZoom
 var settings_button: Button
@@ -332,6 +338,7 @@ const MENU_TEXT := 26
 const MENU_HEIGHT := 60
 const MENU_LIST_GAP := 14
 var more_button: Button
+var puzzles_button: Button
 
 # ---- Multiplayer (WebSocket relay) ----
 # When `multiplayer_enabled` is true, input is gated by whose turn it is,
@@ -416,6 +423,13 @@ func _ready() -> void:
 	tutorial = Tutorial.new()
 	add_child(tutorial)
 	tutorial.setup(self)
+	puzzle = PuzzleMode.new()
+	add_child(puzzle)
+	puzzle.setup(self)
+	achievements = AchievementsDialog.new()
+	achievements.name = "AchievementsDialog"
+	add_child(achievements)
+	achievements.setup(self)
 	keyboard = Keyboard.new()
 	add_child(keyboard)
 	keyboard.setup(self)
@@ -431,6 +445,7 @@ func _ready() -> void:
 	add_child(hold_zoom)
 	move_child(hold_zoom, board_fx.get_index() + 1)
 	hold_zoom.setup(self)
+	grid_container.gui_input.connect(_on_gap_input)
 
 	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
 	config_dialog = $ConfigDialog
@@ -609,6 +624,7 @@ func _ready() -> void:
 	_before_notakto = _capture_settings()
 	_restore_free_play()
 	settings_dialog.apply()
+	achievements.catch_up()
 
 	# Opened from a shared link: go straight to that game.
 	_open_page_link()
@@ -709,6 +725,7 @@ func _rebuild_board() -> void:
 		b.setup(i)
 		b.pressed.connect(_on_cell_clicked.bind(i))
 		b.gui_input.connect(hold_zoom.on_cell_input.bind(b))
+		b.gui_input.connect(_on_cell_input.bind(i))
 		cells.append(b)
 	keyboard.on_new_board()
 	hold_zoom.cancel()
@@ -752,6 +769,42 @@ func _on_cell_clicked(index: int) -> void:
 	if not hold_zoom.takes_click():
 		_on_cell_pressed(index)
 
+# How far a press in a gap can slide and still count as a tap.
+const TAP_SLIP := 20.0
+# Where a press in a gap between squares went down, or INF when there's none.
+var _gap_press := Vector2.INF
+
+# The gaps between squares belong to the grid. A tap in one plays the square
+# nearest to it.
+func _on_gap_input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if event.pressed:
+		_gap_press = event.position
+		return
+	var slip: float = _gap_press.distance_to(event.position)
+	if slip <= TAP_SLIP:
+		_tap_near(grid_container.get_global_transform() * _gap_press)
+	_gap_press = Vector2.INF
+
+# A finger that lands on a square and rolls into the gap beside it still means
+# that square, though its button lets go once the finger is off it.
+func _on_cell_input(event: InputEvent, index: int) -> void:
+	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or event.pressed:
+		return
+	var cell: Button = cells[index]
+	# Still held as far as the button knows, so it will play this itself.
+	if cell.get_draw_mode() in [BaseButton.DRAW_PRESSED, BaseButton.DRAW_HOVER_PRESSED]:
+		return
+	var at: Vector2 = cell.get_global_transform() * event.position
+	if not Rect2(Vector2.ZERO, cell.size).has_point(event.position) and hold_zoom.cell_at(at) == index:
+		_tap_near(at)
+
+func _tap_near(at: Vector2) -> void:
+	var index := hold_zoom.cell_at(at)
+	if index >= 0 and not cells[index].disabled:
+		_on_cell_clicked(index)
+
 # The button that gives the board all the room there is.
 func _on_size_toggled(on: bool) -> void:
 	run_mode.profile.big_board = on
@@ -759,7 +812,7 @@ func _on_size_toggled(on: bool) -> void:
 	layout.relayout()
 
 func _on_cell_pressed(index: int) -> void:
-	if tutorial.blocks_cell(index):
+	if tutorial.blocks_cell(index) or puzzle.blocks():
 		return
 	# A run's item waiting for a target takes the click instead of a placement.
 	if run_mode.take_click(index):
@@ -833,6 +886,7 @@ func _on_cell_pressed(index: int) -> void:
 	_resolve_board(not run_mode.use_extra_placement(current_player))
 	_save_online_game()
 	tutorial.on_moved()
+	puzzle.on_moved(clicked)
 
 # ---------------------------------------------------------------------------
 # Resolution & scoring
@@ -848,6 +902,9 @@ func _on_cell_pressed(index: int) -> void:
 # the Momentum relic checks for.
 func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	var mover := current_player
+	_by_shift = by_shift
+	# It's always your turn in a puzzle.
+	advance_turn = advance_turn and not puzzle.active
 	var points_before: Dictionary = round_points.duplicate()
 	# The scoring rules themselves live in GameLogic.resolve_round, shared with
 	# the computer opponent. Here we just adopt the result.
@@ -862,7 +919,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	else:
 		result = GameLogic.resolve_round(
 			board, win_patterns, claimed_patterns, round_points,
-			win_mode == WinMode.POINTS, points_target, current_player, tiles, {
+			win_mode == WinMode.POINTS, targets(), current_player, tiles, {
 				"opening": advance_turn and not GameLogic.tend_fires(board, tiles, fires)["burnt"].is_empty(),
 				"shifts_left": shifts_left, "cols": grid_cols, "rows": grid_rows,
 				"next": 3 - current_player if advance_turn else current_player,
@@ -883,6 +940,9 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			"points": GameLogic.pattern_points(entry["pattern"]), "cells": made, "at": made}
 		paid_shapes.append(paid)
 		board_fx.play_score(made, paid["player"], paid["points"], paid["name"])
+	if _against_computer() and mover != ai_side \
+			and result["awarded"].filter(func(entry): return int(entry["player"]) == mover).size() >= 3:
+		achievements.earn(["triple"])
 	# A shape you finished that pays nothing says why.
 	var unscored := run_mode.unscored_note(mover, placed, result["awarded"])
 	if unscored != "":
@@ -976,8 +1036,19 @@ func _end_round(winner: int) -> void:
 		_next_first = 3 - first_player
 	_show_scores()
 	_show_round_result(winner)
+	if _against_computer() and winner == 3 - ai_side:
+		achievements.earn(Achievements.for_win({"by_arrow": _by_shift, "hard": ai_level == Opponent.HARD,
+			"k": win_length, "notakto": is_notakto(), "run": run_mode.is_active(), "undone": _undone}))
 	# A run records the round; its result screen follows.
 	run_mode.on_round_over(winner)
+
+# The points each side needs. The same, unless a run gives the computer less to do.
+func targets() -> Dictionary:
+	var theirs: int = run_mode.computer_target
+	return {1: points_target, 2: theirs if theirs > 0 else points_target}
+
+func _against_computer() -> bool:
+	return ai_level != Opponent.HUMAN and not (multiplayer_enabled or tutorial.active or puzzle.active)
 
 func _show_scores() -> void:
 	score_x.text = str(scores[1])
@@ -1010,7 +1081,7 @@ func _show_round_result(winner: int) -> void:
 # Pieces that slide off the edge are removed. Uses the current player's
 # arrow budget.
 func _on_shift(direction: String) -> void:
-	if game_over or tutorial.blocks_shift(direction):
+	if game_over or tutorial.blocks_shift(direction) or puzzle.blocks():
 		return
 	# A run's Nudge, with its cell picked, takes the press: just that row or
 	# column slides, and no arrow is spent.
@@ -1029,6 +1100,11 @@ func _on_shift(direction: String) -> void:
 
 	remember_position()
 	run_mode.on_shift(current_player)
+	var again := not is_notakto() and not puzzle.active \
+		and GameLogic.arrow_keeps_turn(board, tiles, shifts_left, current_player)
+	if again and arrows_end_turn:
+		_pending_notes.append("%s is out of arrows" % player_name(3 - current_player) if player_name(3 - current_player) != "You"
+			else "You're out of arrows")
 	shifts_left[current_player] -= 1
 
 	# The slide itself is pure board math, shared with the computer opponent.
@@ -1040,9 +1116,10 @@ func _on_shift(direction: String) -> void:
 
 	# After pieces move, score the new board and check for a winner. A shift
 	# only ends the turn when the "arrows end turn" rule is on.
-	_resolve_board(arrows_end_turn and not run_mode.free_shift(current_player), true)
+	_resolve_board(arrows_end_turn and not again and not run_mode.free_shift(current_player), true)
 	_save_online_game()
 	tutorial.on_moved()
+	puzzle.on_moved(direction)
 
 # Slide the marks one cell in `direction` and show it: an arrow press, a Quake
 # when `quake`, or a Nudge's one row or column through `only_cell`.
@@ -1254,7 +1331,7 @@ func _ai_state(armed: Array) -> Dictionary:
 		"claimed": claimed_patterns,
 		"round_points": round_points,
 		"points_mode": win_mode == WinMode.POINTS,
-		"target": points_target,
+		"target": targets(),
 		"player": ai_side,
 		"shifts_left": shifts_left,
 		"arrows_end_turn": arrows_end_turn,
@@ -1381,6 +1458,8 @@ func _on_undo_pressed() -> void:
 		return
 	_restore_position(_undo.pop_back())
 	_refresh_undo()
+	_undone = true
+	puzzle.on_undone()
 
 func _refresh_undo() -> void:
 	undo_button.visible = not (run_mode.is_active() or multiplayer_enabled or tutorial.active)
@@ -1736,6 +1815,7 @@ func _on_restart_pressed() -> void:
 	# a rival's or boss rule's count).
 	_ai_token += 1
 	_undo.clear()
+	_undone = false
 	# In a run you're X and go first, and online the host is and does.
 	if run_mode.is_active() or multiplayer_enabled:
 		ai_side = AI_SIDE
@@ -2164,6 +2244,13 @@ func _build_power_controls() -> void:
 	powers_button.toggled.connect(_show_powers_page)
 	more_button = $ConfigDialog/ConfigScroll/ConfigBox/MoreRow/MoreButton
 	more_button.toggled.connect(_on_more_toggled)
+	puzzles_button = Button.new()
+	puzzles_button.name = "PuzzlesButton"
+	puzzles_button.text = "Puzzles"
+	puzzles_button.pressed.connect(func():
+		config_dialog.hide()
+		puzzle.open_list())
+	more_button.add_sibling(puzzles_button)
 
 # On a phone the powers are the end of one long list, with a few words on each.
 # A wide screen has no room for them under the rules, so they get a page of
@@ -2177,6 +2264,7 @@ func lay_out_powers(compact: bool) -> void:
 func _show_more_options(on: bool) -> void:
 	more_button.set_pressed_no_signal(on)
 	more_button.text = "Fewer options" if on else "More options"
+	puzzles_button.visible = not on
 	_show_powers_page(false)
 
 func _on_more_toggled(on: bool) -> void:
@@ -2217,7 +2305,8 @@ func _size_menu(big: bool) -> void:
 			list.remove_theme_constant_override("v_separation")
 	more_button.custom_minimum_size = Vector2(220, MENU_HEIGHT) if big else \
 		Vector2(0, ScreenLayout.TOUCH_HEIGHT if layout.compact else 0)
-	for button in [more_button, config_dialog.get_ok_button(), config_dialog.get_cancel_button()]:
+	puzzles_button.custom_minimum_size = more_button.custom_minimum_size * Vector2(0.75, 1)
+	for button in [more_button, puzzles_button, config_dialog.get_ok_button(), config_dialog.get_cancel_button()]:
 		_size_button(button, big)
 	config_dialog.set_meta("buttons_height", MENU_HEIGHT if big else 0)
 
@@ -2396,6 +2485,7 @@ func _on_new_game_pressed() -> void:
 		return
 	_sync_ui_to_applied_state()
 	_show_more_options(false)
+	puzzles_button.disabled = not puzzle.can_start()
 	layout.popup(config_dialog)
 
 # Reset every dialog control so it shows the game's currently-applied state.
@@ -2572,8 +2662,8 @@ func _update_points_ui() -> void:
 	points_row.visible = win_mode == WinMode.POINTS
 	if not points_row.visible:
 		return
-	points_label_x.text = "X points: %d / %d" % [round_points.get(1, 0), points_target]
-	points_label_o.text = "O points: %d / %d" % [round_points.get(2, 0), points_target]
+	points_label_x.text = "X points: %d / %d" % [round_points.get(1, 0), GameLogic.target_of(targets(), 1)]
+	points_label_o.text = "O points: %d / %d" % [round_points.get(2, 0), GameLogic.target_of(targets(), 2)]
 
 func _update_shift_ui() -> void:
 	# Without arrows, the board can use the room.
@@ -2643,6 +2733,7 @@ func _open_page_link() -> void:
 		_show_hint("Finish or abandon your run before joining an online game.")
 		return
 	tutorial.stop()
+	puzzle.stop()
 	mp_toggle.button_pressed = true
 	_join_room(code)
 
@@ -2962,7 +3053,8 @@ func _on_mp_message(data: Variant, from_host: bool) -> void:
 # Update enabled/disabled state for every multiplayer-affected control.
 # Online play stays folded away behind its chevron until it's wanted.
 func _refresh_mp_section() -> void:
-	var run_active := run_mode.is_active()
+	# Nor is there room or use for it during a puzzle.
+	var run_active := run_mode.is_active() or puzzle.active
 	var open := mp_toggle.button_pressed
 	mp_toggle.visible = not run_active
 	mp_toggle.text = ("▼" if open else "▶") + " Online play"
@@ -2976,7 +3068,7 @@ func _update_mp_ui() -> void:
 		return
 	var plugin_ok: bool = Multiplayer.is_relay_configured()
 	var in_lobby: bool = multiplayer_enabled or Multiplayer.is_busy()
-	var teaching := tutorial.active
+	var teaching := tutorial.active or puzzle.active
 	var run_active := run_mode.is_active()
 	# Multiplayer is off-limits during a run, so its controls step aside and
 	# leave the room to the run bar.

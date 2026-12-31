@@ -39,6 +39,10 @@ const GAME_SCRIPTS := [
 	"res://ScreenLayout.gd",
 	"res://GamePresets.gd",
 	"res://Tutorial.gd",
+	"res://Puzzles.gd",
+	"res://PuzzleMode.gd",
+	"res://Achievements.gd",
+	"res://AchievementsDialog.gd",
 	"res://Main.gd",
 ]
 

@@ -116,7 +116,7 @@ func setup(board_owner: Main) -> void:
 
 # Only free play can make way for it: not a run, or an online game.
 func can_start() -> bool:
-	return not (active or main.run_mode.is_active() or main.multiplayer_enabled or Multiplayer.is_busy())
+	return not (active or main.puzzle.active or main.run_mode.is_active() or main.multiplayer_enabled or Multiplayer.is_busy())
 
 # Offer it, once, to someone who hasn't played before.
 func offer() -> void:

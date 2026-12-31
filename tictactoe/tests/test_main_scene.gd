@@ -83,6 +83,13 @@ func run_all(root: Window) -> Array:
 	test_size_button(root)
 	test_no_arrows_leaves_more_room(root)
 	test_holding_zooms_in(root)
+	test_taps_between_squares(root)
+	test_every_puzzle_can_be_solved(root)
+	test_puzzle_mode(root)
+	test_achievements_are_earned(root)
+	test_new_screens_fit(root)
+	test_daily_result_can_be_copied(root)
+	test_run_makes_room_on_a_phone(root)
 	test_run_history_screen(root)
 	test_bad_saved_settings(root)
 	test_high_contrast_recolors_the_board(root)
@@ -437,6 +444,7 @@ func _shape_round(root: Window, index: int) -> Node:
 	main.run_mode.boss_rule = ""
 	main.run_mode.rival = ""
 	main.points_target = 999
+	main.run_mode.computer_target = 999
 	main.bonus_armed.clear()
 	main.ai_move_delay = 1000.0
 	return main
@@ -543,6 +551,7 @@ func test_quake_keeps_the_score_note(root: Window) -> void:
 	main.board = [0, 0, 0, 0, 2, 2, 0, 0, 0]
 	main._refresh_cells()
 	main.points_target = 99
+	main.run_mode.computer_target = 99
 	main.current_player = 2
 	main._ai_acting = true
 	main._on_cell_pressed(3)
@@ -567,6 +576,16 @@ func test_full_board_waits_for_arrows(root: Window) -> void:
 	_expect_false(main.shift_up_button.disabled, "O's arrows should be live")
 	main._on_shift("left")
 	_expect_false(main.game_over, "the arrow opened up cells, so play goes on")
+	_expect_eq(main.current_player, 2, "with O still on turn: X had no arrow to open the board with")
+	_expect_true(main.status_label.text.contains("X is out of arrows"), "and it says why: %s" % main.status_label.text)
+	main._on_cell_pressed(main.board.find(0))
+	_expect_eq(main.current_player, 1, "then it's X's turn as usual")
+	# When both have arrows, pressing one costs the turn.
+	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 1]
+	main._refresh_cells()
+	main.shifts_left = {1: 1, 2: 1}
+	main._on_shift("left")
+	_expect_eq(main.current_player, 2, "with arrows on both sides the turn passes")
 	# With nobody holding arrows the full board settles it.
 	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
 	main._refresh_cells()
@@ -582,6 +601,7 @@ func test_computer_plays_on_after_a_full_board(root: Window) -> void:
 	var main := _make_run_main(root, 1)
 	main.bonus_armed.clear()
 	main.points_target = 99
+	main.run_mode.computer_target = 99
 	main.board = [1, 2, 1, 1, 2, 2, 2, 1, 0]
 	main._refresh_cells()
 	main.shifts_left = {1: 0, 2: 1}
@@ -1534,8 +1554,8 @@ func test_holding_zooms_in(root: Window) -> void:
 	_expect_eq(main.board[32], 2, "a hold can start between two squares")
 	var held: Array = main.board.duplicate()
 	zoom._finger = at
-	_expect_eq(zoom._cell_at(at + Vector2(22, 0)), 30, "a gap belongs to the square beside it")
-	_expect_eq(zoom._cell_at(Vector2(5, 5)), -1, "off the board is nowhere")
+	_expect_eq(zoom.cell_at(at + Vector2(21, 0)), 30, "a gap belongs to the square beside it")
+	_expect_eq(zoom.cell_at(Vector2(5, 5)), -1, "off the board is nowhere")
 	zoom._play(-1)
 	zoom._play(31)
 	_expect_eq(main.board, held, "lifting off the board, or on a taken square, plays nothing")
@@ -1558,6 +1578,225 @@ func test_holding_zooms_in(root: Window) -> void:
 	for finger in [Vector2(20, 30), Vector2(500, 300), Vector2(260, 850)]:
 		var view := Rect2(HoldZoom._place(finger, Vector2(520, 860)), Vector2.ONE * HoldZoom.VIEW)
 		_expect_true(Rect2(0, 0, 520, 860).encloses(view) and not view.has_point(finger), "the view should be on screen and clear of a finger at %s: %s" % [finger, view])
+	_free_main(root, main)
+
+# Press at `at`, slide by `slip` and let go, in one go.
+func _tap(main: Node, at: Vector2, slip := Vector2.ZERO) -> void:
+	for down in [true, false]:
+		if not down:
+			var move := InputEventMouseMotion.new()
+			move.button_mask = MOUSE_BUTTON_MASK_LEFT
+			move.position = at + slip
+			main.get_viewport().push_input(move, true)
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		click.position = at if down else at + slip
+		main.get_viewport().push_input(click, true)
+
+func test_taps_between_squares(root: Window) -> void:
+	var main := _make_main(root)
+	# Laid out by hand: nothing else is until the next frame.
+	main.grid_container.global_position = Vector2(500, 100)
+	main.grid_container.size = Vector2(316, 316)
+	for i in range(9):
+		main.cells[i].set_size_px(100)
+		main.cells[i].global_position = Vector2(500 + 108 * (i % 3), 100 + 108 * (i / 3))
+		main.cells[i].size = Vector2(100, 100)
+	_tap(main, Vector2(603, 150))
+	_expect_eq(main.board, [1, 0, 0, 0, 0, 0, 0, 0, 0], "a tap in a gap plays the nearest square")
+	_tap(main, Vector2(603, 150))
+	_expect_eq(main.board, [1, 0, 0, 0, 0, 0, 0, 0, 0], "and nothing if that's taken, not the next one along")
+	_tap(main, Vector2(605, 150))
+	_expect_eq(main.board[1], 2, "past the middle of the gap it's the other square")
+	_tap(main, Vector2(603, 260), Vector2(60, 0))
+	_expect_eq(main.board[3], 0, "a slide isn't a tap")
+	_tap(main, Vector2(590, 260), Vector2(13, 0))
+	_expect_eq(main.board[3], 1, "a finger that rolls off its square into the gap still plays it")
+	_tap(main, Vector2(590, 370), Vector2(20, 0))
+	_expect_eq([main.board[6], main.board[7]], [0, 0], "but not once it's on another square")
+	_lay_terrain(main, {4: "void"})
+	_tap(main, Vector2(660, 203 + 3))
+	_expect_eq(main.board[4], 0, "a gap in the board itself plays nothing")
+	_free_main(root, main)
+
+func test_every_puzzle_can_be_solved(root: Window) -> void:
+	var main := _make_main(root)
+	var names := {}
+	for i in range(Puzzles.LIST.size()):
+		var puzzle: Dictionary = Puzzles.LIST[i]
+		var name_ := String(puzzle["name"])
+		names[name_] = true
+		main.puzzle.start(i)
+		_expect_eq(puzzle["solution"].size(), puzzle["moves"], "%s: its solution takes every move" % name_)
+		_expect_true(main.board == Puzzles.board_of(puzzle) and main.round_points[1] == 0, "%s: set up with nothing scored" % name_)
+		for move in puzzle["solution"]:
+			_expect_false(main.puzzle.is_solved(), "%s: not solved early" % name_)
+			if move is String:
+				main._on_shift(move)
+			else:
+				main._on_cell_pressed(int(move))
+			_expect_true(main.current_player == 1, "%s: it's always your turn" % name_)
+		_expect_true(main.puzzle.is_solved() and main.game_over, "%s: solved, with %d of %d" % [name_, main.round_points[1], puzzle["goal"]])
+	_expect_eq(names.size(), Puzzles.LIST.size(), "every puzzle has a name of its own")
+	_expect_eq(main.run_mode.profile.puzzles.size(), Puzzles.LIST.size(), "and they're all marked solved")
+	_expect_true(main.run_mode.profile.achievements.has("all_puzzles"), "which earns the achievement")
+	main.puzzle.stop()
+	main.run_mode.profile.puzzles = []
+	main.run_mode.profile.achievements = {}
+	main.run_mode.profile.save()
+	_free_main(root, main)
+
+func test_puzzle_mode(root: Window) -> void:
+	var main := _make_main(root)
+	_pick_preset(main, "Ice Rink")
+	main._on_restart_pressed()
+	_play(main, [0])
+	var was := [main.board.duplicate(), main.current_player, main.tiles.duplicate(), main.win_patterns.size()]
+	main._on_new_game_pressed()
+	_expect_true(main.puzzles_button.visible and not main.puzzles_button.disabled, "New Game offers the puzzles")
+	main.puzzles_button.pressed.emit()
+	_expect_true(main.puzzle.dialog.visible and not main.config_dialog.visible, "and opens their list")
+	main.puzzle._on_picked(0)
+	_expect_true(main.puzzle.panel.visible and not main.status_label.visible, "the panel takes the status line's place")
+	_expect_true(main.get_node("%RestartButton").disabled and main.run_mode.run_button.disabled, "no other game can start")
+	_expect_false(main.tutorial.can_start(), "nor the tutorial")
+	_expect_false(main.mp_toggle.visible or main.get_node("%ScoreContainer").visible, "what a puzzle has no use for makes room")
+	# Use up the moves without solving it.
+	var puzzle: Dictionary = Puzzles.LIST[0]
+	var free: Array = range(9).filter(func(i): return main.board[i] == 0)
+	main._on_cell_pressed(free[0])
+	main._on_cell_pressed(free[1])
+	_expect_true(main.puzzle.blocks() and not main.puzzle.is_solved(), "two marks aren't the answer")
+	var stuck: Array = main.board.duplicate()
+	main._on_cell_pressed(free[2])
+	main._on_shift("up")
+	_expect_eq(main.board, stuck, "and with no moves left nothing can be played")
+	main._on_undo_pressed()
+	_expect_eq(main.puzzle.moves_left(), 1, "Undo gives a move back")
+	# A hint starts it again once you've strayed.
+	main.puzzle.show_hint()
+	_expect_eq([main.board, main.puzzle.moves_left()], [Puzzles.board_of(puzzle), puzzle["moves"]], "a hint goes back to the start")
+	main._on_shift(puzzle["solution"][0])
+	_expect_eq(main.puzzle.moves_left(), 1, "an arrow is a move")
+	main.puzzle.show_hint()
+	_expect_eq(main.puzzle.moves_left(), 1, "a hint on the right road carries on from there")
+	main._on_cell_pressed(puzzle["solution"][1])
+	_expect_eq(main.puzzle.next_button.text, "Next", "solving it offers the next")
+	main.puzzle.next_button.pressed.emit()
+	_expect_eq(main.puzzle._at, 1, "which comes up")
+	main.puzzle.stop()
+	_expect_eq([main.board, main.current_player, main.tiles, main.win_patterns.size()], was, "leaving brings your own game back")
+	_expect_true(main.mp_toggle.visible and main.get_node("%ScoreContainer").visible, "as do the score and online play")
+	_expect_true(main.status_label.visible and main.turn_o_box.visible, "with everything back in its place")
+	_expect_false(main.get_node("%RestartButton").disabled, "and New Game open")
+	main.run_mode.profile.puzzles = []
+	main.run_mode.profile.achievements = {}
+	main.run_mode.profile.save()
+	_free_main(root, main)
+
+func test_achievements_are_earned(root: Window) -> void:
+	var main := _make_main(root)
+	var profile: Profile = main.run_mode.profile
+	profile.achievements = {}
+	main._end_round(1)
+	_expect_eq(profile.achievements, {}, "a game between two people earns nothing")
+	main._on_restart_pressed()
+	main.ai_level = main.Opponent.HARD
+	main._undone = true
+	main._end_round(1)
+	_expect_eq(profile.achievements.keys(), ["first_win"], "beating the computer does")
+	main.achievements._process(0.1)
+	_expect_true(main.achievements.note.visible and main.achievements.note.text.contains("Off the Mark"), "and says so")
+	main.achievements._process(10.0)
+	_expect_false(main.achievements.note.visible, "for a while")
+	main.run_mode._on_run_button_pressed()
+	main.run_mode.history_button.pressed.emit()
+	main.run_mode.history_dialog.find_child("AchievementsButton", true, false).pressed.emit()
+	_expect_true(main.achievements.visible and not main.run_mode.history_dialog.visible, "History leads to the list")
+	main.achievements.confirmed.emit()
+	_expect_true(main.run_mode.history_dialog.visible and not main.achievements.visible, "and back")
+	main.run_mode.history_dialog.hide()
+	main.achievements.earn(["first_win"])
+	main.achievements._process(0.1)
+	_expect_false(main.achievements.note.visible, "but only once")
+	profile.achievements = {}
+	profile.save()
+	_free_main(root, main)
+
+func test_new_screens_fit(root: Window) -> void:
+	var main := _make_main(root)
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		main._on_new_game_pressed()
+		var menu: Vector2 = main.config_dialog.get_contents_minimum_size()
+		_expect_true(menu.x <= size.x and menu.y <= size.y, "New Game with its Puzzles button needs %s of %s" % [menu, size])
+		main.config_dialog.hide()
+		for dialog in [main.achievements, main.puzzle.dialog]:
+			if dialog == main.achievements:
+				dialog.open()
+			else:
+				main.puzzle.open_list()
+			var needed: Vector2 = dialog.get_contents_minimum_size()
+			_expect_true(needed.x <= size.x and needed.y <= size.y, "%s needs %s of %s" % [dialog.name, needed, size])
+			dialog.hide()
+		for i in range(Puzzles.LIST.size()):
+			main.puzzle.start(i)
+			main.layout.fit()
+			var column: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+			_expect_true(column.y + 16 <= size.y and column.x + 16 <= size.x, "puzzle %d needs %s of %s" % [i + 1, column, size])
+		main.puzzle.stop()
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
+func test_daily_result_can_be_copied(root: Window) -> void:
+	var main := _make_main(root)
+	var run_mode: Node = main.run_mode
+	run_mode.run_result_delay = 0.0
+	run_mode.start_run(5, {"daily": "2026-12-25"})
+	run_mode.run.hearts = 1
+	main._end_round(2)
+	_expect_true(run_mode.run_result_dialog.visible and run_mode.run_copy_button.visible, "a finished daily run can be shared")
+	run_mode.run_copy_button.pressed.emit()
+	_expect_eq(run_mode.run_copy_button.text, "Copied", "and says when it's copied")
+	run_mode._on_run_result_closed()
+	run_mode.start_run(5)
+	run_mode.run.hearts = 1
+	main._end_round(2)
+	_expect_false(run_mode.run_copy_button.visible, "an ordinary run has nothing to compare")
+	run_mode._on_run_result_closed()
+	run_mode.profile.daily = {}
+	run_mode.profile.history = []
+	run_mode.profile.save()
+	_free_main(root, main)
+
+# During a run a phone's buttons and bars make way for the board.
+func test_run_makes_room_on_a_phone(root: Window) -> void:
+	var before := root.size
+	var main := _make_run_main(root, 1)
+	var run_mode: Node = main.run_mode
+	root.size = ScreenLayout.COMPACT_SIZE
+	main.layout.update()
+	main.layout.fit()
+	var row: Node = main.get_node("%ButtonRow")
+	_expect_eq([run_mode.rules_button.get_parent(), run_mode.info_button.get_parent()], [row, row], "Rules and Show info go along the bottom")
+	_expect_false(main.get_node("%RestartButton").visible or main.get_node("%ResetScoresButton").visible, "in place of the buttons a run can't use")
+	_expect_false(run_mode.items_row.visible, "with no items there's no item bar")
+	_expect_true(main.cells[0].custom_minimum_size.x >= 128, "so the first board fills the width: %s" % main.cells[0].custom_minimum_size)
+	_expect_true(run_mode.run_row.get_combined_minimum_size().y >= ScreenLayout.TOUCH_HEIGHT, "the run bar is as tall as the corner buttons")
+	run_mode.run.items = {"pin": 1}
+	run_mode.update_run_ui()
+	run_mode.run.items = {}
+	run_mode.update_run_ui()
+	_expect_true(run_mode.items_row.visible, "using the last item mid-round doesn't move the board")
+	run_mode.end_run()
+	_expect_true(main.get_node("%RestartButton").visible and main.get_node("%ResetScoresButton").visible, "the buttons come back after the run")
+	_expect_eq(run_mode.rules_button.get_parent(), run_mode.run_row, "and the run's go back to its bar")
+	root.size = before
+	main.layout.update()
+	_expect_eq(run_mode.info_button.get_index() + 1, run_mode.run_rule_label.get_index(), "in their old order")
 	_free_main(root, main)
 
 func test_settings_fit(root: Window) -> void:
@@ -2092,8 +2331,11 @@ func test_winning_a_run_round_moves_on(root: Window) -> void:
 	_expect_false(main.run_mode.run_result_dialog.visible, "a win mid-run shouldn't show the plain result screen")
 	_expect_true(main.run_mode.reward_dialog.visible, "a win mid-run should show the reward screen")
 	var next: Dictionary = RunState.ROUNDS[1]
-	_expect_true(main.run_mode.reward_intro_label.text.contains(String(next["name"])),
-		"the reward screen should preview the next round")
+	var words: Array = main.run_mode.reward_next.find_children("*", "Label", true, false).map(func(l): return l.text)
+	_expect_true(String(words[0]).contains(String(next["name"])), "the reward screen should preview the next round")
+	_expect_false(main.run_mode.reward_details.visible, "in icons to start with")
+	main.run_mode.reward_next.find_child("RewardDetails", true, false).button_pressed = true
+	_expect_true(main.run_mode.reward_details.visible, "with all of it in words behind Details")
 	main.run_mode._skip_reward()
 	_go_to_next_fight(main)
 	_expect_eq(main.run_mode.run.round_number(), 2, "skipping the reward should start round 2")
@@ -3277,6 +3519,7 @@ func test_banker_rival(root: Window) -> void:
 	main._refresh_cells()
 	main.current_player = 2
 	main.points_target = 99
+	main.run_mode.computer_target = 99
 	main._resolve_board(true)
 	_expect_eq(main.run_mode.run.coins, 10 - RunState.BANKER_TAKE, "the Banker should take coins when it scores")
 	_expect_true(main.status_label.text.contains("Banker"), "and the status should say so: %s" % main.status_label.text)
@@ -4744,6 +4987,13 @@ func test_elite_stop(root: Window) -> void:
 	_expect_true(String(spec["name"]).begins_with("Elite: "), "picking the elite should start it")
 	_expect_eq(main.ai_level, AIPlayer.HARD, "against the Hard computer")
 	_expect_eq(main.points_target, int(spec["target"]), "to the elite's higher target")
+	_expect_true(main.targets()[2] < main.targets()[1], "which is only higher for you: %s" % main.targets())
+	_expect_eq(main.points_label_o.text, "O points: 0 / %d" % main.targets()[2], "as the score shows")
+	_expect_true(main.run_mode.threat_dialog_text.text.contains("computer only %d" % main.targets()[2]), "and the announcement says")
+	_expect_eq(main._ai_state([])["target"], main.targets(), "the computer knows it")
+	main.round_points = {1: main.targets()[2], 2: 0}
+	main._resolve_board(false)
+	_expect_false(main.game_over, "its target isn't enough for you")
 	_expect_eq(main.run_mode.rival, String(spec["rival_id"]), "with its rival")
 	_expect_true(main.run_mode.run_round_label.text.begins_with("Elite"), "the run bar should say it's an elite")
 	main._end_round(RunState.PLAYER)

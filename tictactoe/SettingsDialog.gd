@@ -60,6 +60,14 @@ func setup(board_owner: Main) -> void:
 		main.tutorial.start())
 	box.add_child(tutorial_button)
 	_rows.append(tutorial_button)
+	var badges := Button.new()
+	badges.name = "AchievementsButton"
+	badges.text = "Achievements"
+	badges.pressed.connect(func():
+		hide()
+		main.achievements.open(open))
+	box.add_child(badges)
+	_rows.append(badges)
 
 func _add_hint(box: Container, text: String) -> void:
 	var hint := Label.new()

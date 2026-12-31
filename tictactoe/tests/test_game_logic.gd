@@ -9,6 +9,7 @@ var failures: Array = []
 
 func run_all() -> Array:
 	failures = []
+	test_uneven_targets()
 	test_win_lines_3x3()
 	test_win_lines_4x4_with_squares_and_diamonds()
 	test_win_lines_mnk_5x5_k3()
@@ -1221,3 +1222,11 @@ func test_scatter_tiles() -> void:
 	rng.seed = 9
 	if GameLogic.scatter_tiles(16, {"trap": 4}, rng) != once:
 		failures.append("the same seed should scatter the same tiles")
+
+# One side can need fewer points than the other.
+func test_uneven_targets() -> void:
+	var need := {1: 6, 2: 4}
+	_expect_eq(GameLogic.points_leader({1: 5, 2: 3}, need, 1), 0, "neither is there yet")
+	_expect_eq(GameLogic.points_leader({1: 5, 2: 4}, need, 1), 2, "4 is enough for O, though X has more")
+	_expect_eq(GameLogic.points_leader({1: 6, 2: 3}, need, 2), 1, "X needs 6")
+	_expect_eq(GameLogic.points_leader({1: 4, 2: 0}, 4, 1), 1, "a plain number is for both")

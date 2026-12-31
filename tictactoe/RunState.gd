@@ -24,7 +24,7 @@ class_name RunState
 #     choice layer (a shop, an event, a rest, or an elite fight). The road runs
 #     in lanes: what you pick decides which rival is next, and which stops you
 #     can get to after that. See `map`.
-#   - Wins pay coins: a base amount plus your winning margin, up to a cap
+#   - Wins pay coins: a base amount plus half your winning margin, up to a cap
 #     (double for an elite). Coins buy things in shops and pay for some event choices.
 #
 # Your build
@@ -59,11 +59,11 @@ const MAX_LOSS_DAMAGE := 3
 const MEND_HEAL := 3
 const REST_HEAL := 4
 
-# Coins: you start with some; every win pays COIN_BASE plus the margin you
-# won by (up to COIN_MARGIN_MAX), and an elite pays double.
+# Coins: you start with some; every win pays COIN_BASE plus 1 for each 2 points
+# you won by (up to COIN_MARGIN_MAX), and an elite pays double.
 const COINS_START := 4
-const COIN_BASE := 2
-const COIN_MARGIN_MAX := 3
+const COIN_BASE := 1
+const COIN_MARGIN_MAX := 2
 
 # Outcomes returned by `record_result`.
 const ROUND_WON := "round_won"
@@ -103,7 +103,7 @@ const RELICS := {
 	"first_strike": {"name": "First Strike", "text": "Place two marks on your first turn of every round."},
 	"lucky_charm": {"name": "Lucky Charm", "text": "The next round you lose costs no heart. Used up when it saves you."},
 	"anchor": {"name": "Anchor", "text": "The first mark you place on plain ground each round is bolted there: arrows can't move it."},
-	"purse": {"name": "Deep Pockets", "text": "Every win pays 2 more coins."},
+	"purse": {"name": "Deep Pockets", "text": "Every win pays 1 more coin."},
 	"haggler": {"name": "Haggler", "text": "Everything in shops costs 1 coin less."},
 	"bandage": {"name": "Bandage", "text": "Get 1 heart back each time you win a fight."},
 	"thick_skin": {"name": "Thick Skin", "text": "Losing a fight costs 1 heart less, but always at least 1."},
@@ -115,7 +115,7 @@ const RELICS := {
 	"piggy_bank": {"name": "Piggy Bank", "text": "Every win pays 1 more coin for each 5 you're holding, up to 3 more."},
 	"phoenix": {"name": "Phoenix Feather", "text": "When you lose your last heart, get 3 back. Used up when it saves you."},
 }
-const PURSE_COINS := 2
+const PURSE_COINS := 1
 const PIGGY_EVERY := 5
 const PIGGY_MAX := 3
 const PHOENIX_HEARTS := 3
@@ -200,7 +200,7 @@ const NODE_NAMES := {
 	"elite": "Elite",
 }
 
-# Elites are a harder rematch of the fight just won.
+# Elites are a harder rematch of the fight just won. The target's only higher for you.
 const ELITE_TARGET_BONUS := 2
 const ELITE_ARROW_BONUS := 1
 const ELITE_FIRES := 2
@@ -321,7 +321,7 @@ const CHARACTERS := {
 	},
 	"gambler": {
 		"name": "The Gambler",
-		"text": "Starts with 12 coins, finds ★ cells every round and +2 coins a win, but has 8 hearts.",
+		"text": "Starts with 12 coins, finds ★ cells every round and +1 coin a win, but has 8 hearts.",
 		"coins": 12,
 		"max_hearts": 8,
 		"perks": ["random_stars", "coin_bonus"],
@@ -341,7 +341,7 @@ const CHARACTERS := {
 		"max_hearts": 8,
 	},
 }
-const COIN_BONUS := 2
+const COIN_BONUS := 1
 # Extra points for a shape in your build on a board that shares it anyway, so
 # picking it up is never wasted.
 const SHARED_BONUS := 1
@@ -352,7 +352,7 @@ const TIERS := [
 	{"name": "Tier 1: Sharper", "text": "Every computer after the Warm-up plays one level smarter."},
 	{"name": "Tier 2: Thin Purse", "text": "You start with no coins, and wins pay 1 less."},
 	{"name": "Tier 3: Fragile", "text": "2 fewer maximum hearts."},
-	{"name": "Tier 4: Tough Crowd", "text": "Every fight's target is 1 higher."},
+	{"name": "Tier 4: Tough Crowd", "text": "You need 1 more point than the computer to win a fight."},
 	{"name": "Tier 5: Marked", "text": "You start the run with a random curse."},
 ]
 
@@ -368,6 +368,8 @@ const TIERS := [
 #                           this board too, whether or not they're in your
 #                           build. Ones that are pay you SHARED_BONUS more.
 #   target                — points needed to take the round
+#   cpu_target            — (optional) the computer's own target, when it needs
+#                           fewer than you
 #   ai                    — AIPlayer.EASY / MEDIUM / HARD
 #   steady_ai             — (optional) true to keep that `ai` at every tier
 #   player_arrows         — your arrow uses for the round
@@ -712,8 +714,20 @@ func _tuned(spec: Dictionary) -> Dictionary:
 	if tier >= 1 and not bool(spec.get("steady_ai", false)):
 		out["ai"] = mini(AIPlayer.HARD, int(out["ai"]) + 1)
 	if tier >= 4:
+		out["cpu_target"] = computer_target(out)
 		out["target"] = int(out["target"]) + 1
 	return out
+
+# The points the computer needs in round `spec`: the same as you, or fewer in an
+# elite and on the higher tiers.
+static func computer_target(spec: Dictionary) -> int:
+	return int(spec.get("cpu_target", spec["target"]))
+
+# "First to 4 points", or what each side needs when that differs.
+static func target_text(spec: Dictionary) -> String:
+	if computer_target(spec) == int(spec["target"]):
+		return "First to %d points" % int(spec["target"])
+	return "You need %d points, the computer only %d" % [int(spec["target"]), computer_target(spec)]
 
 # The relics and shapes that can turn up in this run (not locked).
 func _relic_pool() -> Array:
@@ -877,7 +891,7 @@ func _record_elite(winner: int, margin: int) -> String:
 
 func _pay(margin: int, elite: bool) -> void:
 	var base := COIN_BASE - (1 if tier >= 2 else 0)
-	last_coins = (base + clampi(margin, 0, COIN_MARGIN_MAX)) * (2 if elite else 1)
+	last_coins = (base + clampi(margin / 2, 0, COIN_MARGIN_MAX)) * (2 if elite else 1)
 	if has_perk("coin_bonus"):
 		last_coins += COIN_BONUS
 	if has_relic("purse"):
@@ -925,15 +939,15 @@ func damage_for(margin: int) -> int:
 static func loss_damage(margin: int) -> int:
 	return clampi(1 + maxi(0, margin) / 3, 1, MAX_LOSS_DAMAGE)
 
-# "4x4 board, 3 in a row, first to 6 points.
+# "4x4 board, 3 in a row. First to 6 points.
 # Computer (Medium) scores: In a row 3, 2x2 square 2. Arrows: you 3, computer 2.
 # Terrain: 2 gold."
 # Your arrow count includes the Quiver when you have it. The terrain line is
 # left out for a plain board.
 func describe(spec: Dictionary) -> String:
 	spec = _tuned(spec)
-	var text := "%dx%d board, %d in a row, first to %d points.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d." % [
-		int(spec["cols"]), int(spec["rows"]), int(spec["k"]), int(spec["target"]),
+	var text := "%dx%d board, %d in a row. %s.\nComputer (%s) scores: %s.\nArrows: you %d, computer %d." % [
+		int(spec["cols"]), int(spec["rows"]), int(spec["k"]), target_text(spec),
 		AIPlayer.NAMES.get(int(spec["ai"]), "?"),
 		_shape_list(computer_shape_config(spec)),
 		player_arrows(spec), enemy_arrows(spec),
@@ -1003,15 +1017,7 @@ func round_tiles(spec: Dictionary) -> Array:
 # "4 gaps, 1 pit, 2 gold": what terrain round `spec` has, counting its map
 # and its random scatter. "" for a plain board.
 static func terrain_summary(spec: Dictionary) -> String:
-	var counts: Dictionary = {}
-	for line in spec.get("map", []):
-		for ch in String(line):
-			var kind := String(MAP_LEGEND.get(ch, ""))
-			if kind != "":
-				counts[kind] = int(counts.get(kind, 0)) + 1
-	var scatter: Dictionary = spec.get("terrain", {})
-	for kind in scatter:
-		counts[kind] = int(counts.get(kind, 0)) + int(scatter[kind])
+	var counts := terrain_counts(spec)
 	var parts: Array = []
 	for kind in counts:
 		var label := String(GameLogic.TILE_NAMES.get(kind, kind)).to_lower()
@@ -1021,6 +1027,19 @@ static func terrain_summary(spec: Dictionary) -> String:
 			label += "s"
 		parts.append("%d %s" % [n, label])
 	return ", ".join(parts)
+
+# How many of each tile `spec`'s board has.
+static func terrain_counts(spec: Dictionary) -> Dictionary:
+	var counts: Dictionary = {}
+	for line in spec.get("map", []):
+		for ch in String(line):
+			var kind := String(MAP_LEGEND.get(ch, ""))
+			if kind != "":
+				counts[kind] = int(counts.get(kind, 0)) + 1
+	var scatter: Dictionary = spec.get("terrain", {})
+	for kind in scatter:
+		counts[kind] = int(counts.get(kind, 0)) + int(scatter[kind])
+	return counts
 
 # ---------------------------------------------------------------------------
 # Your build
@@ -1327,6 +1346,10 @@ static func reward_title(reward: Dictionary) -> String:
 			return "Cursed bargain"
 	return "?"
 
+# What a shape you have pays you on `spec`'s board.
+func _worth_now(spec: Dictionary, kind: String) -> int:
+	return int(player_shape_config(spec).get(kind, {"points": base_points(spec, kind)})["points"])
+
 # What a reward does, in a sentence. Shape rewards quote what the shape is
 # worth on the board `spec` describes (the next round's).
 func reward_text(reward: Dictionary, spec: Dictionary) -> String:
@@ -1335,13 +1358,11 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 			var kind := String(reward["kind"])
 			var worth := base_points(spec, kind) + (1 if has_relic("whetstone") else 0)
 			if spec.get("shared", []).has(kind):
-				return "The next board gives you this anyway, but yours pays %d there, and you keep it on every board after." % (worth + SHARED_BONUS)
-			if GameLogic.SHAPE_OFFSETS.has(kind):
-				return "Score it from now on: %d points next round for each separate one you make." % worth
-			return "Score it from now on: %d points each next round." % worth
+				return "Everyone scores it next round, but yours pays %d there, and you keep it." % (worth + SHARED_BONUS)
+			return "Pays %d next round." % worth
 		"upgrade":
 			var kind := String(reward["kind"])
-			return "Your %s pays 1 more point for the rest of the run." % GameLogic.KIND_NAMES.get(kind, kind)
+			return "Pays %d next round, up from %d." % [_worth_now(spec, kind) + 1, _worth_now(spec, kind)]
 		"relic":
 			return String(RELICS[reward["id"]]["text"])
 		"item":
@@ -1356,9 +1377,9 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 		"bargain":
 			var parts: Array = []
 			for part in reward.get("rewards", []):
-				parts.append(reward_title(part))
+				parts.append(reward_title(part).get_slice(": ", 1))
 			var curse: Dictionary = CURSES.get(String(reward.get("curse", "")), {"name": "?", "text": ""})
-			return "Take both %s.\nCurse: %s. %s" % [" and ".join(parts), curse["name"], curse["text"]]
+			return "Both: %s.\nCurse: %s. %s" % [" + ".join(parts), curse["name"], curse["text"]]
 	return ""
 
 # ---------------------------------------------------------------------------
@@ -1458,6 +1479,7 @@ func _elite_spec(k: int, rng: RandomNumberGenerator) -> Dictionary:
 	var spec: Dictionary = (ROUNDS[k] as Dictionary).duplicate(true)
 	spec["name"] = "Elite: %s" % ROUNDS[k]["name"]
 	spec["ai"] = AIPlayer.HARD
+	spec["cpu_target"] = int(spec["target"])
 	spec["target"] = int(spec["target"]) + ELITE_TARGET_BONUS
 	spec["enemy_arrows"] = int(spec["enemy_arrows"]) + ELITE_ARROW_BONUS
 	spec["elite"] = true

@@ -107,7 +107,7 @@ separate small Node.js service used only for online play.
        | First Strike | Place two marks on your first turn of every round. |
        | Lucky Charm | The next round you lose costs no heart. Used up when it saves you. |
        | Anchor | The first mark you place on plain ground each round is bolted there: arrows can't move it. |
-       | Deep Pockets | Every win pays 2 more coins. |
+       | Deep Pockets | Every win pays 1 more coin. |
        | Haggler | Everything in shops costs 1 coin less. |
        | Bandage | Get 1 heart back each time you win a fight. |
        | Thick Skin | Losing a fight costs 1 heart less, but always at least 1. |
@@ -153,11 +153,11 @@ separate small Node.js service used only for online play.
     | 3 | an Elite, plus two of Event, Shop, Rest |
     | 4 | Rest, Shop, Event |
 
-    - **Elite**: an optional, harder rematch of the fight you just won (Hard computer, +2 target, +1 computer arrow, 2 fire tiles, and a rival of its own). Win it for double coins and **two** reward picks; lose it and you take the hearts, but it isn't replayed: you move on either way.
+    - **Elite**: an optional, harder rematch of the fight you just won (Hard computer, you need 2 more points while the computer's target stays as it was, +1 computer arrow, 2 fire tiles, and a rival of its own). Win it for double coins and **two** reward picks; lose it and you take the hearts, but it isn't replayed: you move on either way.
     - **Shop**: spend coins on a shape (6), an upgrade (4), relics (8 each), items (3 each), 3 hearts back (4, when you're hurt) and lifting a curse (6, when you're cursed). Each slot sells once.
     - **Event**: a short story with a choice, dealt from the seed without repeats. *The Dealer* (a relic for a curse), *Dice Game* (stake 4 coins, double or nothing), *Forgotten Cache* (6 coins or an item), *Blood Shrine* (3 hearts for +1 on every shape), *Golden Idol* (12 coins and a curse), *The Smith* (coins for points on your shapes), *Wishing Fountain* (all your coins to heal fully, 3 to lift a curse, or a free sip), *The Pawnbroker* (sell your newest relic or an item), *The Shapeshifter* (your newest shape for a different one worth 2 more), *Lost Wanderer* (an item for a new shape) and *The Trial* (even odds of a relic or losing 2 hearts). Choices you can't afford are greyed out; leaving without choosing changes nothing.
     - **Rest**: get 4 hearts back, or train one of your shapes (+1 point for the rest of the run).
-  - **Coins**: you start with 4. Every win pays 2 plus the margin you won by (your points minus theirs, up to 3), and an elite pays double. The reward screen says what a win paid; the run bar shows your total.
+  - **Coins**: you start with 4. Every win pays 1, plus 1 for each 2 points you won by (up to 2 more), and an elite pays double. The reward screen says what a win paid, and shows the next fight in pictures, with a **Details** button for the rest; the run bar shows your total.
   - **Progress between runs**: a saved profile remembers your record (runs, wins, best score, furthest round), what you've unlocked, the difficulty tiers open to you, and your daily-run bests. The **Start Run** screen shows it all, with what's still to unlock and how. It's a `ConfigFile` saved as `user://profile.cfg` (on Windows, `%APPDATA%\Godot\app_userdata\Tic Tac Toe\profile.cfg`); delete that file to start your progress over. The folder still has the game's old name: `project.godot` pins it there (`custom_user_dir_name`) so that renaming the game didn't lose anyone's progress.
     - **Unlocks**: some content starts locked and stays out of rewards, shops and events until a run reaches its milestone:
 
@@ -166,7 +166,7 @@ separate small Node.js service used only for online play.
       | Relic: Lucky Charm | Finish a run (win or lose; an abandoned run doesn't count). |
       | Shape: Ring | Take 3 new shapes in one run. |
       | Shape: X cross | Beat an elite. |
-      | Relic: First Strike | Hold 15 coins at once. |
+      | Relic: First Strike | Hold 10 coins at once. |
       | Character: The Architect | Reach the boss. |
       | Character: The Gambler | Win a run. |
       | Character: The Archer | Beat 2 elites in one run. |
@@ -178,7 +178,7 @@ separate small Node.js service used only for online play.
       | --- | --- |
       | The Novice | The standard start: lines only, 10 hearts, 4 coins. |
       | The Architect | Also scores Diamond and 2x2 square from the start, but has 8 hearts. |
-      | The Gambler | 12 coins, ★ cells every round, +2 coins a win, but 8 hearts. |
+      | The Gambler | 12 coins, ★ cells every round, +1 coin a win, but 8 hearts. |
       | The Archer | 1 more arrow every round and the Momentum relic, but 8 hearts. |
       | The Tinker | The Tinkerer relic, an Eraser and a Swap, but 8 hearts. |
 
@@ -189,7 +189,7 @@ separate small Node.js service used only for online play.
       | 1. Sharper | Every computer after the Warm-up plays one level smarter. |
       | 2. Thin Purse | You start with no coins, and wins pay 1 less. |
       | 3. Fragile | 2 fewer maximum hearts. |
-      | 4. Tough Crowd | Every fight's target is 1 higher. |
+      | 4. Tough Crowd | You need 1 more point than the computer to win a fight. |
       | 5. Marked | You start the run with a random curse. |
 
     - **Daily run**: tick *Daily run* on the Start Run screen to play today's seed (from your computer's date), the same for everyone: the Novice, the standard tier, and everything unlocked, so it's fair. Your best score for each day is saved. Comparing scores with other people would need the relay server or a leaderboard; that isn't built.
@@ -207,7 +207,7 @@ separate small Node.js service used only for online play.
 - Dark themed UI with colored X (blue) and O (orange)
 - **Scales to the screen it's on**: the UI is laid out against a design size and then scaled to whatever size the window actually is, so resizing the window shrinks or grows the whole interface instead of clipping it. `ScreenLayout.gd` picks between two layouts by the window's shape, so that text stays readable on both:
   - **Wide** (1200x800, set in `project.godot`), for desktop and other landscape windows: the board on the right, and the score, run readout, items, online play and buttons in a panel on the left. A long run readout scrolls inside the panel.
-  - **Compact** (520x860), for phones and any window narrower than 1.1 times its height: one column with the buttons along the bottom, slightly larger text, stacked reward cards, and dialogs that use the screen's width. If a run's info would squeeze the board, it starts out folded behind the **Show info** button. A phone held sideways gets the wide layout, which is small there.
+  - **Compact** (520x860), for phones and any window narrower than 1.1 times its height: one column with the buttons along the bottom, slightly larger text, stacked reward cards, and dialogs that use the screen's width. During a run, **Rules** and **Show info** take the places of New Game and Reset Scores along the bottom, the item bar only shows in rounds you have items for, and a run's info starts out folded behind **Show info** if it would squeeze the board. A phone held sideways gets the wide layout, which is small there.
   - **The board fills the space it has**: cells grow or shrink to fit whatever the rest of the layout leaves, with their marks, stars and tile tags to match.
   - `display/window/stretch/mode = canvas_items` with `aspect = expand` keeps the logical viewport from ever dropping below the design size, so every control stays on screen.
   - On startup the game shrinks its window to fit the desktop's **usable** area (accounting for the taskbar and the title bar) and re-centers it.
@@ -233,6 +233,9 @@ separate small Node.js service used only for online play.
 - **Undo** *(the curved arrow in the top right corner)*: takes back your last move in free play, as many times as you like, back to the start of the game. Against the computer its reply goes back too, and playing the same move again gets the same reply. Runs and online games have no undo.
 - **Tutorial** *(offered the first time you play, and at the top of **How to play**)*: a four-step guided game covering shapes, ★ squares and arrows. Your own game comes back when you leave it.
 - **Bigger board** *(the two arrows: above the gear on a wide screen, in the bottom right corner on a phone, or **B**)*: hides the score and gives the board all the room there is, with the shapes still showing and every button in reach. The left and right arrows move under the board. Press it again to go back. Your choice is remembered.
+- **Forgiving taps**: a tap in the gap between two squares plays the nearer one, and so does a finger that lands on a square and rolls off into the gap beside it.
+- **Puzzles** *(the **Puzzles** button in the New Game dialog)*: 24 positions where you're X, O never moves, and you have 2 to 4 moves to score a set number of points. Each asks for the most that can be scored, and can't be done without an arrow. **Undo** takes a move back, **Hint** points out the next move, and solved ones get a tick. Your own game comes back when you leave.
+- **Achievements** *(in Settings, and on the run history screen)*: 20 badges for things like scoring three shapes in one move, beating each boss, winning a run as every character, a week of daily runs, and solving every puzzle. They unlock nothing; runs already in your history count.
 - **Touch and hold**: on a touch screen, holding a finger on a board with small squares shows them enlarged, clear of your hand. Slide to the square you want and lift to play there, or slide off the board to play nothing. A quick tap works as usual. You can turn it off in Settings.
 - **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the sound and its volume, how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, high-contrast X and O colors, and the tutorial. Changes take effect right away and are remembered.
 - **Keyboard controls**: everything can be played without a mouse.
@@ -284,7 +287,7 @@ separate small Node.js service used only for online play.
   - **Side squares pays once however many sides you hold.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
   - **A longer run pays per K-window.** With K=3, a 5-in-a-row contains three distinct 3-windows and pays for each. Extending a line is rewarded rather than ignored.
   - **The same shape doesn't pay twice, but a rebuilt one does.** A shape only pays if at least one of its marks hasn't already been paid for in that kind of shape, so sliding, turning or swapping a finished one about earns nothing, wherever it ends up. Sliding marks together into a shape for the first time does pay, and once a shape that paid has been broken up, finishing it again with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.
-  - **A full board plays on while arrows are left.** The round isn't over until no one can change the result: a side that isn't ahead and still has arrows has to press one, and a side that has none, or is ahead, is skipped. When those arrows are gone, the higher score wins (points mode) or it's a draw.
+  - **A full board plays on while arrows are left.** The round isn't over until no one can change the result: a side that isn't ahead and still has arrows has to press one, and a side that has none, or is ahead, is skipped. If the other side is out of arrows, opening the board up doesn't end your turn: you get first pick of the squares you cleared. When those arrows are gone, the higher score wins (points mode) or it's a draw.
   - Picking a **grid size** re-seeds the shape checkboxes to that preset's classic rule set: **4x4** switches 2x2 squares and diamonds on, **3x3** and **MNK** switch them off. You're free to tick anything back on afterwards.
   - Untick everything and **K in a row** is switched back on — an unwinnable board isn't a useful option. Same if the only ticked shape can't exist on the board (e.g. "any 5 side squares" on a 3x3, which only has four). The dialog shows an amber note whenever that's about to happen.
   - **Side squares** on a large board is a combinatorial explosion (a 12x12 board has 40 edge cells, and "any 8" of those is ~77 million shapes), so generation refuses above 20,000 combinations and the dialog warns you. Lower the count or the board size.
@@ -316,6 +319,9 @@ Inside `tictactoe/`:
 - `MapRoad.gd` / `MapIcon.gd` — The run map: the road and its paths, and the picture for each kind of stop. Drawn in code, like `PatternIcon.gd`.
 - `RunIcon.gd` — The pictures of relics, items, curses, characters, rivals, bosses and boss rules, each a small SVG. Anything new in those tables needs one (a test checks).
 - `RunState.gd` — Roguelike-run bookkeeping (including the starting character, difficulty tier, locked content and score): the round ladder (`ROUNDS`), hearts, progress, per-round seeds, each round's terrain (`round_tiles`), the rivals and boss rules dealt to each round, your build (shapes, relics, items, curses), the reward offers, and the map: forks, elites, shop stock and prices, events, rests, and coins. No nodes or UI; `RunController.gd` owns one while a run is in progress and applies the relics and items in play.
+- `Puzzles.gd` — The puzzles: each one's position, tiles, shapes, moves, goal and solution.
+- `PuzzleMode.gd` — Plays them on the real board: the list, the panel, hints and counting moves.
+- `Achievements.gd` — What each achievement asks for and how to tell it's been earned. `AchievementsDialog.gd` lists them and announces new ones.
 - `HoldZoom.gd` — The enlarged view while you hold a finger on the board.
 - `ScreenLayout.gd` — Fits the game to the screen: sizes the board's cells, switches between the desktop and phone layouts, and opens dialogs at a size that fits.
 - `Cell.gd` — Individual board cell button behavior, including how each terrain tile is drawn (`set_tile`), and the cover the animations lay over a cell's mark while they draw the piece moving (`set_covered`, which changes nothing else about the cell)

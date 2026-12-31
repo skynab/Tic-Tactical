@@ -338,7 +338,7 @@ static func _after_item(state: Dictionary, use: Dictionary) -> Dictionary:
 				points[3 - me] = int(points.get(3 - me, 0)) + 1
 	var result: Dictionary = GameLogic.resolve_round(
 		board, state["patterns"], GameLogic.carry_claims(state["claimed"], moved), points,
-		bool(state["points_mode"]), int(state["target"]), me, tiles, _arrows(state, state.get("shifts_left", {}), me))
+		bool(state["points_mode"]), state["target"], me, tiles, _arrows(state, state.get("shifts_left", {}), me))
 	var after := state.duplicate()
 	after["board"] = board
 	after["tiles"] = tiles
@@ -399,11 +399,16 @@ static func score_move(
 	var is_shift: bool = String(move.get("type", "")) == "shift"
 	var is_place: bool = String(move.get("type", "")) == "place"
 
+	# With "arrows end turn" off, or on a full board the other side can't open,
+	# an arrow press leaves the AI on move.
+	var ends_turn: bool = not is_shift or (bool(state.get("arrows_end_turn", true))
+		and not GameLogic.arrow_keeps_turn(state["board"], _tiles(state), state.get("shifts_left", {}), me))
+
 	var after := apply_move(state, move)
 	var quick: bool = survey != null and is_place and survey.covers(int(move["index"]))
 	# Pieces whose time on a fire tile is up go as the turn ends, once the move
 	# has been scored.
-	var burnt := _burnt(state, move, after) if not is_shift or bool(state.get("arrows_end_turn", true)) else []
+	var burnt := _burnt(state, move, after) if ends_turn else []
 	if not burnt.is_empty():
 		quick = false
 	# A trap hands the opponent a point before the board is scored, which
@@ -418,7 +423,7 @@ static func score_move(
 		left[me] = int(left.get(me, 0)) - 1
 	elif is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		left[me] = int(left.get(me, 0)) + 1
-	var arrows := _arrows(state, left, me if is_shift and not bool(state.get("arrows_end_turn", true)) else opp)
+	var arrows := _arrows(state, left, opp if ends_turn else me)
 	arrows["opening"] = not burnt.is_empty()
 	var result: Dictionary = {
 		"winner": 0, "turn": 0, "claimed": state["claimed"],
@@ -426,7 +431,7 @@ static func score_move(
 	} if quick else GameLogic.resolve_round(
 		after, patterns,
 		_shifted_claims(state, state["board"], state["claimed"], String(move["dir"])) if is_shift else state["claimed"],
-		points_in, bool(state["points_mode"]), int(state["target"]), me, _tiles(state), arrows)
+		points_in, bool(state["points_mode"]), state["target"], me, _tiles(state), arrows)
 	for cell in burnt:
 		after[cell] = 0
 	var winner := int(result["winner"])
@@ -457,9 +462,8 @@ static func score_move(
 	if is_place and GameLogic.tile_at(_tiles(state), int(move["index"])) == GameLogic.TILE_FIRE:
 		score -= FIRE_COST
 
-	# With "arrows end turn" off, an arrow press leaves the AI on move, so
-	# there's no reply to fear yet.
-	var opp_moves_next: bool = not is_shift or bool(state.get("arrows_end_turn", true))
+	# While the AI is still on move there's no reply to fear yet.
+	var opp_moves_next := ends_turn
 	# A full board may skip a side.
 	if int(result["turn"]) != 0:
 		opp_moves_next = int(result["turn"]) == opp
@@ -524,7 +528,7 @@ static func best_reply(
 	var me := 3 - opp
 	var patterns: Array = state["patterns"]
 	var points_mode := bool(state["points_mode"])
-	var target := int(state["target"])
+	var target: Variant = state["target"]
 
 	var threats := _playable(state, board,
 		open_threats if open_threats != null else threat_cells(board, patterns, claimed, opp))
@@ -533,7 +537,7 @@ static func best_reply(
 		gain = maxi(gain, int(threats[cell]))
 	var wins := false
 	if points_mode:
-		wins = gain > 0 and int(points.get(opp, 0)) + gain >= target
+		wins = gain > 0 and int(points.get(opp, 0)) + gain >= GameLogic.target_of(target, opp)
 	else:
 		# In classic mode completing anything takes the round.
 		wins = not threats.is_empty()
@@ -707,7 +711,7 @@ class Survey:
 		# With the board about to fill up the full-board rules come in, and a
 		# board with something still to be banked isn't settled.
 		var now: Dictionary = GameLogic.resolve_round(board, _patterns, claimed, state["round_points"],
-			bool(state["points_mode"]), int(state["target"]), _me, _tiles_here)
+			bool(state["points_mode"]), state["target"], _me, _tiles_here)
 		if open < 2 or int(now["winner"]) != 0 or not (now["awarded"] as Array).is_empty() \
 				or now["claimed"] != claimed:
 			return true
