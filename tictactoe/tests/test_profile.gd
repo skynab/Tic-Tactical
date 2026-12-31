@@ -17,6 +17,8 @@ func run_all() -> Array:
 	test_tiers_climb_one_at_a_time()
 	test_a_top_tier_win_on_a_fresh_profile()
 	test_daily_bests()
+	test_run_history()
+	test_bad_history_is_made_good()
 	_remove(FILE)
 	return failures
 
@@ -152,6 +154,52 @@ func test_daily_bests() -> void:
 	_expect_false(bool(p.record_run(worse)["daily_best"]), "a lower score isn't")
 	_expect_eq(p.daily_best(day), run.score(), "the best is kept")
 	_expect_eq(p.daily_best("2026-12-26"), -1, "another day has none")
+
+func test_run_history() -> void:
+	var file := "user://test_history.cfg"
+	_remove(file)
+	var p := Profile.new()
+	p.path = file
+	var won := RunState.new(77, {"character": "architect", "tier": 2})
+	won.round_index = won.round_count()
+	won.relics = ["quiver"]
+	won.shapes["line"] = 2
+	p.record_run(won)
+	p.record_run(won)
+	var lost := RunState.new(78, {"daily": "2026-12-25"})
+	lost.round_index = 1
+	lost.hearts = 0
+	p.record_run(lost)
+	p.save()
+	var again := Profile.open(file)
+	_remove(file)
+	_expect_eq(again.history, p.history, "the history should survive a restart")
+	_expect_eq([again.win_streak, again.best_streak], [0, 2], "and the streaks")
+	_expect_eq(again.history.map(func(e): return e["seed"]), [78, 77, 77], "newest first")
+	var head: Dictionary = again.history[0]
+	_expect_eq([head["won"], head["daily"], head["date"], head["round_name"]], [false, true, "2026-12-25", "Open Ground"], "how it ended")
+	var lines := HistoryDialog.run_lines(again.history[1])
+	_expect_eq(lines[0], "Won", "a win says so")
+	_expect_true(lines[1].contains("The Architect") and lines[1].contains("Tier 2"), "with who played: %s" % lines[1])
+	_expect_true(lines[2].contains(" +2") and lines[2].contains("Quiver"), "and what they held: %s" % lines[2])
+	_expect_true(HistoryDialog.stats_lines(again)[0].contains("3 runs finished · 2 won (67%)"), "the totals add up")
+	for i in range(Profile.HISTORY_MAX + 5):
+		p.record_run(lost)
+	_expect_eq(p.history.size(), Profile.HISTORY_MAX, "only the latest are kept")
+	_expect_true("\n".join(HistoryDialog.stats_lines(p)).contains("Most runs end at: Open Ground (50)"), "where runs end")
+
+func test_bad_history_is_made_good() -> void:
+	var file := "user://test_bad_history.cfg"
+	var cfg := ConfigFile.new()
+	cfg.set_value(Profile.SECTION, "history", ["junk", {}, {"character": "nobody", "tier": 99, "shapes": {"blob": 1, "line": "x"},
+		"relics": ["gone", "quiver"], "curses": 4, "won": "yes", "score": "lots"}])
+	cfg.save(file)
+	var p := Profile.open(file)
+	_remove(file)
+	_expect_eq(p.history.size(), 2, "what isn't a run is dropped")
+	for entry in p.history:
+		_expect_eq(HistoryDialog.run_lines(entry).size(), 4, "and the rest can be shown")
+	_expect_eq(p.history[1]["relics"], ["quiver"], "without relics that no longer exist")
 
 func _remove(file: String) -> void:
 	if FileAccess.file_exists(file):

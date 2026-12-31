@@ -79,6 +79,7 @@ func run_all(root: Window) -> Array:
 	test_sound_button(root)
 	test_settings_take_effect(root)
 	test_settings_fit(root)
+	test_run_history_screen(root)
 	test_bad_saved_settings(root)
 	test_high_contrast_recolors_the_board(root)
 	test_animations_off(root)
@@ -1398,6 +1399,45 @@ func test_settings_fit(root: Window) -> void:
 		_expect_true(Rect2(Vector2.ZERO, main.size).encloses(gear), "the gear should be on screen at %s" % str(size))
 		for button in [main.sound_button, main.help_button, main.undo_button]:
 			_expect_false(gear.intersects(button.get_global_rect()), "and clear of %s" % button.name)
+	root.size = Vector2i(_design_viewport())
+	main.layout.update()
+	_free_main(root, main)
+
+func test_run_history_screen(root: Window) -> void:
+	var main := _make_main(root)
+	var run_mode: Node = main.run_mode
+	var kept := [run_mode.profile.history, run_mode.profile.runs_finished]
+	run_mode.profile.history = []
+	run_mode.profile.runs_finished = 0
+	var dialog: HistoryDialog = run_mode.history_dialog
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		root.size = size
+		main.layout.update()
+		run_mode._on_run_button_pressed()
+		run_mode.run_seed_edit.text = "4321"
+		run_mode.history_button.pressed.emit()
+		_expect_true(dialog.visible and not run_mode.run_start_dialog.visible, "History takes Start a Run's place")
+		var needed := dialog.get_contents_minimum_size()
+		_expect_true(needed.x <= size.x and needed.y <= size.y, "History needs %s but the screen is %s" % [needed, size])
+		dialog.confirmed.emit()
+		_expect_true(run_mode.run_start_dialog.visible and not dialog.visible, "and Back returns to it")
+		_expect_eq(run_mode.run_seed_edit.text, "4321", "as you left it")
+		var start: Vector2 = run_mode.run_start_dialog.get_contents_minimum_size()
+		_expect_true(start.x <= size.x, "Start a Run should still fit with the extra button: %s in %s" % [start, size])
+		# At its longest: every tier's rules, and on a phone, wrapped.
+		run_mode.run_tier_text.text = "Every fight's target is higher still. ".repeat(30)
+		main.layout.popup(run_mode.run_start_dialog)
+		start = run_mode.run_start_dialog.get_contents_minimum_size()
+		_expect_true(start.y <= size.y, "and scroll, not run off the bottom: %s in %s" % [start, size])
+		run_mode.run_start_dialog.hide()
+		# Then again with plenty in it.
+		for i in range(Profile.HISTORY_MAX):
+			run_mode.profile.record_run(RunState.new(i + 1))
+	run_mode.history_dialog.open()
+	_expect_true(dialog.box.get_child_count() > Profile.HISTORY_MAX, "every run is listed")
+	dialog.hide()
+	run_mode.profile.history = kept[0]
+	run_mode.profile.runs_finished = kept[1]
 	root.size = Vector2i(_design_viewport())
 	main.layout.update()
 	_free_main(root, main)

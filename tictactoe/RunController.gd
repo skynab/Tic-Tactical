@@ -44,6 +44,8 @@ var run_hearts_label: Label
 var run_seed_label: Label
 var run_button: Button
 var run_start_dialog: ConfirmationDialog
+var history_dialog: HistoryDialog
+var history_button: Button
 var run_intro_label: Label
 var run_seed_edit: LineEdit
 var run_result_dialog: AcceptDialog
@@ -210,6 +212,22 @@ func setup(board_owner: Main) -> void:
 	# Enter in the seed box starts the run, like pressing Start Run.
 	run_start_dialog.register_text_enter(run_seed_edit)
 	run_start_dialog.confirmed.connect(_on_run_start_confirmed)
+	# A phone hasn't always the room for all of it, and the buttons mustn't go
+	# off the bottom.
+	var start_scroll := ScrollContainer.new()
+	start_scroll.name = "RunStartScroll"
+	start_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	run_start_dialog.add_child(start_scroll)
+	$RunStartDialog/RunStartBox.reparent(start_scroll, false)
+	start_scroll.add_child(TouchScroll.new())
+	history_button = run_start_dialog.add_button("History")
+	history_button.pressed.connect(_on_history_pressed)
+	history_dialog = HistoryDialog.new()
+	history_dialog.name = "HistoryDialog"
+	add_child(history_dialog)
+	history_dialog.setup(main)
+	for left in [history_dialog.confirmed, history_dialog.canceled]:
+		left.connect(_on_history_closed)
 	run_result_dialog = $RunResultDialog
 	# OK and closing the window both move the run on, so it can't get stuck
 	# behind a dismissed dialog.
@@ -786,6 +804,15 @@ func _on_run_button_pressed() -> void:
 	_fill_start_dialog()
 	main.layout.popup(run_start_dialog)
 
+# The history takes the Start Run screen's place, and gives it back as it was.
+func _on_history_pressed() -> void:
+	run_start_dialog.hide()
+	history_dialog.open()
+
+func _on_history_closed() -> void:
+	history_dialog.hide()
+	main.layout.popup(run_start_dialog)
+
 # Fill the Start Run screen from the profile: the characters and tiers you've
 # unlocked, your record, and what's still to unlock.
 func _fill_start_dialog() -> void:
@@ -825,6 +852,8 @@ func _refresh_start_texts() -> void:
 	for i in range(1, t + 1):
 		lines.append(String(RunState.TIERS[i]["text"]))
 	run_tier_text.text = " ".join(lines) if not lines.is_empty() else String(RunState.TIERS[0]["text"])
+	if run_start_dialog.visible:
+		main.layout.refit(run_start_dialog)
 
 func _picked_character() -> String:
 	if run_daily_check.button_pressed or run_character_option.selected < 0:

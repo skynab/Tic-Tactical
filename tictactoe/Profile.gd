@@ -35,12 +35,19 @@ const ANIMATIONS := {"slow": ["Slow", 0.6], "normal": ["Normal", 1.0], "fast": [
 # How long the computer waits before it moves, in seconds.
 const PAUSES := {"short": ["Short", 0.15], "normal": ["Normal", 0.45], "long": ["Long", 1.2]}
 
+const HISTORY_MAX := 50
+
 var path: String = DEFAULT_PATH
 var runs_started: int = 0
 var runs_finished: int = 0
 var runs_won: int = 0
 var best_round: int = 0
 var best_score: int = 0
+# Runs won in a row: now, and the most so far.
+var win_streak: int = 0
+var best_streak: int = 0
+# The last HISTORY_MAX finished runs, newest first, each as `_summary` gives it.
+var history: Array = []
 # Milestone ids reached.
 var unlocks: Array = []
 # The highest difficulty tier you can pick (see RunState.TIERS). Winning a
@@ -83,6 +90,12 @@ static func open(file: String = "") -> Profile:
 	profile.runs_won = int(cfg.get_value(SECTION, "runs_won", 0))
 	profile.best_round = int(cfg.get_value(SECTION, "best_round", 0))
 	profile.best_score = int(cfg.get_value(SECTION, "best_score", 0))
+	profile.win_streak = int(cfg.get_value(SECTION, "win_streak", 0))
+	profile.best_streak = int(cfg.get_value(SECTION, "best_streak", 0))
+	var saved_history: Variant = cfg.get_value(SECTION, "history", [])
+	for raw in saved_history if saved_history is Array else []:
+		if raw is Dictionary and profile.history.size() < HISTORY_MAX:
+			profile.history.append(_clean_summary(raw))
 	var saved_unlocks: Variant = cfg.get_value(SECTION, "unlocks", [])
 	profile.unlocks = (saved_unlocks as Array).duplicate() if saved_unlocks is Array else []
 	profile.tier_unlocked = clampi(int(cfg.get_value(SECTION, "tier_unlocked", 0)), 0, RunState.TIERS.size() - 1)
@@ -110,6 +123,9 @@ func save() -> Error:
 	cfg.set_value(SECTION, "runs_won", runs_won)
 	cfg.set_value(SECTION, "best_round", best_round)
 	cfg.set_value(SECTION, "best_score", best_score)
+	cfg.set_value(SECTION, "win_streak", win_streak)
+	cfg.set_value(SECTION, "best_streak", best_streak)
+	cfg.set_value(SECTION, "history", history)
 	cfg.set_value(SECTION, "unlocks", unlocks)
 	cfg.set_value(SECTION, "tier_unlocked", tier_unlocked)
 	cfg.set_value(SECTION, "daily", daily)
@@ -210,6 +226,10 @@ func record_start() -> void:
 func record_run(run: RunState) -> Dictionary:
 	runs_finished += 1
 	var won := run.is_won()
+	win_streak = win_streak + 1 if won else 0
+	best_streak = maxi(best_streak, win_streak)
+	history.push_front(_summary(run))
+	history.resize(mini(history.size(), HISTORY_MAX))
 	if won:
 		runs_won += 1
 	best_round = maxi(best_round, run.furthest_round())
@@ -230,6 +250,48 @@ func record_run(run: RunState) -> Dictionary:
 		daily[run.daily_key] = score
 		day_best = true
 	return {"score": score, "unlocked": unlocked, "tier_up": tier_up, "daily_best": day_best}
+
+# What the history keeps of a finished run.
+static func _summary(run: RunState) -> Dictionary:
+	return {
+		"date": run.daily_key if run.daily_key != "" else RunState.today_key(),
+		"daily": run.daily_key != "",
+		"won": run.is_won(),
+		"round": run.furthest_round(),
+		"round_name": String(run.current_round()["name"]),
+		"score": run.score(),
+		"hearts": maxi(0, run.hearts),
+		"character": run.character,
+		"tier": run.tier,
+		"seed": run.run_seed,
+		"shapes": run.shapes.duplicate(),
+		"relics": run.relics.duplicate(),
+		"curses": run.curses.duplicate(),
+	}
+
+# A saved summary with anything missing, or no longer in the game, made good.
+static func _clean_summary(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for field in ["date", "round_name", "character"]:
+		out[field] = str(raw.get(field, "?"))
+	if not RunState.CHARACTERS.has(out["character"]):
+		out["character"] = "novice"
+	for field in ["round", "score", "hearts", "tier", "seed"]:
+		var n: Variant = raw.get(field)
+		out[field] = int(n) if n is int or n is float else 0
+	out["tier"] = clampi(out["tier"], 0, RunState.TIERS.size() - 1)
+	for field in ["daily", "won"]:
+		out[field] = raw.get(field) is bool and raw[field]
+	var kinds: Variant = raw.get("shapes")
+	out["shapes"] = {}
+	for kind in kinds if kinds is Dictionary else {}:
+		if GameLogic.KIND_NAMES.has(kind):
+			out["shapes"][kind] = int(kinds[kind]) if kinds[kind] is int else 0
+	for field in ["relics", "curses"]:
+		var known: Dictionary = RunState.RELICS if field == "relics" else RunState.CURSES
+		var ids: Variant = raw.get(field)
+		out[field] = ids.filter(func(id): return known.has(id)) if ids is Array else []
+	return out
 
 # Whether `run` reached milestone check `check`.
 static func _met(check: String, run: RunState) -> bool:
