@@ -141,6 +141,10 @@ var _remote_bonus_indices: Variant = null
 # ends a turn; the current player can keep shifting until they run out of
 # arrow uses or decide to place.
 var arrows_end_turn := true
+# When playing for points: whether a shape that paid and was broken up pays again
+# if it's finished again in the same squares with a new mark. Off, each set of
+# squares pays each player once a game (GameLogic.score_once).
+var rebuilt_pays := true
 
 # ---- Computer opponent ----
 # Who you're playing. Opponent.HUMAN is hot-seat play; the others hand the other
@@ -172,6 +176,8 @@ var ai_move_delay := 0.45
 var layout: ScreenLayout
 
 const SYMBOL_FONT: Font = preload("res://fonts/DejaVuSans.ttf")
+# Kana and the 3,000 or so commonest kanji, cut from Noto Sans JP.
+const JAPANESE_FONT: Font = preload("res://fonts/NotoSansJP-Medium-subset.otf")
 # Bumped whenever a pending computer move should be dropped (New Game, a run
 # starting or ending), so a timer from the old board can't move on the new one.
 var _ai_token := 0
@@ -241,6 +247,7 @@ var _preview_dir := ""
 var _finger_lifted := false
 var help_button: Button
 var sound_button: Button
+var music: Music
 var undo_button: Button
 # The positions Undo goes back to, the latest last (see remember_position).
 var _undo: Array = []
@@ -273,6 +280,7 @@ var grid_size_option: OptionButton
 var grid_container: GridContainer
 var bonus_option: OptionButton
 var arrows_end_turn_checkbox: CheckBox
+var rebuilt_pays_checkbox: CheckBox
 var points_row: HBoxContainer
 var points_label_x: Label
 var points_label_o: Label
@@ -413,11 +421,14 @@ func _ready() -> void:
 	add_child(board_fx)
 	move_child(board_fx, $VBox.get_index() + 1)
 	board_fx.setup(self)
+	music = Music.new()
+	music.name = "Music"
+	add_child(music)
+	music.setup(self)
 	sound_button = $VBox/ButtonRow/SoundButton
 	sound_button.toggled.connect(_on_sound_toggled)
 	help_button = $VBox/ButtonRow/HelpButton
 	help_button.pressed.connect(func(): run_mode.show_help())
-	_on_sound_toggled(sound_button.button_pressed)
 	undo_button = $VBox/ButtonRow/UndoButton
 	undo_button.pressed.connect(_on_undo_pressed)
 	tutorial = Tutorial.new()
@@ -485,6 +496,8 @@ func _ready() -> void:
 
 	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
 	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
+	rebuilt_pays_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/RebuiltPaysRow/RebuiltPaysCheckBox
+	rebuilt_pays_checkbox.button_pressed = rebuilt_pays
 
 	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/TopRow/OpponentRow/OpponentOption
 	opponent_option.clear()
@@ -638,10 +651,11 @@ func _add_symbol_font() -> void:
 	var font := ThemeDB.get_default_theme().default_font
 	if font == null:
 		font = ThemeDB.fallback_font
-	if not font.fallbacks.has(SYMBOL_FONT):
-		var fallbacks := font.fallbacks.duplicate()
-		fallbacks.append(SYMBOL_FONT)
-		font.fallbacks = fallbacks
+	for bundled in [SYMBOL_FONT, JAPANESE_FONT]:
+		if not font.fallbacks.has(bundled):
+			var fallbacks := font.fallbacks.duplicate()
+			fallbacks.append(bundled)
+			font.fallbacks = fallbacks
 
 # ---------------------------------------------------------------------------
 # Window sizing
@@ -757,6 +771,8 @@ func _rebuild_patterns() -> void:
 	win_patterns = GameLogic.apply_tiles(win_patterns, tiles)
 	# A run's curses can take shapes away (Crooked Lines: your diagonals).
 	win_patterns = run_mode.apply_curses(win_patterns)
+	if not rebuilt_pays:
+		GameLogic.score_once(win_patterns)
 	claimed_patterns = {1: {}, 2: {}}
 	paid_shapes = []
 	run_mode.update_free_shapes()
@@ -867,7 +883,7 @@ func _on_cell_pressed(index: int) -> void:
 		tiles[index] = ""
 		cells[index].set_tile("")
 		cells[index].set_mark(current_player)
-		_pending_notes.append("Trap! %s +1" % ("X" if other == 1 else "O"))
+		_pending_notes.append(Lang.t("Trap! %s +1", ("X" if other == 1 else "O")))
 		board_fx.play_trap(index, other)
 	# A run's Anchor relic may bolt the mark where it stands.
 	run_mode.after_placement(index, current_player)
@@ -915,7 +931,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 		_refresh_dead_boards()
 		for at in _dead_boards:
 			if notakto_boards > 1 and not already.has(at):
-				_pending_notes.append("Board %d is dead" % (at + 1))
+				_pending_notes.append(Lang.t("Board %d is dead", (at + 1)))
 	else:
 		result = GameLogic.resolve_round(
 			board, win_patterns, claimed_patterns, round_points,
@@ -956,7 +972,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	if (replying or _keep_note) and last_score_note != "":
 		notes.push_front(last_score_note)
 	_keep_note = false
-	last_score_note = ", ".join(notes)
+	last_score_note = Lang.list(notes)
 
 	var winner: int = int(result["winner"])
 	if winner != 0:
@@ -998,7 +1014,7 @@ func _tend_fires() -> void:
 	var tended := GameLogic.tend_fires(board, tiles, fires)
 	fires = tended["fires"]
 	for index in tended["burnt"]:
-		var note := "%s burned up" % ("X" if int(board[index]) == 1 else "O")
+		var note := Lang.t("%s burned up", ("X" if int(board[index]) == 1 else "O"))
 		last_score_note = note if last_score_note == "" else "%s, %s" % [last_score_note, note]
 		var before := board.duplicate()
 		board[index] = 0
@@ -1020,7 +1036,7 @@ func _show_fires() -> void:
 # "X +2 Four corners" — one scoring event, for the status line.
 func _score_note(player: int, pattern: Variant) -> String:
 	var pname := "X" if player == 1 else "O"
-	return "%s +%d %s" % [pname, GameLogic.pattern_points(pattern), GameLogic.pattern_name(pattern)]
+	return "%s +%d %s" % [pname, GameLogic.pattern_points(pattern), Lang.t(GameLogic.pattern_name(pattern))]
 
 # Close out the round: -1 for a draw, otherwise the winning mark.
 func _end_round(winner: int) -> void:
@@ -1063,7 +1079,7 @@ func _show_round_result(winner: int) -> void:
 		status_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	else:
 		var pname := player_name(winner)
-		var text := "You win!" if pname == "You" else "%s wins!" % pname
+		var text := Lang.t("You win!") if pname == "You" else Lang.t("%s wins!", pname)
 		if win_mode == WinMode.POINTS and not paid_shapes.is_empty():
 			text = "%s %d–%d%s" % [text.trim_suffix("!"), round_points[winner], round_points[3 - winner], _tally(winner)]
 		elif last_score_note != "":
@@ -1103,8 +1119,8 @@ func _on_shift(direction: String) -> void:
 	var again := not is_notakto() and not puzzle.active \
 		and GameLogic.arrow_keeps_turn(board, tiles, shifts_left, current_player)
 	if again and arrows_end_turn:
-		_pending_notes.append("%s is out of arrows" % player_name(3 - current_player) if player_name(3 - current_player) != "You"
-			else "You're out of arrows")
+		_pending_notes.append(Lang.t("%s is out of arrows", player_name(3 - current_player)) if player_name(3 - current_player) != "You"
+			else Lang.t("You're out of arrows"))
 	shifts_left[current_player] -= 1
 
 	# The slide itself is pure board math, shared with the computer opponent.
@@ -1237,11 +1253,26 @@ func show_palette(high_contrast: bool) -> void:
 		control.queue_redraw()
 	_refresh_turn_indicator()
 
+# The speaker silences the effects and the music, and brings back whichever of
+# them Settings has on, or both if that's neither.
 func _on_sound_toggled(on: bool) -> void:
-	if run_mode != null and run_mode.profile.sound != on:
-		run_mode.profile.sound = on
-		run_mode.profile.save()
-	board_fx.sound_on = on
+	var profile: Profile = run_mode.profile
+	profile.muted = not on
+	if on and not (profile.sound or profile.music):
+		profile.sound = true
+		profile.music = true
+	profile.save()
+	apply_sound()
+
+# Put the profile's sound settings into effect.
+func apply_sound() -> void:
+	var profile: Profile = run_mode.profile
+	board_fx.sound_on = profile.sound and not profile.muted
+	music.on = profile.music
+	music.muted = profile.muted
+	var on := not profile.muted and (profile.sound or profile.music)
+	sound_button.set_pressed_no_signal(on)
+	sound_button.queue_redraw()
 	sound_button.tooltip_text = "Sound is on" if on else "Sound is off"
 
 # ---------------------------------------------------------------------------
@@ -1346,6 +1377,26 @@ func _ai_state(armed: Array) -> Dictionary:
 		"shift_cost": RunState.SHIFTER_SHIFT_COST if run_mode.rival == "shifter" else AIPlayer.SHIFT_COST,
 	}
 
+# The language has changed. Plain text looks after itself; this does again
+# whatever was put together from parts.
+func refresh_text() -> void:
+	for i in range(GamePresets.LIST.size()):
+		preset_option.set_item_text(i + 1, GamePresets.title(GamePresets.LIST[i]))
+	_label_powers_button()
+	if not game_over:
+		_update_status()
+	_update_shift_ui()
+	_update_points_ui()
+	_refresh_turn_indicator()
+	_update_mp_ui()
+	run_mode.update_run_ui()
+	run_mode.relayout()
+	if puzzle.active:
+		puzzle._show()
+	if tutorial.active:
+		tutorial._show()
+	layout.queue_fit()
+
 # A one-off line in the status bar that doesn't change the game.
 func _show_hint(text: String) -> void:
 	status_label.text = text
@@ -1368,6 +1419,7 @@ func _capture_settings() -> Dictionary:
 		"max_shifts": max_shifts,
 		"bonus_mode": bonus_mode,
 		"arrows_end_turn": arrows_end_turn,
+		"rebuilt_pays": rebuilt_pays,
 		"win_mode": win_mode,
 		"points_target": points_target,
 		"notakto_boards": notakto_boards,
@@ -1514,6 +1566,8 @@ func _fill_dialog(settings: Dictionary) -> void:
 	shift_limit_spin.value = float(int(settings["max_shifts"]))
 	bonus_option.select(bonus_option.get_item_index(int(settings["bonus_mode"])))
 	arrows_end_turn_checkbox.button_pressed = bool(settings["arrows_end_turn"])
+	# A run's rounds don't say: there, rebuilding always pays.
+	rebuilt_pays_checkbox.button_pressed = bool(settings.get("rebuilt_pays", true))
 	win_mode_option.select(win_mode_option.get_item_index(int(settings["win_mode"])))
 	points_target_spin.value = float(int(settings["points_target"]))
 	# Only free play's settings have this.
@@ -1576,10 +1630,10 @@ func player_name(player: int) -> String:
 	if not is_notakto():
 		return "X" if player == 1 else "O"
 	if multiplayer_enabled:
-		return "You" if player == my_side else "Player %d" % player
+		return "You" if player == my_side else Lang.t("Player %d", player)
 	if ai_level != Opponent.HUMAN:
 		return "CPU" if player == ai_side else "You"
-	return "Player %d" % player
+	return Lang.t("Player %d", player)
 
 # Work out which Notakto boards are dead, and close and dim them.
 func _refresh_dead_boards() -> void:
@@ -1604,11 +1658,11 @@ func _tally(player: int) -> String:
 	var rest := int(round_points[player])
 	for paid in paid_shapes:
 		if int(paid["player"]) == player:
-			var line := "%s +%d" % [paid["name"], paid["points"]]
+			var line := "%s +%d" % [Lang.t(paid["name"]), paid["points"]]
 			parts[line] = int(parts.get(line, 0)) + 1
 			rest -= int(paid["points"])
 	if rest > 0:
-		parts["bonus +%d" % rest] = 1
+		parts[Lang.t("bonus +%d", rest)] = 1
 	if parts.is_empty():
 		return ""
 	return ": " + ", ".join(parts.keys().map(func(line): return line if parts[line] == 1 else "%s ×%d" % [line, parts[line]]))
@@ -1654,15 +1708,15 @@ func _disable_all_cells() -> void:
 
 func _update_status() -> void:
 	var pname := player_name(current_player)
-	var text := "Your turn" if pname == "You" else "%s's turn" % pname
+	var text := Lang.t("Your turn") if pname == "You" else Lang.t("%s's turn", pname)
 	# A run may be waiting on you for something: an item's target, more marks.
 	var prompt := run_mode.turn_prompt(pname)
 	if _is_ai_turn():
-		text = "%s is thinking…" % pname
+		text = Lang.t("%s is thinking…", pname)
 	elif prompt != "":
 		text = prompt
 	elif GameLogic.is_board_full(board, tiles):
-		text = "Board full: %s must press an arrow" % pname
+		text = Lang.t("Board full: %s must press an arrow", pname)
 	# Lead with what just scored, if anything, so a point payout doesn't
 	# vanish the instant play passes to the other side.
 	if last_score_note != "":
@@ -1724,6 +1778,7 @@ func _on_restart_pressed() -> void:
 	# Read the win-condition settings before (re)generating patterns, since
 	# both the dimensions and the enabled shapes feed into them.
 	_read_win_rule_settings()
+	rebuilt_pays = rebuilt_pays_checkbox.button_pressed
 	# Terrain comes before the patterns are built: they skip closed cells and
 	# pay extra for gold.
 	tile_counts = _dialog_tile_counts()
@@ -1785,6 +1840,7 @@ func _on_restart_pressed() -> void:
 			"bonus_mode": int(bonus_option.get_selected_id()),
 			"bonus_indices": new_bonus_indices,
 			"arrows_end_turn": arrows_end_turn_checkbox.button_pressed,
+			"rebuilt_pays": rebuilt_pays,
 			# Win conditions are deterministic given the dimensions plus this
 			# config, so the client rebuilds the same pattern set from it —
 			# no need to ship the patterns themselves.
@@ -1997,6 +2053,8 @@ func _refresh_rule_locks() -> void:
 	shift_limit_spin.editable = not client_locked
 	bonus_option.disabled = locked
 	arrows_end_turn_checkbox.disabled = client_locked
+	# Only a game for points can pay twice.
+	rebuilt_pays_checkbox.disabled = client_locked or int(win_mode_option.get_selected_id()) != WinMode.POINTS
 	win_mode_option.disabled = client_locked
 	notakto_boards_spin.editable = not client_locked
 	for kind in pattern_controls:
@@ -2063,14 +2121,14 @@ func _win_rule_warning() -> String:
 		var count := int(edges["count"].value)
 		var available: int = GameLogic.edge_indices(cols, rows).size()
 		if available < count:
-			return ("Side squares: a %dx%d board has only %d non-corner edge cells, "
-				+ "so \"any %d\" can never happen — that condition will be skipped.") % [
-					cols, rows, available, count]
+			return Lang.t("Side squares: a %dx%d board has only %d non-corner edge cells, "
+				+ "so \"any %d\" can never happen — that condition will be skipped.", [
+					cols, rows, available, count])
 		if not GameLogic.edge_patterns_available(cols, rows, count):
-			return ("Side squares: \"any %d of %d\" edge cells is %d combinations, over the "
-				+ "%d limit — that condition will be skipped. Lower the count or the board size.") % [
+			return Lang.t("Side squares: \"any %d of %d\" edge cells is %d combinations, over the "
+				+ "%d limit — that condition will be skipped. Lower the count or the board size.", [
 					count, available, GameLogic.edge_combination_count(cols, rows, count),
-					GameLogic.MAX_EDGE_COMBINATIONS]
+					GameLogic.MAX_EDGE_COMBINATIONS])
 
 	var any_ticked := false
 	for kind in pattern_controls:
@@ -2183,9 +2241,9 @@ func _tile_warning(total: int) -> String:
 			open += int(counts[kind])
 	var room := GameLogic.max_closed_tiles(total)
 	if closed > room:
-		return "Special tiles: this board has room for %d walls, pits and gaps, so some will be left out." % room
+		return Lang.t("Special tiles: this board has room for %d walls, pits and gaps, so some will be left out.", room)
 	if closed + open > total:
-		return "Special tiles: that's more than the board's %d squares, so some will be left out." % total
+		return Lang.t("Special tiles: that's more than the board's %d squares, so some will be left out.", total)
 	if (int(win_mode_option.get_selected_id()) == WinMode.FIRST
 			and (counts.has(GameLogic.TILE_GOLD) or counts.has(GameLogic.TILE_TRAP))):
 		return "Gold and traps only change points, so they need \"Ends on\" set to Points target."
@@ -2320,7 +2378,7 @@ func _size_button(button: Button, big: bool) -> void:
 func _label_powers_button() -> void:
 	var n := _dialog_powers().size()
 	powers_button.text = "Back to the rules" if powers_button.button_pressed else \
-		"Bonus powers" + (" (%d on)" % n if n > 0 else "")
+		Lang.t("Bonus powers") + (Lang.t(" (%d on)", n) if n > 0 else "")
 
 # The powers the dialog asks for (id -> how many, 1 for a relic); those left
 # at none aren't listed.
@@ -2377,6 +2435,7 @@ func _setup_presets() -> void:
 	opponent_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 	bonus_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 	arrows_end_turn_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
+	rebuilt_pays_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
 
 # Item 0 is Custom, which leaves the controls as they are.
 func _on_preset_selected(index: int) -> void:
@@ -2415,6 +2474,7 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 		"max_shifts": preset["arrows"],
 		"bonus_mode": STAR_MODES[preset["stars"]],
 		"arrows_end_turn": preset.get("arrows_end_turn", true),
+		"rebuilt_pays": true,
 		"win_mode": WinMode.NOTAKTO if notakto > 0 else WinMode.POINTS if preset["target"] > 0 else WinMode.FIRST,
 		"notakto_boards": maxi(notakto, 1),
 		"points_target": preset["target"] if preset["target"] > 0 else 5,
@@ -2456,7 +2516,8 @@ func _dialog_matches(settings: Dictionary) -> bool:
 			or win_mode_option.get_selected_id() != settings["win_mode"]):
 		return false
 	var points: bool = settings["win_mode"] == WinMode.POINTS
-	if points and int(points_target_spin.value) != settings["points_target"]:
+	if points and (int(points_target_spin.value) != settings["points_target"]
+			or rebuilt_pays_checkbox.button_pressed != settings["rebuilt_pays"]):
 		return false
 	for kind in pattern_controls:
 		var controls: Dictionary = pattern_controls[kind]
@@ -2662,8 +2723,8 @@ func _update_points_ui() -> void:
 	points_row.visible = win_mode == WinMode.POINTS
 	if not points_row.visible:
 		return
-	points_label_x.text = "X points: %d / %d" % [round_points.get(1, 0), GameLogic.target_of(targets(), 1)]
-	points_label_o.text = "O points: %d / %d" % [round_points.get(2, 0), GameLogic.target_of(targets(), 2)]
+	points_label_x.text = Lang.t("X points: %d / %d", [round_points.get(1, 0), GameLogic.target_of(targets(), 1)])
+	points_label_o.text = Lang.t("O points: %d / %d", [round_points.get(2, 0), GameLogic.target_of(targets(), 2)])
 
 func _update_shift_ui() -> void:
 	# Without arrows, the board can use the room.
@@ -2673,9 +2734,9 @@ func _update_shift_ui() -> void:
 			if layout != null:
 				layout.queue_fit()
 	if shift_remaining_x != null:
-		shift_remaining_x.text = "%s: %d" % ["Arrows" if is_notakto() else "X arrows", shifts_left.get(1, 0)]
+		shift_remaining_x.text = Lang.t("%s: %d", ["Arrows" if is_notakto() else "X arrows", shifts_left.get(1, 0)])
 	if shift_remaining_o != null:
-		shift_remaining_o.text = "%s: %d" % ["Arrows" if is_notakto() else "O arrows", shifts_left.get(2, 0)]
+		shift_remaining_o.text = Lang.t("%s: %d", ["Arrows" if is_notakto() else "O arrows", shifts_left.get(2, 0)])
 	var out_of_shifts: bool = shifts_left.get(current_player, 0) <= 0
 	var disabled: bool = game_over or out_of_shifts
 	# In a network game, the opponent's arrows are locked on your machine, and
@@ -2833,7 +2894,7 @@ func _online_status() -> String:
 	else:
 		text = {1: "You are X.", 2: "You are O."}.get(my_side, "You're watching this game.")
 	if Multiplayer.watching > 0:
-		text += " (%d watching)" % Multiplayer.watching
+		text = Lang.t(text) + Lang.t(" (%d watching)", Multiplayer.watching)
 	return text
 
 # A connected game is always person against person, so connecting switches
@@ -3002,6 +3063,8 @@ func _on_mp_message(data: Variant, from_host: bool) -> void:
 					bonus_option.select(bidx)
 				arrows_end_turn_checkbox.button_pressed = bool(data.get("arrows_end_turn", arrows_end_turn))
 				arrows_end_turn = arrows_end_turn_checkbox.button_pressed
+				# A host on an older version doesn't say, and pays.
+				rebuilt_pays_checkbox.button_pressed = bool(data.get("rebuilt_pays", true))
 				# Win conditions: adopt the host's rule set verbatim, then push
 				# it onto our dialog controls so _read_win_rule_settings (run
 				# from _on_restart_pressed just below) reads back the same
@@ -3057,7 +3120,7 @@ func _refresh_mp_section() -> void:
 	var run_active := run_mode.is_active() or puzzle.active
 	var open := mp_toggle.button_pressed
 	mp_toggle.visible = not run_active
-	mp_toggle.text = ("▼" if open else "▶") + " Online play"
+	mp_toggle.text = ("▼" if open else "▶") + Lang.t(" Online play")
 	%MPRow.visible = open and not run_active
 	mp_status_label.visible = open and not run_active
 	if layout != null:

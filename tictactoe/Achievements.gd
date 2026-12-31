@@ -81,12 +81,12 @@ static func for_win(facts: Dictionary) -> Array:
 static func progress(id: String, profile: Profile) -> String:
 	match id:
 		"full_cast":
-			return "%d of %d" % [profile.won_as.size(), RunState.CHARACTERS.size()]
+			return Lang.t("%d of %d", [profile.won_as.size(), RunState.CHARACTERS.size()])
 		"all_puzzles":
-			return "%d of %d" % [profile.puzzles.size(), Puzzles.LIST.size()]
+			return Lang.t("%d of %d", [profile.puzzles.size(), Puzzles.LIST.size()])
 		"three_wins":
-			return "%d of 3" % mini(profile.win_streak, 3)
+			return Lang.t("%d of 3", mini(profile.win_streak, 3))
 		"daily_3", "daily_7":
 			var days := 3 if id == "daily_3" else 7
-			return "%d of %d" % [mini(profile.daily_streak(RunState.today_key()), days), days]
+			return Lang.t("%d of %d", [mini(profile.daily_streak(RunState.today_key()), days), days])
 	return ""

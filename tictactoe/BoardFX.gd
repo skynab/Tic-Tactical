@@ -97,17 +97,26 @@ const SOUNDS := {
 		{"wave": "square", "f0": 1250.0, "f1": 1180.0, "dur": 0.05, "vol": 0.1},
 		{"wave": "sine", "f0": 1900.0, "f1": 1850.0, "dur": 0.12, "vol": 0.22, "delay": 0.03}],
 }
+# How long a phone buzzes, in milliseconds, for the sounds it buzzes along
+# with. "place" is only for marks of your own.
+const BUZZES := {
+	"place": 12, "score": 35, "off": 25, "fall": 25, "flip": 25, "erase": 25, "burn": 50, "trap": 70, "wall": 60, "quake": 180,
+}
 const SOUND_RATE := 22050
 const SOUND_VOLUME_DB := -9.0
 
 var main: Main
-# The Sound button's setting. Nothing plays in a headless run (the tests)
+# Whether the effects are on (see Main.apply_sound). Nothing plays in a headless run (the tests)
 # whatever it says.
 var sound_on := true
 var _can_play := true
 # From the Settings screen (see SettingsDialog): how loud, 0 to 1, and how fast
 # the animations play, where 0 leaves out the movement.
 var volume := 1.0
+# Whether this device can buzz, and whether the player lets it.
+var can_vibrate := false
+var vibration := true
+var last_buzz := ""
 var pace := 1.0
 
 # The beats still to play; the first is playing (see _start_beat).
@@ -138,6 +147,8 @@ func setup(board_owner: Main) -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_can_play = DisplayServer.get_name() != "headless"
+	can_vibrate = OS.has_feature("mobile") or OS.has_feature("web") \
+		and bool(JavaScriptBridge.eval("'vibrate' in navigator && matchMedia('(pointer: coarse)').matches", true))
 	set_process(false)
 	# The strikes through dead boards stay put, so they have to follow the board.
 	main.grid_container.sort_children.connect(queue_redraw)
@@ -263,6 +274,8 @@ func play_place(before: Array, clicked: int, landed: int, piece: int, player: in
 	if landed >= 0 and landed < after.size():
 		after[landed] = piece
 	var pitch := 1.12 if player == 1 else 0.9
+	if not main._is_ai_turn() and not main.applying_remote:
+		buzz("place")
 	if clicked == landed:
 		var beat := _beat("place", before, after)
 		beat["index"] = landed
@@ -332,7 +345,7 @@ func play_score(shape_cells: Array, piece: int, points: int, title: String = "")
 	for index in shape_cells:
 		beat["effects"].append({"kind": "score", "cell": int(index), "color": color, "dur": SCORE_TIME})
 	beat["effects"].append({"kind": "float", "cell": int(shape_cells[shape_cells.size() / 2]),
-		"text": ("%s +%d" % [title, points]).strip_edges(), "color": Color.WHITE, "size": 34 if title == "" else 26, "dur": SCORE_TIME})
+		"text": ("%s +%d" % [Lang.t(title) if title != "" else "", points]).strip_edges(), "color": Color.WHITE, "size": 34 if title == "" else 26, "dur": SCORE_TIME})
 	beat["sounds"].append([0.0, "score", 1.0])
 	beat["dur"] = SCORE_HOLD
 	if not _queue.is_empty() and String(_queue[-1]["kind"]) == "score":
@@ -699,7 +712,7 @@ func _draw_recap(geo: Dictionary) -> void:
 		var box := _box(Color(color, 0.38), color.lightened(0.35))
 		box.set_border_width_all(4)
 		draw_style_box(box, rect)
-	_draw_caption(geo, "%s +%d" % [shape["name"], shape["points"]], Vector2(around.get_center().x, around.position.y), color)
+	_draw_caption(geo, "%s +%d" % [Lang.t(shape["name"]), shape["points"]], Vector2(around.get_center().x, around.position.y), color)
 
 # `text` in a small dark box centered on `at`, kept over the board.
 func _draw_caption(geo: Dictionary, text: String, at: Vector2, color: Color) -> void:
@@ -1090,6 +1103,14 @@ func _play_due_sounds(all: bool) -> void:
 	while not _sounds_due.is_empty() and (all or float(_sounds_due[0][0]) <= _beat_t):
 		var due: Array = _sounds_due.pop_front()
 		play_sound(String(due[1]), float(due[2]))
+		if String(due[1]) != "place":
+			buzz(String(due[1]))
+
+# Buzz the phone for one of BUZZES.
+func buzz(sound: String) -> void:
+	if vibration and can_vibrate and BUZZES.has(sound):
+		last_buzz = sound
+		Input.vibrate_handheld(BUZZES[sound])
 
 # Play one of SOUNDS at `pitch`, unless sound is off or there's no audio.
 func play_sound(sound: String, pitch: float = 1.0) -> void:

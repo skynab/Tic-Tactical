@@ -144,7 +144,7 @@ separate small Node.js service used only for online play.
     | Short Quiver | 1 fewer arrow use every round. |
     | Brittle Heart | Your maximum hearts drop by 3 (it never takes your last one). |
 
-  - **The map**: between each pair of fights the road forks, and you pick one stop before the next fight. The road runs in **three lanes**: a stop leads to the fight in its own lane, each lane has a different rival waiting, and from there you can only reach two of the next three stops, so an early pick decides what you can get to later. The last fork always has a rest within reach. The map shows the whole road as pictures on a path, climbing from the first fight to the boss: crossed swords for a fight, a horned skull for an elite, a coin bag for a shop, a question mark for an event, a campfire for a rest and a crown for the boss. The way you've come is a solid line with ticks, the stops you can pick now glow gold, and whatever you passed by or can no longer reach is greyed out. It comes up after each round's reward, and the map icon in the top right corner shows it any time just to look.
+  - **The map**: between each pair of fights the road forks, and you pick one stop before the next fight. The road runs in **three lanes**: a stop leads to the fight in its own lane, each lane has a different rival waiting, and from there the road mostly runs straight on to that lane's next stop, so the first pick decides most of what you'll meet. There are only a few ways across: one around each elite, so you never have to fight it, and one from each outer lane to the rest before the boss. The map shows the whole road as pictures on a path, climbing from the first fight to the boss: crossed swords for a fight, a horned skull for an elite, a coin bag for a shop, a question mark for an event, a campfire for a rest and a crown for the boss. The way you've come is a solid line with ticks, the stops you can pick now glow gold, and whatever you passed by or can no longer reach is greyed out. It comes up after each round's reward, and the map icon in the top right corner shows it any time just to look.
 
     | After fight | The fork offers |
     | --- | --- |
@@ -219,7 +219,7 @@ separate small Node.js service used only for online play.
 - **Board animations**: every change on the board plays out so you can follow what the rules did. Pieces slide when the board shifts (an arrow press, or a **Quake**, which shakes the board and flashes its direction first); ice slides glide further; a piece sliding off the edge fades out past it, and a Wraparound piece slides back in on the far edge as it leaves; a piece pushed into a pit or gap sinks away; a mark stamps down with a ripple; a **Gravity** mark drops down its column and lands (and one that would fall into a hole is shown falling in, which is why it can't go there); a **Closing In** wall rises out of the ground; the **Eraser** rubs a mark out; **Convert** (and the Thief's steal) turns a mark over; **Swap**'s two marks circle past each other; a **Pin** or **Anchor** bolt flashes as it goes down; **Rotate** swings the pieces round; a trap flashes and floats its +1. Changes that come together (an arrow press, then the Quake it sets off) play one after the other, and play faster if they pile up.
 
   The animations are only drawn: each handler changes the game first, all at once, and the board's layer (`BoardFX.gd`) then shows the change, drawing the moving pieces over cells that already hold the result. Nothing in the game waits on an animation, so the computer's thinking pause runs alongside one and the tests can check the board the moment a move is made.
-- **Sound** *(the speaker in the bottom right corner)*: simple synthesized effects for placing, sliding, ice, falls, quakes, walls, erasing, converting and traps (no audio files: `BoardFX.gd` builds each one the first time it plays). On by default; pressing the speaker turns them off, with a red slash through it, and your choice is remembered.
+- **Sound effects** *(the speaker in the bottom right corner)*: simple synthesized effects for placing, sliding, ice, falls, quakes, walls, erasing, converting and traps (no audio files: `BoardFX.gd` builds each one the first time it plays). On by default; pressing the speaker silences them and the music, with a red slash through it, and pressing it again brings back whichever of the two you had on. Your choice is remembered.
 - **Per-player arrow-use limit** *(in the New Game dialog)*: a SpinBox lets you set how many times each player can click an arrow per game (default **3**). Remaining counts for each player are shown above the board. When a player runs out, the arrows disable on their turn.
 - **Arrows end turn toggle** *(in the New Game dialog)*: a CheckBox (**on by default**). When enabled (default), pressing an arrow also ends the current player's turn — just like placing a piece. When disabled, a player can keep pressing arrows until they run out of uses or place a piece.
 - **Online multiplayer** *(click **▶ Online play** below the board to open its controls)*: press **Host**, then **Copy link**, and send the link to a friend. It's the game's address with a room code after a `#`, like `https://skynab.github.io/Tic-Tactical/#ABC234`.
@@ -237,7 +237,10 @@ separate small Node.js service used only for online play.
 - **Puzzles** *(the **Puzzles** button in the New Game dialog)*: 24 positions where you're X, O never moves, and you have 2 to 4 moves to score a set number of points. Each asks for the most that can be scored, and can't be done without an arrow. **Undo** takes a move back, **Hint** points out the next move, and solved ones get a tick. Your own game comes back when you leave.
 - **Achievements** *(in Settings, and on the run history screen)*: 20 badges for things like scoring three shapes in one move, beating each boss, winning a run as every character, a week of daily runs, and solving every puzzle. They unlock nothing; runs already in your history count.
 - **Touch and hold**: on a touch screen, holding a finger on a board with small squares shows them enlarged, clear of your hand. Slide to the square you want and lift to play there, or slide off the board to play nothing. A quick tap works as usual. You can turn it off in Settings.
-- **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the sound and its volume, how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, high-contrast X and O colors, and the tutorial. Changes take effect right away and are remembered.
+- **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the language, the sound effects and the music, each with its own on/off switch and volume, vibration (on phones that can buzz), how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, high-contrast X and O colors, and the tutorial. Changes take effect right away and are remembered.
+- **Languages**: English and Japanese. The game follows the device's language unless you pick one in Settings, which takes effect at once. In an online game, a few notes about the last move come in the language of whoever's hosting.
+- **Music**: a calm track in free play and between fights, a faster one in a run's rounds, and another for the boss. The speaker button silences it along with the sounds, and it stops while a phone or browser tab is put away.
+- **Vibration**: phones buzz for your own marks, scoring, traps, quakes and pieces lost. In a browser that's Android only: iPhones don't let web pages vibrate.
 - **Keyboard controls**: everything can be played without a mouse.
   - **Arrow keys** move around the board, and **Enter** or **Space** places a mark. Going past the edge lands on the arrow button there and previews its shift; **Shift** with an arrow key presses it right away.
   - **Ctrl+Z** or **U** is undo, **1** to **9** use an item, and **Escape** puts an aimed item away.
@@ -286,7 +289,7 @@ separate small Node.js service used only for online play.
   - **The last five shapes pay once per separate copy.** An L that shares a cell with one you've already been paid for earns nothing, and the status line says so.
   - **Side squares pays once however many sides you hold.** Holding all four sides of a 3x3 technically completes four different 3-cell subsets, but that's one achievement, so it pays once — not four times.
   - **A longer run pays per K-window.** With K=3, a 5-in-a-row contains three distinct 3-windows and pays for each. Extending a line is rewarded rather than ignored.
-  - **The same shape doesn't pay twice, but a rebuilt one does.** A shape only pays if at least one of its marks hasn't already been paid for in that kind of shape, so sliding, turning or swapping a finished one about earns nothing, wherever it ends up. Sliding marks together into a shape for the first time does pay, and once a shape that paid has been broken up, finishing it again with a **new mark** pays again. This keeps the shift arrows from becoming a points farm.
+  - **The same shape doesn't pay twice, but a rebuilt one does.** A shape only pays if at least one of its marks hasn't already been paid for in that kind of shape, so sliding, turning or swapping a finished one about earns nothing, wherever it ends up. Sliding marks together into a shape for the first time does pay, and once a shape that paid has been broken up, finishing it again with a **new mark** pays again. This keeps the shift arrows from becoming a points farm. Turn off **Rebuilt shapes score again** in the New Game dialog (it's on by default) and each player can score the same set of squares only **once a game**, even with all new marks; the same shape in other squares still pays, and the status line says why a rebuilt one didn't. Runs and puzzles always pay for rebuilt shapes.
   - **A full board plays on while arrows are left.** The round isn't over until no one can change the result: a side that isn't ahead and still has arrows has to press one, and a side that has none, or is ahead, is skipped. If the other side is out of arrows, opening the board up doesn't end your turn: you get first pick of the squares you cleared. When those arrows are gone, the higher score wins (points mode) or it's a draw.
   - Picking a **grid size** re-seeds the shape checkboxes to that preset's classic rule set: **4x4** switches 2x2 squares and diamonds on, **3x3** and **MNK** switch them off. You're free to tick anything back on afterwards.
   - Untick everything and **K in a row** is switched back on — an unwinnable board isn't a useful option. Same if the only ticked shape can't exist on the board (e.g. "any 5 side squares" on a 3x3, which only has four). The dialog shows an amber note whenever that's about to happen.
@@ -327,6 +330,9 @@ Inside `tictactoe/`:
 - `Cell.gd` — Individual board cell button behavior, including how each terrain tile is drawn (`set_tile`), and the cover the animations lay over a cell's mark while they draw the piece moving (`set_covered`, which changes nothing else about the cell)
 - `BoardFX.gd` — The board's animations, the arrow preview and the sounds: a layer over the board that plays each change after the game has already made it. Every change is a *beat* holding the board from just before it; while beats play, the marks are drawn here and the cells' own marks are covered, then the covers come off. Purely visual: it never changes the game.
 - `BoardMotion.gd` — Pure and static like `GameLogic.gd`: each piece's trip when the board shifts (cell by cell, with how it ends: stays, moves, falls into a hole, goes off the edge, or wraps), a Gravity drop's fall, and Rotate's turn. It follows `GameLogic`'s rules one piece at a time so the animations and preview can draw each trip; the tests check it always ends where `GameLogic` puts the pieces.
+- `Lang.gd` / `lang/` — The languages, and a translation file for each besides English; see **Translations** below.
+- `Music.gd` — Fades between the music tracks as the game changes.
+- `music/` — The tracks, and `make_music.gd`, which writes them from the notes in its `TRACKS` table; the commands to run after changing one are at its top.
 - `Tutorial.gd` — The guided first game: its steps (`STEPS`), the panel that explains them, and which moves are open during each.
 - `GamePresets.gd` — The New Game dialog's presets, as a table (`LIST`).
 - `PatternIcon.gd` — Draws the small win-condition diagrams in the New Game dialog (a miniature board with the shape's cells lit). Pure `_draw()`, no child nodes.
@@ -338,6 +344,15 @@ Inside `tictactoe/`:
 At the repo root:
 
 - `relay_server/` — tiny Node.js WebSocket relay used for online play. See its own README for local-run and deployment instructions.
+
+## Translations
+The English text in the code is the key to each translation: `lang/ja.po` lists every English phrase with its Japanese. Labels and buttons look plain text up by themselves. Text put together from parts goes through `Lang.t("Round %d: %s", [n, name])`, which also translates names among the parts.
+
+- **Changing or adding text**: change the phrase in the code, then its `msgid` and `msgstr` in `lang/ja.po`. A phrase with no translation shows in English, and `test_translations_are_whole` lists any that are missing.
+- **Numbers and names**: a translation writes `{0}`, `{1}`... for the English `%s` and `%d`, counted from the left, so they can come in any order.
+- **Adding a language**: add its `.po` file to `lang/`, list it in `project.godot` under `internationalization`, and add it to `LANGUAGES` in `Lang.gd`.
+- **The Japanese font** (`fonts/NotoSansJP-Medium-subset.otf`, free to redistribute; its license is beside it) is cut down from Noto Sans JP to kana, about 3,000 common kanji and the others `ja.po` uses. The test says if a new phrase needs a character it lacks. Its line height was lowered too, because a taller fallback font stretches every line of the game, in English as well.
+- `include_text_server_data` in `project.godot` ships the rules for where Japanese lines may break. It adds about 5 MB to each build.
 
 ## Automated Builds
 `.github/workflows/build.yml` exports the game on every push and pull request against `dev` (and on demand from the **Actions** tab), producing three downloadable artifacts per run:
@@ -394,3 +409,26 @@ The runner exits with status 0 on success and 1 on any failure. Every pull reque
 One wrinkle worth knowing if you edit the tests: Godot exits **0** when a `--script` file fails to *parse*, because it never gets as far as running anything. The runner checks each suite script with `can_instantiate()` before using it, and the CI step additionally requires the `All tests passed.` line in the output — so a syntax error in a test file fails the build instead of sailing through green. The runner also checks that every one of the **game's** scripts compiles before running any suite: a game script with a parse error still loads (broken), and the scene tests would then hit runtime errors that abort each test without recording a failure, so a broken `Main.gd` could otherwise end in "All tests passed."
 
 The tests finish runs, and the game saves finished runs to your profile, so the runner points the profile at a throwaway `user://test_profile.cfg` (cleared before and after) instead of your real one. The scene suite refuses to run at all if that redirect is missing, rather than write to your progress.
+
+## Checking the Balance
+`tests/simulate_runs.gd` plays whole runs through the real game and reports how often they're won, with a table each for rounds, bosses, boss rules, rivals and elites. It only measures; the numbers to tune are in `RunState.gd`. From the repo root:
+
+```
+godot --headless --path tictactoe --script res://tests/simulate_runs.gd -- --runs=100 --player=all
+```
+
+| Option | What it does |
+| --- | --- |
+| `--runs=N` | Runs for each line-up (default 20). |
+| `--player=LIST` | Who plays: `careless` (the Easy computer's moves), `casual` (Easy or Medium at random each turn), `reasonable` (Medium, the default), `strong` (Hard), or `all`. |
+| `--character=LIST`, `--tier=LIST` | Characters by id and tiers 0 to 5, or `all` (default `novice` and 0). Every combination is a line-up of its own. |
+| `--elites=take` | Fight elites when at least half healthy. They're skipped otherwise. |
+| `--unlocks=none` | Only what a new player has. Everything is unlocked otherwise. |
+| `--seed=N` | The first run's seed (default 1); the rest count up from it. |
+| `--jobs=N` | How many copies of the game play at once (default: one fewer than your computer's cores). |
+| `--log` | Also print a line for each run. |
+
+- **Comparing two versions**: the same command always plays the same seeds and gives the same answer, so run it before and after a change.
+- **How sure it is**: each rate comes with its 95% range. With 100 runs that's about 10 points either way, so small differences need more runs.
+- **The stand-ins aren't people**: they all pick rewards, stops and shopping by the same simple rules (under "Between fights" in the script), and they don't plan around relics. Trust the comparisons more than the exact rates.
+- It uses a throwaway save, so your own progress is safe.

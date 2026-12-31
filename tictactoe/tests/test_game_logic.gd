@@ -66,6 +66,8 @@ func run_all() -> Array:
 	test_overlapping_reward_shapes_pay_once()
 	test_separate_reward_shapes_each_pay()
 	test_rebuilt_shapes_pay_again()
+	test_score_once_pays_each_place_once()
+	test_score_once_side_squares()
 	test_sliding_a_paid_shape_pays_nothing()
 	test_sliding_into_a_new_shape_pays()
 	test_leftover_marks_dont_pay_on_their_own()
@@ -711,6 +713,50 @@ func test_rebuilt_shapes_pay_again() -> void:
 			"the computer should see that rebuilding the %s would pay" % kind)
 		var rebuilt := GameLogic.resolve_round(whole, patterns, gone["claimed"], gone["points"], true, 99, 1)
 		_expect_eq(int(rebuilt["points"][1]), 4, "%s rebuilt with a new mark should pay again" % kind)
+
+# Under score_once the same squares never pay a player twice, but other squares,
+# and the other player, still do.
+func test_score_once_pays_each_place_once() -> void:
+	for kind in ["square", "l_shape"]:
+		var patterns := GameLogic.build_patterns(4, 4, 4, {kind: {"enabled": true, "points": 2}})
+		GameLogic.score_once(patterns)
+		var whole := [
+			1, 1, 0, 0,
+			1, 0 if kind == "l_shape" else 1, 0, 0,
+			1 if kind == "l_shape" else 0, 0, 0, 0,
+			0, 0, 0, 0]
+		var broken := whole.duplicate()
+		broken[1] = 0
+		var r := GameLogic.resolve_round(whole, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+		_expect_eq(int(r["points"][1]), 2, "%s should pay the first time" % kind)
+		_expect_false(GameLogic.has_paid_here(r["claimed"][1], patterns[0]) and kind == "l_shape", "a standing copy is what's in the way")
+		r = GameLogic.resolve_round(broken, patterns, GameLogic.carry_claims(r["claimed"], {1: -1}), r["points"], true, 99, 2)
+		_expect_false(AIPlayer.threat_cells(broken, patterns, r["claimed"], 1).has(1),
+			"the computer should see that rebuilding the %s pays nothing" % kind)
+		var again := GameLogic.resolve_round(whole, patterns, r["claimed"], r["points"], true, 99, 1)
+		_expect_eq(int(again["points"][1]), 2, "%s rebuilt in the same squares shouldn't pay" % kind)
+		# All new marks, one column across.
+		var beside := GameLogic.shift_board(whole, 4, 4, "right")
+		r = GameLogic.resolve_round([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], patterns, r["claimed"], r["points"], true, 99, 2)
+		_expect_eq(int(GameLogic.resolve_round(beside, patterns, r["claimed"], r["points"], true, 99, 1)["points"][1]), 4,
+			"%s in other squares should pay" % kind)
+		var theirs: Array = whole.map(func(mark): return 2 if mark == 1 else 0)
+		_expect_eq(int(GameLogic.resolve_round(theirs, patterns, r["claimed"], r["points"], true, 99, 2)["points"][2]), 2,
+			"the other player can still score the %s there" % kind)
+
+# All four sides are four side-squares patterns but one payout, so winning a
+# side back can't pay through one of the other three.
+func test_score_once_side_squares() -> void:
+	var patterns := GameLogic.build_patterns(3, 3, 3, {"edges": {"enabled": true, "points": 1, "count": 3}})
+	GameLogic.score_once(patterns)
+	var all := [0, 1, 0, 1, 0, 1, 0, 1, 0]
+	var r := GameLogic.resolve_round(all, patterns, _empty_claims(), {1: 0, 2: 0}, true, 99, 1)
+	for lost in [1, 3, 5, 7]:
+		var less := all.duplicate()
+		less[lost] = 0
+		r = GameLogic.resolve_round(less, patterns, r["claimed"], r["points"], true, 99, 2)
+		r = GameLogic.resolve_round(all, patterns, r["claimed"], r["points"], true, 99, 1)
+	_expect_eq(int(r["points"][1]), 1, "the side squares should have paid once")
 
 # Slide `board` each way in turn, resolving after each, and return the points X
 # has after every step.

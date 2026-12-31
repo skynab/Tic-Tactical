@@ -57,21 +57,21 @@ static func stats_lines(profile: Profile) -> Array:
 	if profile.runs_finished <= 0:
 		return []
 	var lines: Array = [
-		"%d run%s finished · %d won (%d%%)" % [profile.runs_finished, "" if profile.runs_finished == 1 else "s",
-			profile.runs_won, roundi(100.0 * profile.runs_won / profile.runs_finished)],
-		"Best score %d · Furthest round %d of %d" % [profile.best_score, profile.best_round, RunState.ROUNDS.size()],
+		Lang.t("%d run%s finished · %d won (%d%%)", [profile.runs_finished, "" if profile.runs_finished == 1 else "s",
+			profile.runs_won, roundi(100.0 * profile.runs_won / profile.runs_finished)]),
+		Lang.t("Best score %d · Furthest round %d of %d", [profile.best_score, profile.best_round, RunState.ROUNDS.size()]),
 	]
 	if profile.best_streak > 1:
-		lines.append("Best winning streak %d · Now %d" % [profile.best_streak, profile.win_streak])
+		lines.append(Lang.t("Best winning streak %d · Now %d", [profile.best_streak, profile.win_streak]))
 	var today := RunState.today_key()
 	if not profile.daily.is_empty():
 		var days: Array = profile.daily.keys()
 		days.sort()
 		days.reverse()
-		lines.append("Daily runs: %d day%s · Streak %d · Best streak %d" % [days.size(), "" if days.size() == 1 else "s",
-			profile.daily_streak(today), profile.best_daily_streak()])
-		lines.append("Daily scores: " + ", ".join(days.slice(0, DAYS_SHOWN).map(func(day):
-			return "%s: %d" % ["today" if day == today else String(day).substr(5), profile.daily[day]])))
+		lines.append(Lang.t("Daily runs: %d day%s · Streak %d · Best streak %d", [days.size(), "" if days.size() == 1 else "s",
+			profile.daily_streak(today), profile.best_daily_streak()]))
+		lines.append(Lang.t("Daily scores: %s", Lang.list(days.slice(0, DAYS_SHOWN).map(func(day):
+			return Lang.t("%s: %d", ["today" if day == today else String(day).substr(5), profile.daily[day]])))))
 	# The rest is worked out from the runs still listed.
 	var ends: Dictionary = {}
 	for entry in profile.history:
@@ -82,25 +82,25 @@ static func stats_lines(profile: Profile) -> Array:
 		if worst == "" or ends[place] > ends[worst]:
 			worst = place
 	if worst != "" and ends[worst] > 1:
-		lines.append("Most runs end at: %s (%d)" % [worst, ends[worst]])
+		lines.append(Lang.t("Most runs end at: %s (%d)", [worst, ends[worst]]))
 	return lines
 
 # One run, in words: [what came of it, who played, what they held, how to play it again].
 static func run_lines(entry: Dictionary) -> Array:
-	var head := "Won" if entry["won"] else "Lost at round %d: %s" % [entry["round"], entry["round_name"]]
-	var who := "%s · %s" % [RunState.CHARACTERS[entry["character"]]["name"], RunState.TIERS[entry["tier"]]["name"]]
+	var head := "Won" if entry["won"] else Lang.t("Lost at round %d: %s", [entry["round"], entry["round_name"]])
+	var who := Lang.t("%s · %s", [RunState.CHARACTERS[entry["character"]]["name"], RunState.TIERS[entry["tier"]]["name"]])
 	if entry["won"]:
-		who += " · ♥ %d left" % entry["hearts"]
+		who += Lang.t(" · ♥ %d left", entry["hearts"])
 	var held: Array = []
 	for kind in entry["shapes"]:
 		var bonus := int(entry["shapes"][kind])
-		held.append(String(GameLogic.KIND_NAMES[kind]) + (" +%d" % bonus if bonus > 0 else ""))
-	var build := "Shapes: " + ", ".join(held)
+		held.append(Lang.t(GameLogic.KIND_NAMES[kind]) + (" +%d" % bonus if bonus > 0 else ""))
+	var build := Lang.t("Shapes: %s", Lang.list(held))
 	if not entry["relics"].is_empty():
-		build += "\nRelics: " + ", ".join(entry["relics"].map(func(id): return RunState.RELICS[id]["name"]))
+		build += Lang.t("\nRelics: %s", Lang.list(entry["relics"].map(func(id): return RunState.RELICS[id]["name"])))
 	if not entry["curses"].is_empty():
-		build += "\nCurses: " + ", ".join(entry["curses"].map(func(id): return RunState.CURSES[id]["name"]))
-	var last := "%s · %s %d" % [entry["date"], "Daily run, seed" if entry["daily"] else "Seed", entry["seed"]]
+		build += Lang.t("\nCurses: %s", Lang.list(entry["curses"].map(func(id): return RunState.CURSES[id]["name"])))
+	var last := Lang.t("%s · %s %d", [entry["date"], "Daily run, seed" if entry["daily"] else "Seed", entry["seed"]])
 	return [head, who, build, last]
 
 # A daily run to boast about, for pasting into a chat. (The squares are only
@@ -109,11 +109,11 @@ static func share_text(entry: Dictionary, streak: int) -> String:
 	var rounds := RunState.ROUNDS.size()
 	var beaten := rounds if entry["won"] else clampi(entry["round"] - 1, 0, rounds - 1)
 	var squares := "🟩".repeat(beaten) + ("" if entry["won"] else "🟥") + "⬜".repeat(maxi(0, rounds - beaten - 1))
-	var lines := ["Tic-Tactical daily run, %s" % entry["date"], "%s %d points" % [squares, entry["score"]]]
+	var lines := [Lang.t("Tic-Tactical daily run, %s", entry["date"]), Lang.t("%s %d points", [squares, entry["score"]])]
 	if entry["won"]:
-		lines.append("Won with ♥ %d" % entry["hearts"])
+		lines.append(Lang.t("Won with ♥ %d", entry["hearts"]))
 	if streak > 1:
-		lines.append("%d days in a row" % streak)
+		lines.append(Lang.t("%d days in a row", streak))
 	lines.append(SessionLink.page())
 	return "\n".join(lines)
 
@@ -139,7 +139,7 @@ func _add_run(entry: Dictionary) -> void:
 	var result := _add_text(head, text[0], 18, Color(0.55, 0.9, 0.55) if entry["won"] else Color(1.0, 0.6, 0.55))
 	result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var score := Label.new()
-	score.text = "Score %d" % entry["score"]
+	score.text = Lang.t("Score %d", entry["score"])
 	score.add_theme_font_size_override("font_size", 18)
 	score.add_theme_color_override("font_color", COLOR_GOLD)
 	head.add_child(score)

@@ -28,6 +28,8 @@ func run_all(root: Window) -> Array:
 	test_points_mode_accumulates_without_ending(root)
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
+	test_rebuilt_pays_option(root)
+	test_dialogs_let_the_window_close(root)
 	test_paid_marks_stay_paid_however_they_move(root)
 	test_square_rebuilt_after_a_shift_pays(root)
 	test_shapes_built_off_a_four_in_a_row(root)
@@ -78,6 +80,11 @@ func run_all(root: Window) -> Array:
 	test_preview_hides_fogged_marks(root)
 	test_rules_and_items_animate(root)
 	test_sound_button(root)
+	test_effects_and_music_are_separate(root)
+	test_music_follows_the_game(root)
+	test_phone_buzzes(root)
+	test_switching_language(root)
+	test_translations_are_whole()
 	test_settings_take_effect(root)
 	test_settings_fit(root)
 	test_size_button(root)
@@ -371,6 +378,70 @@ func test_points_mode_wins_on_target(root: Window) -> void:
 	_expect_eq(main.round_points[1], 2, "X should have banked exactly the target")
 	_expect_eq(main.scores[1], 1, "X should have taken the round on points")
 	_free_main(root, main)
+
+# Godot ignores the window's X while an exclusive dialog is open. Ours aren't,
+# and still keep clicks off the game behind them.
+func test_dialogs_let_the_window_close(root: Window) -> void:
+	var main := _make_main(root)
+	var dialogs: Array = main.find_children("*", "AcceptDialog", true, false)
+	dialogs.append_array(main.find_children("*", "AcceptDialog", true, true).filter(func(d): return not dialogs.has(d)))
+	_expect_true(dialogs.size() >= 10, "the game's dialogs should all be found")
+	var shade: Control = main.layout._shade
+	for dialog in dialogs:
+		_expect_false(shade.visible, "nothing should be in the way before %s opens" % dialog.name)
+		main.layout.popup(dialog)
+		_expect_false(dialog.exclusive, "%s shouldn't stop the window closing" % dialog.name)
+		_expect_true(shade.visible, "%s should keep clicks off the game" % dialog.name)
+		dialog.hide()
+	_expect_false(shade.visible, "the game should take clicks again after")
+	# One on top of another: only the newer takes input, till it goes.
+	main.layout.popup(main.config_dialog)
+	main.layout.popup(main.settings_dialog)
+	_expect_true(main.config_dialog.gui_disable_input, "the dialog underneath should wait")
+	_expect_false(main.settings_dialog.gui_disable_input, "the one on top shouldn't")
+	main.settings_dialog.hide()
+	_expect_false(main.config_dialog.gui_disable_input, "and then it's the first one's turn")
+	_expect_true(shade.visible, "with the game still behind it")
+	main.config_dialog.hide()
+	_free_main(root, main)
+
+# O holds a square on a full board, X's arrow pushes half of it off, and O fills
+# it in again. Whether that pays is an option.
+func test_rebuilt_pays_option(root: Window) -> void:
+	for pays in [true, false]:
+		var main := _make_main(root)
+		main.rebuilt_pays_checkbox.button_pressed = pays
+		_configure(main, main.WinMode.POINTS, 99, {"square": {"enabled": true, "points": 2}})
+		_expect_eq(main.rebuilt_pays, pays, "starting a game should take the setting")
+		_expect_eq(main._capture_settings()["rebuilt_pays"], pays, "and it should be kept with the rest")
+		# O's square is on the left; the last empty square is X's to fill.
+		main.board = [2, 2, 1, 2, 2, 1, 1, 0, 2]
+		main._refresh_cells()
+		main._resolve_board(false)
+		_expect_eq(main.round_points[2], 2, "O's square should pay")
+		main._on_cell_pressed(7)
+		_expect_true(GameLogic.is_board_full(main.board), "the board should be full")
+		_expect_eq(main.round_points[2], 2, "filling the board shouldn't pay O again")
+		# Left pushes half the square off; right brings the rest back.
+		main.current_player = 1
+		main.shifts_left = {1: 9, 2: 9}
+		main._on_shift("left")
+		main._on_shift("right")
+		_expect_eq(main.board.slice(0, 5), [0, 2, 1, 0, 2], "O's square should have lost its left half")
+		main.current_player = 2
+		main._on_cell_pressed(0)
+		main.current_player = 2
+		main._on_cell_pressed(3)
+		_expect_eq(main.round_points[2], 4 if pays else 2, "a rebuilt square should%s pay again" % ("" if pays else "n't"))
+		if not pays:
+			_expect_true("already scored in these squares" in main.last_score_note, "and the status line should say why")
+		# The host's setting goes to whoever joins.
+		var guest := _make_main(root)
+		guest._on_mp_message(_by_wire(main._snapshot()), true)
+		_expect_eq(guest.rebuilt_pays, pays, "an online guest should play by the host's rule")
+		_expect_eq(guest.win_patterns, main.win_patterns, "with the same shapes")
+		_free_main(root, guest)
+		_free_main(root, main)
 
 # A line that has paid can be slid wherever you like without paying again.
 func test_points_mode_claim_blocks_refarming(root: Window) -> void:
@@ -1438,7 +1509,7 @@ func test_rules_and_items_animate(root: Window) -> void:
 # Put the profile's settings back as they start out, for the tests that follow.
 func _reset_settings(main: Node) -> void:
 	var fresh := Profile.new()
-	for key in ["sound", "volume", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
+	for key in ["language", "sound", "muted", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
 		main.run_mode.profile.set(key, fresh.get(key))
 	main.run_mode.profile.save()
 	main.settings_dialog.apply()
@@ -1454,7 +1525,7 @@ func test_settings_take_effect(root: Window) -> void:
 	dialog.pause_option.item_selected.emit(2)
 	_expect_eq([main.board_fx.pace, main.ai_move_delay], [2.0, 1.2], "Fast animations and a long pause")
 	dialog.sound_check.button_pressed = false
-	_expect_false(main.sound_button.button_pressed, "the sound box works the speaker")
+	_expect_true(main.sound_button.button_pressed, "the speaker stays on for the music")
 	dialog.volume_slider.value = 0.5
 	_expect_eq(main.board_fx.volume, 0.5, "the slider sets the volume")
 	_expect_true(main.board_fx.sound_on, "and turns the sound back on")
@@ -1905,7 +1976,7 @@ func test_sound_button(root: Window) -> void:
 	main.sound_button.button_pressed = false
 	_expect_false(main.board_fx.sound_on, "the Sound button turns it off")
 	_expect_eq(main.sound_button.tooltip_text, "Sound is off", "and says so")
-	_expect_false(Profile.open(main.run_mode.profile.path).sound, "and it stays off next time")
+	_expect_true(Profile.open(main.run_mode.profile.path).muted, "and it stays off next time")
 	main.sound_button.button_pressed = true
 	var before := root.size
 	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
@@ -1921,6 +1992,177 @@ func test_sound_button(root: Window) -> void:
 		var stream: AudioStreamWAV = BoardFX.make_sound(sound)
 		_expect_true(stream != null and stream.data.size() > 100, "the %s sound should synthesize" % sound)
 	_free_main(root, main)
+
+func test_effects_and_music_are_separate(root: Window) -> void:
+	var main := _make_main(root)
+	var dialog: SettingsDialog = main.settings_dialog
+	var heard := func() -> Array: return [main.board_fx.sound_on, main.music.is_wanted(), main.sound_button.button_pressed]
+	dialog.open()
+	dialog.sound_check.button_pressed = false
+	_expect_eq(heard.call(), [false, true, true], "music without effects")
+	dialog.sound_check.button_pressed = true
+	dialog.music_check.button_pressed = false
+	_expect_eq(heard.call(), [true, false, true], "effects without music")
+	dialog.hide()
+	# The speaker silences it all, and brings back what there was.
+	main.sound_button.button_pressed = false
+	_expect_eq(heard.call(), [false, false, false], "the speaker turns everything off")
+	main.sound_button.button_pressed = true
+	_expect_eq(heard.call(), [true, false, true], "and only the effects back on")
+	# From silence, Settings turns on just what you tick.
+	main.sound_button.button_pressed = false
+	dialog.open()
+	_expect_eq([dialog.sound_check.button_pressed, dialog.music_check.button_pressed], [false, false], "Settings shows the silence")
+	dialog.music_check.button_pressed = true
+	_expect_eq(heard.call(), [false, true, true], "ticking the music brings back only the music")
+	var saved := Profile.open(main.run_mode.profile.path)
+	_expect_eq([saved.sound, saved.music, saved.muted], [false, true, false], "and that's remembered")
+	dialog.music_check.button_pressed = false
+	_expect_eq(heard.call(), [false, false, false], "with both off the speaker shows it")
+	dialog.hide()
+	main.sound_button.button_pressed = true
+	_expect_eq(heard.call(), [true, true, true], "and then the speaker turns both on")
+	# A profile from when the speaker's setting was the only one for effects.
+	var cfg := ConfigFile.new()
+	cfg.load(main.run_mode.profile.path)
+	cfg.set_value(Profile.SECTION, "sound", false)
+	cfg.erase_section_key(Profile.SECTION, "muted")
+	var old_path := "user://test_old_sound_%d.cfg" % OS.get_process_id()
+	cfg.save(old_path)
+	var old := Profile.open(old_path)
+	_expect_eq([old.muted, old.sound, old.music], [true, true, true], "an old profile with the speaker off is still silent")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(old_path))
+	_reset_settings(main)
+	_free_main(root, main)
+
+func test_music_follows_the_game(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_eq(main.music.pick(), "calm", "free play is calm")
+	_expect_true(main.music.is_wanted(), "music starts on")
+	main.sound_button.button_pressed = false
+	_expect_false(main.music.is_wanted(), "the speaker silences it too")
+	main.sound_button.button_pressed = true
+	main.settings_dialog.open()
+	main.settings_dialog.music_check.button_pressed = false
+	_expect_false(main.music.is_wanted(), "Settings turns off the music")
+	_expect_true(main.board_fx.sound_on, "and only that")
+	_expect_false(Profile.open(main.run_mode.profile.path).music, "and it stays off next time")
+	main.settings_dialog.music_slider.value = 0.4
+	_expect_true(main.music.is_wanted() and main.music.volume == 0.4, "turning it up turns it back on")
+	main.settings_dialog.hide()
+	_reset_settings(main)
+	_free_main(root, main)
+	main = _make_run_main(root, 1)
+	_expect_eq(main.music.pick(), "fight", "a run's round is a fight")
+	main._end_round(RunState.PLAYER)
+	_expect_eq(main.music.pick(), "calm", "choosing a reward is calm")
+	_free_main(root, main)
+	main = _make_run_main_at(root, 1, "Boss")
+	_expect_eq(main.music.pick(), "boss", "the boss has its own")
+	_free_main(root, main)
+	for id in Music.TRACKS:
+		var stream: AudioStreamWAV = load(Music.TRACKS[id])
+		_expect_true(stream != null and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "%s should loop" % id)
+
+func test_phone_buzzes(root: Window) -> void:
+	var main := _make_main(root)
+	_expect_true(main.settings_dialog.vibration_check == null, "no switch where nothing can buzz")
+	main._on_cell_pressed(0)
+	_expect_eq(main.board_fx.last_buzz, "", "and no buzz")
+	main.board_fx.can_vibrate = true
+	main._on_cell_pressed(1)
+	_expect_eq(main.board_fx.last_buzz, "place", "a mark of yours buzzes")
+	main.board_fx.last_buzz = ""
+	main.board_fx.vibration = false
+	main._on_cell_pressed(2)
+	_expect_eq(main.board_fx.last_buzz, "", "unless it's turned off")
+	for sound in BoardFX.BUZZES:
+		_expect_true(BoardFX.SOUNDS.has(sound), "%s should be a sound" % sound)
+	_free_main(root, main)
+
+func test_switching_language(root: Window) -> void:
+	var main := _make_main(root)
+	var option: OptionButton = main.settings_dialog.language_option
+	main.settings_dialog.open()
+	var at: int = 1 + Lang.LANGUAGES.keys().find("ja")
+	option.select(at)
+	option.item_selected.emit(at)
+	_expect_eq(main.status_label.text, "Xの番", "what's on screen should change at once")
+	_expect_eq(main.shift_remaining_x.text, "Xの矢印: 3", "put-together text too")
+	_expect_eq(main.tr("New Game"), "新しいゲーム", "and the buttons")
+	_expect_eq(Profile.open(main.run_mode.profile.path).language, "ja", "and be remembered")
+	# The order of the parts can differ, and an English plural drops out.
+	_expect_eq(Lang.t("%s took this one: %s (%s left).", ["The Mirror", Lang.t("you lose %d heart%s", [2, "s"]), "♥ 8/10"]),
+		"鏡に敗れました。ハートを2つ失いました（残り ♥ 8/10）。", "names should be translated in a sentence")
+	_expect_eq(Lang.t("no such phrase, %d", 3), "no such phrase, 3", "English stands in for what's missing")
+	main.settings_dialog.hide()
+	_reset_settings(main)
+	Lang.use("en")
+	main.refresh_text()
+	_expect_eq(main.status_label.text, "X's turn", "and it goes back")
+	_free_main(root, main)
+
+# Every language has every phrase the game shows, with its numbers and names in
+# place, in letters the bundled fonts have.
+func test_translations_are_whole() -> void:
+	var phrases: Dictionary = {}
+	# What the code puts through Lang.t, joined up where it's split over lines.
+	var joined := RegEx.create_from_string("\"\\s*\\+\\s*\"")
+	var spoken := RegEx.create_from_string("Lang\\.t\\(\"((?:[^\"\\\\]|\\\\.)*)\"")
+	var set_text := RegEx.create_from_string("(?m)\\b(?:text|title|tooltip_text) = \"((?:[^\"\\\\]|\\\\.)*)\"")
+	var letters := RegEx.create_from_string("[A-Za-z]{2}")
+	for file in DirAccess.get_files_at("res://"):
+		if not file.get_extension() in ["gd", "tscn"] or file == "Lang.gd":
+			continue
+		var source := joined.sub(FileAccess.get_file_as_string("res://" + file), "", true)
+		for found in spoken.search_all(source) + set_text.search_all(source):
+			phrases[found.get_string(1).c_unescape()] = file
+	# And what the tables hold.
+	for script in [GameLogic, GamePresets, Achievements, Puzzles, Profile, RunState, Tutorial]:
+		_gather_phrases(script.get_script_constant_map(), phrases)
+	for part in RunController.HELP:
+		phrases[part[0]] = "help"
+		phrases[part[1]] = "help"
+	# Set in the scene to be laid out, and replaced before they're seen; and the
+	# game's own name.
+	for placeholder in ["Round 1/5: Warm-up", "Seed 0", "X's turn", "X arrows: 3", "O arrows: 3", "X points: 0 / 5",
+			"O points: 0 / 5", "▶ Online play", "Tic-Tactical", "CPU", "Classic 4x4"]:
+		phrases.erase(placeholder)
+	_expect_true(phrases.size() > 500, "the check should have found the game's text (%d)" % phrases.size())
+	var slot := RegEx.create_from_string("%[sd]")
+	var filled := RegEx.create_from_string("\\{(\\d)\\}")
+	var fonts: Array = [ThemeDB.fallback_font, Main.SYMBOL_FONT, Main.JAPANESE_FONT]
+	for path in ProjectSettings.get_setting("internationalization/locale/translations"):
+		var translation: Translation = load(path)
+		for phrase in phrases:
+			if letters.search(slot.sub(phrase, "", true)) != null:
+				_expect_true(translation.get_message(phrase) != "", "%s has no \"%s\" (%s)" % [path, phrase.c_escape(), phrases[phrase]])
+		for phrase in translation.get_message_list():
+			var text := String(translation.get_message(phrase))
+			for found in filled.search_all(text):
+				_expect_true(int(found.get_string(1)) < slot.search_all(phrase).size(), "%s: %s has no such part" % [path, text])
+			_expect_true(slot.search(text) == null, "%s: %s should use {0}, not %%s" % [path, text])
+			for ch in text:
+				if ch != "\n":
+					_expect_true(fonts.any(func(font): return font.has_char(ch.unicode_at(0))), "%s uses %s, which no font has" % [path, ch])
+
+# Every name, text and the like in a table, however deep.
+func _gather_phrases(from: Variant, into: Dictionary) -> void:
+	if from is Array:
+		for item in from:
+			_gather_phrases(item, into)
+	elif from is Dictionary:
+		for key in from:
+			if from[key] is String and (key in ["name", "text", "title", "label", "goal", "ask", "done"]):
+				into[from[key]] = "a table"
+			elif key == "choices":
+				for choice in from[key]:
+					into[choice] = "a table"
+			elif key in ["TILE_NAMES", "TILE_TEXT", "KIND_NAMES"]:
+				for id in from[key]:
+					into[from[key][id]] = key
+			else:
+				_gather_phrases(from[key], into)
 
 # Marks scale with their cell: full size on the familiar boards, smaller on
 # big custom ones, where a full-size mark used to be clipped by its cell.

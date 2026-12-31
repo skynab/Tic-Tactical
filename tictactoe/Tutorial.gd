@@ -216,7 +216,7 @@ func _show() -> void:
 	var step: Dictionary = STEPS[_step]
 	var last := _step == STEPS.size() - 1
 	text_label.text = step["done" if _done else "ask"]
-	step_label.text = "Tutorial: %d of %d" % [_step + 1, STEPS.size()]
+	step_label.text = Lang.t("Tutorial: %d of %d", [_step + 1, STEPS.size()])
 	quit_button.text = "Done" if last and _done else "Quit"
 	next_button.text = "Play a real game" if last else "Next"
 	next_button.visible = _done

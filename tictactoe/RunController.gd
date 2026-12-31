@@ -219,9 +219,7 @@ func setup(board_owner: Main) -> void:
 	# The Start Run screen, the result screen and the abandon prompt.
 	run_start_dialog = $RunStartDialog
 	run_intro_label = $RunStartDialog/RunStartBox/RunIntroLabel
-	run_intro_label.text = _run_intro_text()
 	profile = Profile.open()
-	main.sound_button.button_pressed = profile.sound
 	main.size_button.set_pressed_no_signal(profile.big_board)
 	run_character_option = $RunStartDialog/RunStartBox/RunCharacterRow/RunCharacterOption
 	run_character_text = $RunStartDialog/RunStartBox/RunCharacterText
@@ -345,6 +343,10 @@ func _let_scroll(dialog: AcceptDialog, box: Control) -> void:
 	dialog.add_child(scroll)
 	box.reparent(scroll, false)
 	scroll.add_child(TouchScroll.new())
+
+# True when a run is on one of the screens between its fights.
+func is_between_fights() -> bool:
+	return _reward_open or _choosing or _node_open
 
 func is_active() -> bool:
 	return run != null
@@ -500,7 +502,7 @@ func after_scoring(mover: int, before: Dictionary, by_shift: bool) -> Array:
 	if rival == "banker" and run != null and computer_scored and run.coins > 0:
 		var taken := mini(RunState.BANKER_TAKE, run.coins)
 		run.coins -= taken
-		notes.append("The Banker takes %d coin%s" % [taken, "" if taken == 1 else "s"])
+		notes.append(Lang.t("The Banker takes %d coin%s", [taken, "" if taken == 1 else "s"]))
 		update_run_ui()
 	# Grudge: you get an arrow whenever the computer scores.
 	if run != null and computer_scored and run.has_relic("grudge"):
@@ -540,15 +542,17 @@ func unscored_note(mover: int, placed: int, awarded: Array) -> String:
 		if not cells.all(func(idx): return int(main.board[idx]) == mover):
 			continue
 		var shape := GameLogic.pattern_name(pattern)
+		if GameLogic.has_paid_here(main.claimed_patterns[mover], pattern):
+			return Lang.t("%s: no points, already scored in these squares", shape)
 		if run == null:
 			# Both sides score everything here; only an overlap goes unpaid.
 			if pattern.get("separate", false):
-				return "%s: no points, it overlaps one already paid" % shape
+				return Lang.t("%s: no points, it overlaps one already paid", shape)
 			continue
 		if GameLogic.pattern_player(pattern) == mover:
-			return "%s: no points, it overlaps one already paid" % shape
+			return Lang.t("%s: no points, it overlaps one already paid", shape)
 		if not mine.has(kind):
-			return "%s: not one of your shapes this round" % shape
+			return Lang.t("%s: not one of your shapes this round", shape)
 		if run.has_curse("crooked") and GameLogic.is_diagonal_line(pattern, main.grid_cols):
 			return "Crooked Lines: diagonals don't count"
 	return ""
@@ -678,9 +682,9 @@ func ai_steal(index: int) -> void:
 func turn_prompt(pname: String) -> String:
 	if _targeting_item != "":
 		var item_name: String = RunState.ITEMS[_targeting_item]["name"]
-		return "%s: %s (press %s again to cancel)" % [item_name, _aim_prompt(), item_name]
+		return Lang.t("%s: %s (press %s again to cancel)", [item_name, _aim_prompt(), item_name])
 	if _extra_placements > 0:
-		return "%s's turn: place %d marks" % [pname, _extra_placements + 1]
+		return Lang.t("%s's turn: place %d marks", [pname, _extra_placements + 1])
 	return ""
 
 # Every move passes through Main's _update_status, which calls this: it's
@@ -725,7 +729,7 @@ func _random_placement() -> Dictionary:
 # Called from on_turn_passed as the turn changes hands.
 func _quake() -> void:
 	var lurch := _quake_dir
-	main._pending_notes.append("Quake! The board lurched %s" % DIRECTION_ARROWS.get(lurch, lurch))
+	main._pending_notes.append(Lang.t("Quake! The board lurched %s", DIRECTION_ARROWS.get(lurch, lurch)))
 	_quake_countdown = RunState.QUAKE_EVERY
 	_quake_dir = _roll_quake_dir()
 	main.slide_board(lurch, true)
@@ -789,6 +793,7 @@ func _ignite(from: Array, note: String) -> void:
 	main._refresh_bonus_icons()
 	main.board_fx.play_ignite(cell)
 	_fill_chips()
+	note = Lang.t(note)
 	main.last_score_note = note if main.last_score_note == "" else "%s, %s" % [main.last_score_note, note]
 
 # A plain board has no tiles array at all; give it one before laying terrain.
@@ -863,20 +868,20 @@ func _update_rule_label() -> void:
 		return
 	var text := ""
 	if run != null and rival == "thief":
-		text = "Thief: steal %s" % ("ready" if steals_left > 0 else "used")
+		text = Lang.t("Thief: steal %s", ("ready" if steals_left > 0 else "used"))
 	elif run != null and not main.game_over and boss_rule == "quake":
-		text = "Quake: %s in %s" % [DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _turns_text(_quake_countdown)]
+		text = Lang.t("Quake: %s in %s", [DIRECTION_ARROWS.get(_quake_dir, _quake_dir), _turns_text(_quake_countdown)])
 	elif run != null and not main.game_over and boss_rule == "closing":
-		text = "Next wall in %s" % _turns_text(_closing_countdown)
+		text = Lang.t("Next wall in %s", _turns_text(_closing_countdown))
 	elif run != null and not main.game_over and boss_rule == "wildfire":
-		text = "Next fire in %s" % _turns_text(_wildfire_countdown)
+		text = Lang.t("Next fire in %s", _turns_text(_wildfire_countdown))
 	elif run != null and not main.game_over and rival == "arsonist":
-		text = "Next fire in %s" % _turns_text(_arson_countdown)
+		text = Lang.t("Next fire in %s", _turns_text(_arson_countdown))
 	run_rule_label.text = text
 	run_rule_label.visible = text != ""
 
 func _turns_text(n: int) -> String:
-	return "%d turn%s" % [n, "" if n == 1 else "s"]
+	return Lang.t("%d turn%s", [n, "" if n == 1 else "s"])
 
 # ---------------------------------------------------------------------------
 # Starting and ending a run
@@ -912,6 +917,7 @@ func _on_history_closed() -> void:
 # Fill the Start Run screen from the profile: the characters and tiers you've
 # unlocked, your record, and what's still to unlock.
 func _fill_start_dialog() -> void:
+	run_intro_label.text = _run_intro_text()
 	run_character_option.clear()
 	var ids: Array = profile.characters()
 	for i in range(ids.size()):
@@ -928,16 +934,16 @@ func _fill_start_dialog() -> void:
 	run_daily_check.button_pressed = false
 	var today := RunState.today_key()
 	var best := profile.daily_best(today)
-	run_profile_label.text = "Runs %d · Wins %d · Best score %d · Today's daily best: %s" % [
+	run_profile_label.text = Lang.t("Runs %d · Wins %d · Best score %d · Today's daily best: %s", [
 		profile.runs_finished, profile.runs_won, profile.best_score,
-		str(best) if best >= 0 else "none yet"]
+		str(best) if best >= 0 else "none yet"])
 	var streak := profile.daily_streak(today)
 	if streak > 0:
-		run_profile_label.text += " · Daily streak: %d day%s" % [streak, "" if streak == 1 else "s"]
+		run_profile_label.text += Lang.t(" · Daily streak: %d day%s", [streak, "" if streak == 1 else "s"])
 	var pending: Array = []
 	for m in profile.pending_milestones():
-		pending.append("%s (%s)" % [m["label"], String(m["goal"]).trim_suffix(".").to_lower()])
-	run_unlocks_label.text = ("Still to unlock: " + "; ".join(pending) + ".") if not pending.is_empty() else "Everything's unlocked."
+		pending.append("%s (%s)" % [Lang.t(m["label"]), Lang.t(m["goal"]).trim_suffix(Lang.t(".")).to_lower()])
+	run_unlocks_label.text = Lang.t("Still to unlock: %s.", "; ".join(pending)) if not pending.is_empty() else "Everything's unlocked."
 	_refresh_start_texts()
 
 func _refresh_start_texts() -> void:
@@ -952,7 +958,7 @@ func _refresh_start_texts() -> void:
 	var t := _picked_tier()
 	var lines: Array = []
 	for i in range(1, t + 1):
-		lines.append(String(RunState.TIERS[i]["text"]))
+		lines.append(Lang.t(RunState.TIERS[i]["text"]))
 	run_tier_text.text = " ".join(lines) if not lines.is_empty() else String(RunState.TIERS[0]["text"])
 	if run_start_dialog.visible:
 		main.layout.refit(run_start_dialog)
@@ -1120,19 +1126,19 @@ func _record_finished_run() -> void:
 	var record := profile.record_run(run)
 	profile.save()
 	main.achievements.earn(Achievements.for_run(profile.history[0], profile))
-	var text := "\n\nScore: %d" % int(record["score"])
+	var text := Lang.t("\n\nScore: %d", int(record["score"]))
 	if bool(record["daily_best"]):
-		text += " (your best for today's daily run)"
+		text += Lang.t(" (your best for today's daily run)")
 	elif run.daily_key == "" and int(record["score"]) >= profile.best_score:
-		text += " (your best yet)"
-	text += "."
+		text += Lang.t(" (your best yet)")
+	text += Lang.t(".")
 	var streak := profile.daily_streak(run.daily_key) if run.daily_key != "" else 0
 	if streak > 1:
-		text += "\n%d days in a row!" % streak
+		text += Lang.t("\n%d days in a row!", streak)
 	for m in record["unlocked"]:
-		text += "\nUnlocked %s." % m["label"]
+		text += Lang.t("\nUnlocked %s.", m["label"])
 	if int(record["tier_up"]) > 0:
-		text += "\nNew difficulty open: %s." % RunState.TIERS[int(record["tier_up"])]["name"]
+		text += Lang.t("\nNew difficulty open: %s.", RunState.TIERS[int(record["tier_up"])]["name"])
 	_run_record_text = text
 
 # Set up the run's current round on a fresh board, and `announce` what's
@@ -1286,24 +1292,24 @@ func _show_run_result(token: int) -> void:
 		RunState.ROUND_WON:
 			var next: Dictionary = run.current_round()
 			title = "Round won!"
-			text = "You beat %s.\n\nNext, round %d of %d: %s\n%s" % [
+			text = Lang.t("You beat %s.\n\nNext, round %d of %d: %s\n%s", [
 				played["name"], run.round_number(), run.round_count(), next["name"],
-				run.describe(next)]
+				run.describe(next)])
 			ok = "Next round"
 		RunState.ROUND_LOST, RunState.ELITE_LOST:
 			var elite: bool = run.last_outcome == RunState.ELITE_LOST
 			title = "Elite lost" if elite else "Round lost"
 			var lost_to: String = run.current_round()["name"] if elite else played["name"]
 			if run.heart_saved:
-				text = ("%s took this one, but your Lucky Charm saved your hearts (%s). The charm "
-					+ "is used up.") % [lost_to, hearts]
+				text = Lang.t("%s took this one, but your Lucky Charm saved your hearts (%s). The charm "
+					+ "is used up.", [lost_to, hearts])
 			elif run.revived:
-				text = ("%s took this one, and your last heart with it. Your Phoenix Feather burns up "
-					+ "and brings you back (%s).") % [lost_to, hearts]
+				text = Lang.t("%s took this one, and your last heart with it. Your Phoenix Feather burns up "
+					+ "and brings you back (%s).", [lost_to, hearts])
 			else:
-				text = "%s took this one: %s (%s left)." % [
-					lost_to, _hearts_text(_last_damage()), hearts]
-			text += "\n\nOn down the road." if elite else "\n\nPlay the round again."
+				text = Lang.t("%s took this one: %s (%s left).", [
+					lost_to, _hearts_text(_last_damage()), hearts])
+			text += Lang.t("\n\nOn down the road.") if elite else Lang.t("\n\nPlay the round again.")
 			ok = "Continue" if elite else "Try again"
 		RunState.ELITE_DRAWN:
 			title = "Elite: draw"
@@ -1315,14 +1321,14 @@ func _show_run_result(token: int) -> void:
 			ok = "Replay"
 		RunState.RUN_WON:
 			title = "Run complete!"
-			text = ("You beat all %d rounds with %s left.\n\nSeed %d: share it and someone "
-				+ "else can play the exact same run.") % [run.round_count(), hearts, run.run_seed]
+			text = Lang.t("You beat all %d rounds with %s left.\n\nSeed %d: share it and someone "
+				+ "else can play the exact same run.", [run.round_count(), hearts, run.run_seed])
 			ok = "Back to free play"
 		RunState.RUN_LOST:
 			title = "Run over"
-			text = ("Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run "
-				+ "to try the same run again.") % [
-					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed]
+			text = Lang.t("Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run "
+				+ "to try the same run again.", [
+					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed])
 			ok = "Back to free play"
 	# Already recorded, unless this is a finished run from an older save.
 	_record_finished_run()
@@ -1354,7 +1360,7 @@ func _on_run_result_closed() -> void:
 
 # "lose 3 hearts", for the result screen.
 func _hearts_text(n: int) -> String:
-	return "you lose %d heart%s" % [n, "" if n == 1 else "s"]
+	return Lang.t("you lose %d heart%s", [n, "" if n == 1 else "s"])
 
 # Hearts the last loss cost, worked out from the margin it was lost by.
 func _last_damage() -> int:
@@ -1379,10 +1385,10 @@ func _show_rewards(again: bool = false) -> void:
 	# Just what the win paid; the cards and icons say the rest.
 	var paid: Array = []
 	if run.last_coins > 0 and not again:
-		paid.append("+%d coin%s · you have %d" % [run.last_coins, "" if run.last_coins == 1 else "s", run.coins])
+		paid.append(Lang.t("+%d coin%s · you have %d", [run.last_coins, "" if run.last_coins == 1 else "s", run.coins]))
 	if not again:
 		paid.append_array(run.last_perks)
-	reward_intro_label.text = "\n".join(paid)
+	reward_intro_label.text = "\n".join(paid.map(func(line): return Lang.t(line)))
 	reward_intro_label.visible = not paid.is_empty()
 	for child in reward_cards.get_children():
 		reward_cards.remove_child(child)
@@ -1423,7 +1429,7 @@ func _show_next(next: Dictionary) -> void:
 	box.add_child(head)
 	if next.has("icon"):
 		head.add_child(RunIcon.make(String(next["icon"]), 32))
-	var title := _small_label("Next: %s (%d of %d)" % [next["name"], run.round_number(), run.round_count()], 18, Color.WHITE)
+	var title := _small_label(Lang.t("Next: %s (%d of %d)", [next["name"], run.round_number(), run.round_count()]), 18, Color.WHITE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.add_child(title)
@@ -1434,10 +1440,10 @@ func _show_next(next: Dictionary) -> void:
 	more.add_theme_font_size_override("font_size", main.layout.text_px(16))
 	more.custom_minimum_size = Vector2(84, ScreenLayout.TOUCH_HEIGHT if main.layout.compact else 34)
 	head.add_child(more)
-	var goal := "first to %d" % next["target"] if RunState.computer_target(next) == int(next["target"]) \
-		else "you need %d, CPU %d" % [next["target"], RunState.computer_target(next)]
-	box.add_child(_small_label("%dx%d · %d in a row · %s · %s computer" % [next["cols"], next["rows"], next["k"],
-		goal, AIPlayer.NAMES.get(int(next["ai"]), "?")], 16, DIM_COLOR))
+	var goal := Lang.t("first to %d", next["target"]) if RunState.computer_target(next) == int(next["target"]) \
+		else Lang.t("you need %d, CPU %d", [next["target"], RunState.computer_target(next)])
+	box.add_child(_small_label(Lang.t("%dx%d · %d in a row · %s · %s computer", [next["cols"], next["rows"], next["k"],
+		goal, AIPlayer.NAMES.get(int(next["ai"]), "?")]), 16, DIM_COLOR))
 
 	for side in [["You", Main.CellScript.color_x, run.player_shape_config(next), run.player_arrows(next)],
 			["CPU", Main.CellScript.color_o, run.computer_shape_config(next), run.enemy_arrows(next)]]:
@@ -1494,7 +1500,7 @@ func _small_label(text: String, px: int, color: Color) -> Label:
 func _tile_chip(kind: String, count: int) -> Control:
 	var look: Dictionary = Main.CellScript.TILE_LOOKS.get(kind, {"bg": Color(0, 0, 0, 0), "border": Color(0.34, 0.34, 0.42)})
 	var chip := HBoxContainer.new()
-	chip.tooltip_text = "%s: %s" % [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]]
+	chip.tooltip_text = Lang.t("%s: %s", [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]])
 	var swatch := Panel.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = look["bg"]
@@ -1506,7 +1512,7 @@ func _tile_chip(kind: String, count: int) -> Control:
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.add_child(swatch)
-	var label := _small_label("%s ×%d" % [GameLogic.TILE_NAMES[kind], count], 16, DIM_COLOR)
+	var label := _small_label(Lang.t("%s ×%d", [GameLogic.TILE_NAMES[kind], count]), 16, DIM_COLOR)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip.add_child(label)
 	return chip
@@ -1637,8 +1643,8 @@ func _show_map(choosing: bool) -> void:
 	if choosing and run.round_number() == run.round_count():
 		map_hint.text = "One last stop before the boss."
 	elif choosing:
-		map_hint.text = "Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after." % [
-			run.round_number(), run.current_round()["name"]]
+		map_hint.text = Lang.t("Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after.", [
+			run.round_number(), run.current_round()["name"]])
 	map_close_button.visible = not choosing
 	_build_map()
 	map_overlay.visible = true
@@ -1760,14 +1766,14 @@ func _add_node_option(headline: String, detail: String, button_text: String, ena
 
 func _open_shop() -> void:
 	_node_done = false
-	_open_node("shop", "Shop", "You have %d coins. Everything's one of a kind." % run.coins, "Leave")
+	_open_node("shop", "Shop", Lang.t("You have %d coins. Everything's one of a kind.", run.coins), "Leave")
 	var next := _next_fight_spec()
 	for i in range(run.shop.size()):
 		var slot: Dictionary = run.shop[i]
 		var sold := bool(slot["sold"])
 		var price := int(slot["price"])
 		_add_node_option(RunState.reward_title(slot["reward"]), run.reward_text(slot["reward"], next),
-			"Sold" if sold else "Buy: %d" % price, not sold and run.coins >= price, _on_buy.bind(i),
+			"Sold" if sold else Lang.t("Buy: %d", price), not sold and run.coins >= price, _on_buy.bind(i),
 			_reward_picture(slot["reward"], 44))
 	_show_node()
 
@@ -1798,7 +1804,7 @@ func _on_event_choice(choice: int) -> void:
 
 func _open_rest() -> void:
 	_node_done = false
-	_open_node("rest", "Rest", "A quiet spot to catch your breath (♥ %d/%d)." % [run.hearts, run.max_hearts], "Leave")
+	_open_node("rest", "Rest", Lang.t("A quiet spot to catch your breath (♥ %d/%d).", [run.hearts, run.max_hearts]), "Leave")
 	for option in run.rest_options():
 		_add_node_option(String(option["label"]), "", "Choose", true, _on_rest_choice.bind(option),
 			_reward_picture({"type": "heart"} if option["action"] == "heal" else {"type": "upgrade", "kind": option["kind"]}, 44))
@@ -1953,13 +1959,13 @@ func _aim_prompt() -> String:
 			return "pick one of your marks"
 		"swap":
 			if _swap_from >= 0:
-				return "pick one of %s's marks to trade with" % ("X" if _them() == 1 else "O")
+				return Lang.t("pick one of %s's marks to trade with", ("X" if _them() == 1 else "O"))
 			return "pick one of your marks to trade"
 		"cell":
 			if _nudge_cell >= 0:
 				return "now press an arrow"
 			return "pick a cell to slide its row or column"
-	return "pick one of %s's marks" % ("X" if _them() == 1 else "O")
+	return Lang.t("pick one of %s's marks", ("X" if _them() == 1 else "O"))
 
 # Outline the cells the aimed item takes a click on, in the color of whose
 # mark it is, and switch every other cell off. Swap's first pick stays lit,
@@ -2108,7 +2114,7 @@ func ai_use_item(state: Dictionary, pause: Callable) -> bool:
 		return false
 	var id := String(use["id"])
 	_ai_plan = int(use.get("then", -1))
-	main._pending_notes.append("%s used %s" % ["X" if main.current_player == 1 else "O", RunState.ITEMS[id]["name"]])
+	main._pending_notes.append(Lang.t("%s used %s", ["X" if main.current_player == 1 else "O", RunState.ITEMS[id]["name"]]))
 	_play_item(id, int(use.get("index", -1)), int(use.get("from", -1)), String(use.get("dir", "")))
 	# The others settle the board, which has the computer move again.
 	if id == "double_move":
@@ -2190,9 +2196,9 @@ func update_items_ui() -> void:
 	for id in held:
 		var info: Dictionary = RunState.ITEMS[id]
 		var b := Button.new()
-		b.text = "%s ×%d" % [info["name"], int(held[id])]
+		b.text = Lang.t("%s ×%d", [info["name"], int(held[id])])
 		if _targeting_item == id:
-			b.text = "Cancel %s" % info["name"]
+			b.text = Lang.t("Cancel %s", info["name"])
 		RunIcon.put_on(b, id, 22)
 		b.tooltip_text = String(info["text"]) if run != null else power_text(id)
 		b.custom_minimum_size = Vector2(0, height)
@@ -2204,8 +2210,8 @@ func update_items_ui() -> void:
 	var always: Array = main.powers.keys().filter(func(id): return run == null and RunState.RELICS.has(id))
 	if not always.is_empty():
 		var label := Label.new()
-		label.text = "On: " + ", ".join(always.map(func(id): return RunState.RELICS[id]["name"]))
-		label.tooltip_text = "\n".join(always.map(func(id): return "%s: %s" % [RunState.RELICS[id]["name"], power_text(id)]))
+		label.text = Lang.t("On: %s", Lang.list(always.map(func(id): return RunState.RELICS[id]["name"])))
+		label.tooltip_text = "\n".join(always.map(func(id): return Lang.t("%s: %s", [RunState.RELICS[id]["name"], power_text(id)])))
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.custom_minimum_size.y = height
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2254,21 +2260,21 @@ func update_run_ui() -> void:
 	if run.in_elite:
 		run_round_label.text = String(spec["name"])
 	else:
-		run_round_label.text = "Round %d/%d: %s" % [run.round_number(), run.round_count(), spec["name"]]
+		run_round_label.text = Lang.t("Round %d/%d: %s", [run.round_number(), run.round_count(), spec["name"]])
 	# Who you're playing: the boss, or the round's rival.
 	var face := String(spec.get("icon", rival))
 	run_portrait.visible = face != ""
 	run_portrait.texture = RunIcon.texture_of(face)
 	_keep_two_lines()
-	run_hearts_label.text = "♥ %d/%d   ·   %d coins" % [run.hearts, run.max_hearts, run.coins]
+	run_hearts_label.text = Lang.t("♥ %d/%d   ·   %d coins", [run.hearts, run.max_hearts, run.coins])
 	var who := ""
 	if run.daily_key != "":
-		who = "Daily %s" % run.daily_key
+		who = Lang.t("Daily %s", run.daily_key)
 	else:
-		who = String(RunState.CHARACTERS[run.character]["name"])
+		who = Lang.t(RunState.CHARACTERS[run.character]["name"])
 		if run.tier > 0:
-			who += " · Tier %d" % run.tier
-	run_seed_label.text = "Seed %d · %s" % [run.run_seed, who]
+			who += Lang.t(" · Tier %d", run.tier)
+	run_seed_label.text = Lang.t("Seed %d · %s", [run.run_seed, who])
 	_update_rule_label()
 	_fill_chips()
 
@@ -2357,7 +2363,7 @@ func _make_chip(entry: Dictionary) -> Button:
 	var color: Color = RULE_COLORS[entry["group"]]
 	var chip := Button.new()
 	chip.text = entry["name"]
-	chip.tooltip_text = "%s: %s" % [entry["group"], entry["text"]]
+	chip.tooltip_text = Lang.t("%s: %s", [entry["group"], entry["text"]])
 	if entry.has("icon"):
 		RunIcon.put_on(chip, entry["icon"], 24)
 	chip.focus_mode = Control.FOCUS_NONE
@@ -2384,7 +2390,7 @@ func _clear(box: Container) -> void:
 # Just the one rule, from its chip.
 func _show_rule(entry: Dictionary) -> void:
 	_clear(rules_box)
-	rules_dialog.title = "%s: %s" % [entry["group"], entry["name"]]
+	rules_dialog.title = Lang.t("%s: %s", [entry["group"], entry["name"]])
 	if entry.has("icon"):
 		rules_box.add_child(RunIcon.make(entry["icon"], 88))
 	_add_rules_text(entry["text"], 19)
@@ -2399,8 +2405,8 @@ func _show_rules() -> void:
 	_clear(rules_box)
 	rules_dialog.title = "Rules this round"
 	var spec: Dictionary = run.current_round()
-	var goal := "The first shape completed wins." if boss_rule == "sudden_death" else RunState.target_text(spec) + "."
-	_add_rules_text("%s A line is %d in a row." % [goal, main.win_length], 18)
+	var goal := "The first shape completed wins." if boss_rule == "sudden_death" else Lang.t("%s.", RunState.target_text(spec))
+	_add_rules_text(Lang.t("%s A line is %d in a row.", [goal, main.win_length]), 18)
 	for side in [
 			["You score", run.player_shape_config(spec), false],
 			["The computer scores", run.computer_shape_config(spec), true]]:
@@ -2421,7 +2427,7 @@ func _show_rules() -> void:
 		pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pair.add_theme_constant_override("separation", 0)
 		line.add_child(pair)
-		_add_rules_text("%s: %s" % [entry["group"], entry["name"]], 18, RULE_COLORS[entry["group"]], pair)
+		_add_rules_text(Lang.t("%s: %s", [entry["group"], entry["name"]]), 18, RULE_COLORS[entry["group"]], pair)
 		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
 	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
 	main.layout.popup(rules_dialog)
@@ -2435,8 +2441,8 @@ func _show_free_rules() -> void:
 	_clear(rules_box)
 	rules_dialog.title = "Rules of this game"
 	var scored: bool = main.win_mode == Main.WinMode.POINTS
-	_add_rules_text(NOTAKTO_RULES + (NOTAKTO_ARROW_RULES if main.has_arrows() else "") if main.is_notakto()
-		else "First to %d points wins. Both players score these:" % main.points_target if scored
+	_add_rules_text(Lang.t(NOTAKTO_RULES) + (Lang.t(NOTAKTO_ARROW_RULES) if main.has_arrows() else "") if main.is_notakto()
+		else Lang.t("First to %d points wins. Both players score these:", main.points_target) if scored
 		else "The first player to make any of these wins:", 18)
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 18)
@@ -2467,7 +2473,7 @@ func _add_paid_shapes() -> void:
 		var paid: Array = main.paid_shapes.filter(func(shape): return int(shape["player"]) == player)
 		if paid.is_empty():
 			continue
-		_add_rules_text("%s: %d points so far, from" % [main.player_name(player), main.round_points[player]], 18,
+		_add_rules_text(Lang.t("%s: %d points so far, from", [main.player_name(player), main.round_points[player]]), 18,
 			Main.CellScript.color_x if player == 1 else Main.CellScript.color_o)
 		var flow := HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation", 18)
@@ -2483,7 +2489,7 @@ func _add_paid_shapes() -> void:
 			entry.add_child(board)
 			board.setup(main.grid_cols, main.grid_rows, shape["at"])
 			var label := Label.new()
-			label.text = "%s\n+%d" % [shape["name"], shape["points"]]
+			label.text = Lang.t("%s\n+%d", [shape["name"], shape["points"]])
 			label.add_theme_font_size_override("font_size", main.layout.text_px(16))
 			entry.add_child(label)
 			flow.add_child(entry)
@@ -2662,8 +2668,8 @@ func _center_shapes(flows: Array, room: float, apart: bool) -> void:
 func _name_free_shapes(into: Container, points: Dictionary, scored: bool, names: bool) -> void:
 	var kinds: Array = points.keys()
 	for i in range(kinds.size()):
-		var title := "%d in a row" % main.win_length if kinds[i] == GameLogic.KIND_LINE \
-			else String(GameLogic.KIND_NAMES[kinds[i]])
+		var title := Lang.t("%d in a row", main.win_length) if kinds[i] == GameLogic.KIND_LINE \
+			else Lang.t(GameLogic.KIND_NAMES[kinds[i]])
 		var worth := "+%d" % int(points[kinds[i]]) if scored else ""
 		var entry := into.get_child(i)
 		entry.tooltip_text = "%s %s" % [title, worth] if scored else title
@@ -2710,7 +2716,7 @@ func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: 
 	for kind in shapes:
 		var entry := HBoxContainer.new()
 		entry.add_theme_constant_override("separation", 8 if names else 5)
-		entry.tooltip_text = "%s: %d" % [GameLogic.KIND_NAMES[kind], int(shapes[kind])]
+		entry.tooltip_text = Lang.t("%s: %d", [GameLogic.KIND_NAMES[kind], int(shapes[kind])])
 		var icon := Control.new()
 		icon.set_script(PatternIconScript)
 		icon.custom_minimum_size = Vector2(icon_px, icon_px)
@@ -2720,9 +2726,9 @@ func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: 
 		entry.add_child(icon)
 		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
 		var label := Label.new()
-		label.text = "%s +%d" % [GameLogic.KIND_NAMES[kind], int(shapes[kind])] if names else "+%d" % int(shapes[kind])
+		label.text = Lang.t("%s +%d", [GameLogic.KIND_NAMES[kind], int(shapes[kind])]) if names else "+%d" % int(shapes[kind])
 		if notes:
-			label.text += "\nCopied from you" if kind == copied else "\nOnly the computer"
+			label.text += Lang.t("\nCopied from you") if kind == copied else Lang.t("\nOnly the computer")
 		label.add_theme_font_size_override("font_size", main.layout.text_px(text_size) if main.layout != null else text_size)
 		entry.add_child(label)
 		into.add_child(entry)
@@ -2735,12 +2741,12 @@ func _show_threats() -> void:
 	var twists: Array = rule_entries().filter(func(entry): return entry["group"] in ["Rival", "Boss rule"])
 	if extra.is_empty() and twists.is_empty() and RunState.computer_target(spec) == int(spec["target"]):
 		return
-	threat_dialog.title = String(spec["name"]) if run.in_elite else "Round %d: %s" % [run.round_number(), spec["name"]]
+	threat_dialog.title = String(spec["name"]) if run.in_elite else Lang.t("Round %d: %s", [run.round_number(), spec["name"]])
 	var goal := "Sudden Death: the first shape completed wins!" if boss_rule == "sudden_death" \
-		else RunState.target_text(spec) + "."
+		else Lang.t("%s.", RunState.target_text(spec))
 	if not extra.is_empty():
-		goal = "Watch out! The computer has %s to score this round.\n%s" % [
-			"an extra way" if extra.size() == 1 else "%d extra ways" % extra.size(), goal]
+		goal = Lang.t("Watch out! The computer has %s to score this round.\n%s", [
+			"an extra way" if extra.size() == 1 else Lang.t("%d extra ways", extra.size()), goal])
 	threat_dialog_text.text = goal
 	# A long list goes two to a line on a phone, without the notes.
 	var many := extra.size() > 2
@@ -2749,7 +2755,7 @@ func _show_threats() -> void:
 	_show_portraits(spec, twists)
 	var lines: Array = []
 	for entry in twists:
-		lines.append("%s: %s\n%s" % [entry["group"], entry["name"], entry["text"]])
+		lines.append(Lang.t("%s: %s\n%s", [entry["group"], entry["name"], entry["text"]]))
 	threat_dialog_rule.text = "\n\n".join(lines)
 	threat_dialog_rule.visible = not lines.is_empty()
 	main.layout.popup(threat_dialog)
@@ -2765,14 +2771,14 @@ func _show_portraits(spec: Dictionary, twists: Array) -> void:
 	threat_portraits.visible = threat_portraits.get_child_count() > 0
 
 func _run_intro_text() -> String:
-	return ("Take on %d rounds against the computer, each tougher than the last. You're X "
+	return Lang.t("Take on %d rounds against the computer, each tougher than the last. You're X "
 		+ "and you move first; you start scoring only lines. Win a round to pick a reward, "
 		+ "then choose your road: a shop, an event, a rest, or an elite fight.\n\n"
 		+ "You have %d hearts. A loss costs 1 to %d of them (more the worse you lose) and "
 		+ "replays the round; run out and the run is over.\n\n"
 		+ "Every run is rolled from its seed. Finish runs to unlock characters, shapes, "
-		+ "relics and harder tiers.") % [
-			RunState.ROUNDS.size(), RunState.STARTING_HEARTS, RunState.MAX_LOSS_DAMAGE]
+		+ "relics and harder tiers.", [
+			RunState.ROUNDS.size(), RunState.STARTING_HEARTS, RunState.MAX_LOSS_DAMAGE])
 
 # The settings a run round plays under, in the shape Main's _apply_settings
 # takes. The scoring itself comes from `round_shape_configs` (each side's own

@@ -529,17 +529,28 @@ static func pattern_claim_key(pattern: Variant) -> String:
 		return String(pattern["claim"])
 	return pattern_id(pattern)
 
+# Make every pattern pay a player at most once a round in the same squares, even
+# if it's broken up and rebuilt there. Changes the patterns in place.
+static func score_once(patterns: Array) -> void:
+	for pattern in patterns:
+		pattern["once"] = true
+
+static func _is_once(pattern: Variant) -> bool:
+	return typeof(pattern) == TYPE_DICTIONARY and bool(pattern.get("once", false))
+
 static func _is_separate(pattern: Variant) -> bool:
 	return typeof(pattern) == TYPE_DICTIONARY and bool(pattern.get("separate", false))
 
 # A player's claim record says which of their marks have already been paid for:
 #
-#   {kind: {"marks": {cell: true}, "copies": [[cell, ...], ...]}}
+#   {kind: {"marks": {cell: true}, "copies": [[cell, ...], ...], "places": {id: true}}}
 #
 # "marks" are the cells holding marks spent on a shape of that kind. "copies"
 # lists the paid shapes still standing, for the kinds that share a claim key.
 # When marks move the record moves with them (see `carry_claims`), so a shape
-# can't be paid for again by sliding it somewhere new.
+# can't be paid for again by sliding it somewhere new. "places" is only kept for
+# patterns that pay once (see `score_once`): the ones that have, by id. It
+# belongs to the squares, so it stays put whatever the marks do.
 
 # True when `pattern`, completed, wouldn't pay a player whose claim record is
 # `owned`. It needs at least one mark that hasn't been spent on its kind yet
@@ -550,6 +561,8 @@ static func is_banked(owned: Dictionary, pattern: Variant) -> bool:
 	var record: Dictionary = owned.get(_claim_kind(pattern), {})
 	if record.is_empty():
 		return false
+	if _is_once(pattern) and record.get("places", {}).has(pattern_id(pattern)):
+		return true
 	# Plain loops: the computer asks this for every shape on every move it weighs.
 	var cells := pattern_cells(pattern)
 	for copy in record.get("copies", []):
@@ -564,10 +577,21 @@ static func is_banked(owned: Dictionary, pattern: Variant) -> bool:
 			return false
 	return true
 
+# True when the only thing stopping `pattern` from paying is that it has already
+# paid in these same squares (see `score_once`), not a paid copy still standing.
+static func has_paid_here(owned: Dictionary, pattern: Variant) -> bool:
+	var record: Dictionary = owned.get(_claim_kind(pattern), {})
+	if not _is_once(pattern) or not record.get("places", {}).has(pattern_id(pattern)):
+		return false
+	return not record.get("copies", []).any(func(copy):
+		return not _is_separate(pattern) or pattern_cells(pattern).any(func(idx): return copy.has(idx)))
+
 # Record in `owned` that `pattern` has paid.
 static func bank(owned: Dictionary, pattern: Variant) -> void:
 	var record: Dictionary = owned.get_or_add(_claim_kind(pattern), {})
 	_spend(record, pattern)
+	if _is_once(pattern):
+		record.get_or_add("places", {})[pattern_id(pattern)] = true
 	if _shares_claim(pattern):
 		record.get_or_add("copies", []).append(pattern_cells(pattern).duplicate())
 
@@ -602,6 +626,10 @@ static func refresh_claims(claimed: Dictionary, board: Array, completed: Array) 
 		if not _shares_claim(pattern) or not claimed[owner].has(kind):
 			continue
 		_spend(claimed[owner][kind], pattern)
+		# Holding all four sides is several of the side-squares patterns at
+		# once. They paid as one, so none of them is left to pay later.
+		if _is_once(pattern) and not _is_separate(pattern):
+			claimed[owner][kind].get_or_add("places", {})[pattern_id(pattern)] = true
 		standing[owner].get_or_add(kind, {})[pattern_cells(pattern)] = true
 	for player in standing:
 		for kind in claimed[player]:
@@ -631,6 +659,8 @@ static func carry_claims(claimed: Dictionary, moved: Dictionary) -> Dictionary:
 					cells.sort()
 					copies.append(cells)
 			out[player][kind] = {"marks": spent, "copies": copies}
+			if record.has("places"):
+				out[player][kind]["places"] = record["places"].duplicate()
 	return out
 
 # ---------------------------------------------------------------------------
@@ -812,8 +842,9 @@ static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 #
 # This is what stops a player from farming the same pattern over and over by
 # shifting it about: a shape only pays if it has a mark in it that hasn't been
-# spent on that kind of shape already (see `is_banked`). The other player can
-# still score it.
+# spent on that kind of shape already (see `is_banked`), and under `score_once`
+# only if it hasn't paid in those squares before. The other player can still
+# score it.
 #
 # Results are deduplicated by (player, claim key), so a family of patterns
 # that share a key — the side-squares subsets — yields at most one entry even

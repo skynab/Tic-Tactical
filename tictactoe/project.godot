@@ -22,6 +22,11 @@ config/custom_user_dir_name="godot/app_userdata/Tic Tac Toe"
 
 Multiplayer="*res://Multiplayer.gd"
 
+[internationalization]
+
+locale/translations=PackedStringArray("res://lang/ja.po")
+locale/include_text_server_data=true
+
 [display]
 
 window/size/viewport_width=1200

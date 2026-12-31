@@ -105,8 +105,8 @@ func can_start() -> bool:
 
 func open_list() -> void:
 	var solved: Array = main.run_mode.profile.puzzles
-	dialog_text.text = "Reach the points in the moves you're given. You're X, and O never moves.\nSolved %d of %d." % [
-		Puzzles.LIST.filter(func(p): return solved.has(p["name"])).size(), Puzzles.LIST.size()]
+	dialog_text.text = Lang.t("Reach the points in the moves you're given. You're X, and O never moves.\nSolved %d of %d.", [
+		Puzzles.LIST.filter(func(p): return solved.has(p["name"])).size(), Puzzles.LIST.size()])
 	for i in range(dialog_grid.get_child_count()):
 		var button: Button = dialog_grid.get_child(i)
 		var done := solved.has(Puzzles.LIST[i]["name"])
@@ -247,15 +247,15 @@ func _show() -> void:
 	var puzzle: Dictionary = Puzzles.LIST[_at]
 	var left := moves_left()
 	var solved := is_solved()
-	var goal := "%d. %s: score %d points in %d moves. " % [_at + 1, puzzle["name"], puzzle["goal"], puzzle["moves"]]
-	goal += "One can be an arrow." if puzzle["arrows"] == 1 else "Up to %d can be arrows." % puzzle["arrows"]
+	var goal := Lang.t("%d. %s: score %d points in %d moves. ", [_at + 1, puzzle["name"], puzzle["goal"], puzzle["moves"]])
+	goal += Lang.t("One can be an arrow.") if puzzle["arrows"] == 1 else Lang.t("Up to %d can be arrows.", puzzle["arrows"])
 	if solved:
-		text_label.text = "Solved! That's all %d points." % main.round_points[1]
+		text_label.text = Lang.t("Solved! That's all %d points.", main.round_points[1])
 	elif left <= 0 or main.game_over:
-		text_label.text = "Out of moves, with %d of the %d points. Undo, or start again." % [main.round_points[1], puzzle["goal"]]
+		text_label.text = Lang.t("Out of moves, with %d of the %d points. Undo, or start again.", [main.round_points[1], puzzle["goal"]])
 	else:
 		text_label.text = goal
-	moves_label.text = "" if solved else "%d move%s left" % [left, "" if left == 1 else "s"]
+	moves_label.text = "" if solved else Lang.t("%d move%s left", [left, "" if left == 1 else "s"])
 	hint_button.visible = not solved
 	next_button.text = "Next" if solved else "Restart"
 	for arrow in main._arrow_buttons().values():
