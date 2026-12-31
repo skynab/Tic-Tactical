@@ -760,6 +760,12 @@ static func check_winner(board: Array, win_patterns: Array) -> int:
 static func completed_patterns(board: Array, win_patterns: Array) -> Array:
 	var out: Array = []
 	for pattern in win_patterns:
+		# Most shapes aren't anywhere near complete. Passing over those here,
+		# without calling a function for each, is what lets the computer weigh
+		# up a board with thousands of them.
+		var cells: Array = pattern["cells"] if pattern is Dictionary else pattern
+		if cells.is_empty() or board[cells[0]] == 0 or board[cells[-1]] != board[cells[0]]:
+			continue
 		var owner := pattern_owner(board, pattern)
 		if owner != 0:
 			out.append({"player": owner, "pattern": pattern})

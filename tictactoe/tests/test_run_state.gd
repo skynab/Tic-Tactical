@@ -938,7 +938,11 @@ func test_characters() -> void:
 func test_tiers() -> void:
 	var base: Dictionary = RunState.ROUNDS[0]
 	var one := RunState.new(1, {"tier": 1})
-	_expect_eq(int(one.current_round()["ai"]), int(base["ai"]) + 1, "tier 1: the computer plays a level smarter")
+	_expect_eq(int(one.current_round()["ai"]), int(base["ai"]), "tier 1: the Warm-up stays gentle")
+	one.record_result(RunState.PLAYER, 0)
+	one.round_index = 1
+	_expect_eq(int(one.current_round()["ai"]), int(RunState.ROUNDS[1]["ai"]) + 1,
+		"but after it the computer plays a level smarter")
 	_expect_eq(int(RunState.new(1, {"tier": 1}).current_round()["target"]), int(base["target"]), "but the target's the same")
 	var two := RunState.new(1, {"tier": 2})
 	_expect_eq(two.coins, 0, "tier 2: no starting coins")

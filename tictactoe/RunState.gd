@@ -317,7 +317,7 @@ const SHARED_BONUS := 1
 # Difficulty tiers. Tier N adds its rule on top of every tier below it.
 const TIERS := [
 	{"name": "Standard", "text": "The run as it comes."},
-	{"name": "Tier 1: Sharper", "text": "Every computer plays one level smarter."},
+	{"name": "Tier 1: Sharper", "text": "Every computer after the Warm-up plays one level smarter."},
 	{"name": "Tier 2: Thin Purse", "text": "You start with no coins, and wins pay 1 less."},
 	{"name": "Tier 3: Fragile", "text": "2 fewer maximum hearts."},
 	{"name": "Tier 4: Tough Crowd", "text": "Every fight's target is 1 higher."},
@@ -337,6 +337,7 @@ const TIERS := [
 #                           build. Ones that are pay you SHARED_BONUS more.
 #   target                — points needed to take the round
 #   ai                    — AIPlayer.EASY / MEDIUM / HARD
+#   steady_ai             — (optional) true to keep that `ai` at every tier
 #   player_arrows         — your arrow uses for the round
 #   enemy_arrows          — the computer's arrow uses
 #   bonus                 — where ★ cells go: "off", "corners" or "random"
@@ -375,7 +376,7 @@ const TIERS := [
 # middle, and walls, traps and a bolt for the boss.
 const ROUNDS := [
 	{
-		"name": "Warm-up",
+		"name": "Warm-up", "steady_ai": true,
 		"cols": 3, "rows": 3, "k": 3,
 		"shapes": {"line": 3, "corners": 2},
 		"target": 3,
@@ -626,7 +627,7 @@ func _tuned(spec: Dictionary) -> Dictionary:
 		return spec
 	var out: Dictionary = spec.duplicate(true)
 	out["tuned"] = true
-	if tier >= 1:
+	if tier >= 1 and not bool(spec.get("steady_ai", false)):
 		out["ai"] = mini(AIPlayer.HARD, int(out["ai"]) + 1)
 	if tier >= 4:
 		out["target"] = int(out["target"]) + 1

@@ -127,13 +127,16 @@ static func think_move(state: Dictionary, rng: RandomNumberGenerator, pause: Cal
 	var deep: bool = (
 		(state["patterns"] as Array).size() * moves.size() <= DEEP_WORK_LIMIT)
 	var watching: bool = rng.randf() < float(profile["watch"])
+	var survey := Survey.new()
+	if not await survey.prepare(state, pause):
+		return {}
 
 	var best_move: Dictionary = {}
 	var best_score := -INF
 	for move in moves:
 		if pause.is_valid() and not await pause.call():
 			return {}
-		var score := score_move(state, move, profile, watching, deep)
+		var score := score_move(state, move, profile, watching, deep, survey)
 		score += rng.randf_range(-1.0, 1.0) * float(profile["noise"])
 		if score > best_score:
 			best_score = score
@@ -234,10 +237,13 @@ static func _banked(before: Dictionary, after: Dictionary) -> float:
 # has to ask `pause` again before using it.
 static func _best_value(state: Dictionary, profile: Dictionary, deep: bool, pause: Callable) -> float:
 	var best := -INF
+	var survey := Survey.new()
+	if not await survey.prepare(state, pause):
+		return 0.0
 	for move in legal_moves(state):
 		if pause.is_valid() and not await pause.call():
 			return 0.0
-		best = maxf(best, score_move(state, move, profile, true, deep))
+		best = maxf(best, score_move(state, move, profile, true, deep, survey))
 	return best if best > -INF else 0.0
 
 # Every use of the items held that would change something.
@@ -374,12 +380,14 @@ static func legal_moves(state: Dictionary) -> Array:
 # How good `move` looks for the AI. See the header comment for the terms.
 # `watching` says whether to consider the opponent's reply at all this turn,
 # and `deep` whether the board is small enough for the expensive checks.
+# `survey` (of this same `state`) only makes it quicker.
 static func score_move(
 		state: Dictionary,
 		move: Dictionary,
 		profile: Dictionary,
 		watching: bool = true,
-		deep: bool = true) -> float:
+		deep: bool = true,
+		survey: Survey = null) -> float:
 	var me := int(state["player"])
 	var opp := 3 - me
 	var patterns: Array = state["patterns"]
@@ -388,6 +396,7 @@ static func score_move(
 	var is_place: bool = String(move.get("type", "")) == "place"
 
 	var after := apply_move(state, move)
+	var quick: bool = survey != null and is_place and survey.covers(int(move["index"]))
 	# A trap hands the opponent a point before the board is scored, which
 	# can be the point that wins it for them.
 	var points_in: Dictionary = round_points
@@ -400,7 +409,10 @@ static func score_move(
 		left[me] = int(left.get(me, 0)) - 1
 	elif is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		left[me] = int(left.get(me, 0)) + 1
-	var result: Dictionary = GameLogic.resolve_round(
+	var result: Dictionary = {
+		"winner": 0, "turn": 0, "claimed": state["claimed"],
+		"points": {1: int(round_points.get(1, 0)), 2: int(round_points.get(2, 0))},
+	} if quick else GameLogic.resolve_round(
 		after, patterns,
 		_shifted_claims(state, state["board"], state["claimed"], String(move["dir"])) if is_shift else state["claimed"],
 		points_in, bool(state["points_mode"]), int(state["target"]), me, _tiles(state),
@@ -426,7 +438,7 @@ static func score_move(
 	var score := 0.0
 	score += float(int(points[me]) - int(round_points.get(me, 0))) * POINT_WEIGHT
 	score -= float(int(points[opp]) - int(round_points.get(opp, 0))) * POINT_WEIGHT
-	score += potential(after, patterns, claimed_after, me)
+	score += survey.potential_after(int(move["index"])) if quick else potential(after, patterns, claimed_after, me)
 	score -= shift_cost
 	if is_place and (state.get("bonus_cells", []) as Array).has(int(move["index"])):
 		score += BONUS_CELL_VALUE
@@ -440,13 +452,17 @@ static func score_move(
 	var reply := {"gain": 0, "wins": false}
 	if opp_moves_next and watching:
 		var use_shifts: bool = bool(profile["shift_replies"]) and deep
-		reply = best_reply(state, after, claimed_after, points, opp, use_shifts)
+		var threats := survey.their_threats_after(int(move["index"])) if quick \
+			else threat_cells(after, patterns, claimed_after, opp)
+		reply = best_reply(state, after, claimed_after, points, opp, use_shifts, threats)
 		if bool(reply["wins"]):
 			score -= REPLY_WIN_PENALTY
 		score -= float(reply["gain"]) * POINT_WEIGHT * float(profile["threat"])
 
 	if bool(profile["forks"]) and deep and not bool(reply["wins"]):
-		if _playable(state, after, threat_cells(after, patterns, claimed_after, me)).size() >= 2:
+		var forks := survey.my_threats_after(int(move["index"])) if quick \
+			else threat_cells(after, patterns, claimed_after, me)
+		if _playable(state, after, forks).size() >= 2:
 			score += FORK_BONUS
 	return score
 
@@ -471,20 +487,23 @@ static func _shifted_claims(state: Dictionary, board: Array, claimed: Dictionary
 # round state after the AI's move. Returns {"gain": int, "wins": bool}: the
 # most points one reply could bank them, and whether any reply wins the round.
 # Placements are always checked; arrow presses only when `use_shifts` is set
-# and the opponent has uses left.
+# and the opponent has uses left. `open_threats` is threat_cells for the opponent
+# on that board, if it's already known.
 static func best_reply(
 		state: Dictionary,
 		board: Array,
 		claimed: Dictionary,
 		points: Dictionary,
 		opp: int,
-		use_shifts: bool) -> Dictionary:
+		use_shifts: bool,
+		open_threats: Variant = null) -> Dictionary:
 	var me := 3 - opp
 	var patterns: Array = state["patterns"]
 	var points_mode := bool(state["points_mode"])
 	var target := int(state["target"])
 
-	var threats := _playable(state, board, threat_cells(board, patterns, claimed, opp))
+	var threats := _playable(state, board,
+		open_threats if open_threats != null else threat_cells(board, patterns, claimed, opp))
 	var gain := 0
 	for cell in threats:
 		gain = maxi(gain, int(threats[cell]))
@@ -540,12 +559,12 @@ static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, pla
 	var owned := _claims(claimed, player)
 	var per_cell: Dictionary = {}
 	for pattern in patterns:
-		if not _scores_for(pattern, player):
-			continue
 		var empty_cell := -1
 		var open := true
-		for idx in GameLogic.pattern_cells(pattern):
-			var v := int(board[idx])
+		# Straight to the cells: calling a function for each of thousands of
+		# shapes is most of the time this takes.
+		for idx in (pattern["cells"] if pattern is Dictionary else pattern):
+			var v: int = board[idx]
 			if v == player:
 				continue
 			if v == 0 and empty_cell == -1:
@@ -554,7 +573,7 @@ static func threat_cells(board: Array, patterns: Array, claimed: Dictionary, pla
 			# A second empty cell, or an enemy mark: not one move away.
 			open = false
 			break
-		if not open or empty_cell == -1:
+		if not open or empty_cell == -1 or not _scores_for(pattern, player):
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
 		if GameLogic.is_banked(owned, pattern):
@@ -585,19 +604,21 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 	var best_mine: Dictionary = {}
 	var best_theirs: Dictionary = {}
 	for pattern in patterns:
-		var cells: Array = GameLogic.pattern_cells(pattern)
-		var size := cells.size()
-		if size == 0:
-			continue
+		# Straight to the cells, as in threat_cells.
+		var cells: Array = pattern["cells"] if pattern is Dictionary else pattern
 		var mine := 0
 		var theirs := 0
 		for idx in cells:
-			var v := int(board[idx])
+			var v: int = board[idx]
 			if v == me:
 				mine += 1
 			elif v != 0:
 				theirs += 1
-		if (mine > 0 and theirs > 0) or mine == size or theirs == size:
+		# Nobody's yet, or neither side's any more.
+		if (mine > 0) == (theirs > 0):
+			continue
+		var size := cells.size()
+		if mine == size or theirs == size:
 			continue
 		var key := GameLogic.pattern_claim_key(pattern)
 		var pts := float(GameLogic.pattern_points(pattern))
@@ -613,6 +634,172 @@ static func potential(board: Array, patterns: Array, claimed: Dictionary, me: in
 	for key in best_theirs:
 		total -= float(best_theirs[key]) * DEFENSE_WEIGHT
 	return total
+
+# A board looked over once, so that scoring each placement on it only takes
+# another look at the shapes through that cell. A big board has thousands of
+# shapes and only a few hundred through any one cell, so this is most of what
+# keeps the computer quick there.
+#
+# It only knows about placements that complete nothing, which is nearly all of
+# them: `covers` says which, and the rest are played out in full.
+class Survey:
+	var _usable := false
+	var _me := 0
+	var _board: Array = []
+	var _claimed: Dictionary = {}
+	var _tiles_here: Array = []
+	# Per shape: its cells, claim key, points, whose it is, the shape itself, and how
+	# many of its cells each side has marked.
+	var _cells: Array = []
+	var _keys: Array = []
+	var _points: Array = []
+	var _only: Array = []
+	var _patterns: Array = []
+	var _mine: Array = []
+	var _theirs: Array = []
+	# Cell -> the shapes through it.
+	var _through: Array = []
+	# What `potential` adds up, for me and for them: claim key -> {value: how
+	# many shapes have it}. The best value for each key is the one that counts.
+	var _values: Array = [{}, {}]
+	var _potential := 0.0
+	var _my_threats: Dictionary = {}
+	var _their_threats: Dictionary = {}
+
+	# Look over `state`. False if `pause` (see think_move) gave up.
+	func prepare(state: Dictionary, pause: Callable) -> bool:
+		var board: Array = state["board"]
+		var claimed: Dictionary = state["claimed"]
+		_me = int(state["player"])
+		_board = board
+		_claimed = claimed
+		_tiles_here = AIPlayer._tiles(state)
+		_patterns = state["patterns"]
+		var open := 0
+		for i in range(board.size()):
+			_through.append([])
+			if int(board[i]) == 0 and GameLogic.is_open(_tiles_here, i):
+				open += 1
+		# With the board about to fill up the full-board rules come in, and a
+		# board with something still to be banked isn't settled.
+		var now: Dictionary = GameLogic.resolve_round(board, _patterns, claimed, state["round_points"],
+			bool(state["points_mode"]), int(state["target"]), _me, _tiles_here)
+		if open < 2 or int(now["winner"]) != 0 or not (now["awarded"] as Array).is_empty() \
+				or now["claimed"] != claimed:
+			return true
+		for p in range(_patterns.size()):
+			if p % 500 == 0 and pause.is_valid() and not await pause.call():
+				return false
+			var pattern: Variant = _patterns[p]
+			var cells: Array = GameLogic.pattern_cells(pattern)
+			var mine := 0
+			var theirs := 0
+			for idx in cells:
+				_through[idx].append(p)
+				var v := int(board[idx])
+				if v == _me:
+					mine += 1
+				elif v != 0:
+					theirs += 1
+			_cells.append(cells)
+			_keys.append(GameLogic.pattern_claim_key(pattern))
+			_points.append(float(GameLogic.pattern_points(pattern)))
+			_only.append(GameLogic.pattern_player(pattern))
+			_mine.append(mine)
+			_theirs.append(theirs)
+			_count(_values, p, _value(p, mine, theirs), 1)
+		if pause.is_valid() and not await pause.call():
+			return false
+		_potential = AIPlayer.potential(board, _patterns, claimed, _me)
+		_my_threats = AIPlayer.threat_cells(board, _patterns, claimed, _me)
+		_their_threats = AIPlayer.threat_cells(board, _patterns, claimed, 3 - _me)
+		_usable = true
+		return true
+
+	# Whether the functions below hold for placing on `cell`: it completes
+	# nothing, and isn't a trap.
+	func covers(cell: int) -> bool:
+		if not _usable or GameLogic.tile_at(_tiles_here, cell) == GameLogic.TILE_TRAP:
+			return false
+		for p in _through[cell]:
+			if _mine[p] == _cells[p].size() - 1 and (_only[p] == 0 or _only[p] == _me):
+				return false
+		return true
+
+	# `potential` after placing on `cell`.
+	func potential_after(cell: int) -> float:
+		var changes: Array = [{}, {}]
+		for p in _through[cell]:
+			var before := _value(p, _mine[p], _theirs[p])
+			var after := _value(p, _mine[p] + 1, _theirs[p])
+			if before != after:
+				_count(changes, p, before, -1)
+				_count(changes, p, after, 1)
+		var total := _potential
+		for side in [0, 1]:
+			for key in changes[side]:
+				var counts: Dictionary = _values[side].get(key, {})
+				var gain := _best(counts, changes[side][key]) - _best(counts, {})
+				total += gain if side == 0 else -gain * DEFENSE_WEIGHT
+		return total
+
+	# threat_cells for the opponent after I place on `cell`: it can only take
+	# one away.
+	func their_threats_after(cell: int) -> Dictionary:
+		if not _their_threats.has(cell):
+			return _their_threats
+		var out := _their_threats.duplicate()
+		out.erase(cell)
+		return out
+
+	# The cells of threat_cells for me after I place on `cell`. Only the cells are
+	# right, not what they're worth.
+	func my_threats_after(cell: int) -> Dictionary:
+		var out := _my_threats.duplicate()
+		out.erase(cell)
+		for p in _through[cell]:
+			if _theirs[p] != 0 or _mine[p] + 2 != _cells[p].size() or not _scores(p, _me):
+				continue
+			for idx in _cells[p]:
+				# The one cell left: not this one, and not marked already.
+				if idx != cell and int(_board[idx]) == 0:
+					out[idx] = 0
+		return out
+
+	# Whether `player` could still be paid for shape `p`.
+	func _scores(p: int, player: int) -> bool:
+		if _only[p] != 0 and _only[p] != player:
+			return false
+		var owned := AIPlayer._claims(_claimed, player)
+		return owned.is_empty() or not GameLogic.is_banked(owned, _patterns[p])
+
+	# What shape `p` adds to `potential` with this many of its cells marked by
+	# each side: above 0 for me, below for them.
+	func _value(p: int, mine: int, theirs: int) -> float:
+		var size: int = _cells[p].size()
+		if (mine > 0) == (theirs > 0) or mine == size or theirs == size:
+			return 0.0
+		if not _scores(p, _me if mine > 0 else 3 - _me):
+			return 0.0
+		return _points[p] * pow(float(mine) / size, 2) if mine > 0 else -_points[p] * pow(float(theirs) / size, 2)
+
+	# Add `by` to how many shapes with shape `p`'s claim key have `value`.
+	func _count(into: Array, p: int, value: float, by: int) -> void:
+		if value == 0.0:
+			return
+		var counts: Dictionary = into[0 if value > 0.0 else 1].get_or_add(_keys[p], {})
+		counts[absf(value)] = int(counts.get(absf(value), 0)) + by
+
+	# The highest value in `counts` with `changes` made to it, or 0.
+	func _best(counts: Dictionary, changes: Dictionary) -> float:
+		var best := 0.0
+		for value in counts:
+			if value > best and counts[value] + int(changes.get(value, 0)) > 0:
+				best = value
+		for value in changes:
+			if value > best and changes[value] > 0:
+				best = value
+		return best
 
 # True when `player` can complete `pattern`: it's either side's, or theirs.
 static func _scores_for(pattern: Variant, player: int) -> bool:

@@ -49,6 +49,7 @@ func run_all() -> Array:
 	test_notakto_plays_out_with_arrows()
 	test_pausing_does_not_change_the_answer()
 	test_giving_up_part_way()
+	test_a_survey_scores_the_same()
 	return failures
 
 # ---------------------------------------------------------------------------
@@ -620,3 +621,46 @@ func test_giving_up_part_way() -> void:
 		left[0] = at
 		_expect_eq(AIPlayer.think_item.call(_thinking_states()[0], {"convert": 1}, _rng(1), pause), {},
 			"no item when given up at pause %d" % at)
+
+# The shortcut for big boards has to agree with playing each move out: on random
+# boards, with shared claim keys, shapes only one side scores, and terrain.
+func test_a_survey_scores_the_same() -> void:
+	var quick := 0
+	for s in range(24):
+		var rng := _rng(s)
+		var config := {"line": {"enabled": true, "points": 3}}
+		for kind in ["square", "corners", "edges", "l_shape", "knight"]:
+			config[kind] = {"enabled": rng.randf() < 0.5, "points": rng.randi_range(1, 4), "count": 3}
+		var patterns := GameLogic.build_patterns(4, 4, 3, config, 1) + GameLogic.build_patterns(4, 4, 3, config, 2) \
+			if s % 2 == 0 else GameLogic.build_patterns(4, 4, 3, config)
+		var tiles := GameLogic.scatter_tiles(16, {"wall": 1, "trap": 1, "gold": 1}, rng) if s % 3 == 0 else []
+		patterns = GameLogic.apply_tiles(patterns, tiles)
+		var state := _state([], AIPlayer.HARD)
+		var board: Array = []
+		board.resize(16)
+		board.fill(0)
+		var side := 1
+		state.merge({"board": board, "cols": 4, "rows": 4, "patterns": patterns, "tiles": tiles, "target": 99,
+			"claimed": {1: {}, 2: {}}, "round_points": {1: 0, 2: 0}, "gravity": s % 5 == 0,
+			"shifts_left": {1: 1, 2: 1}}, true)
+		for turn in range(rng.randi_range(2, 10)):
+			var i := rng.randi_range(0, 15)
+			if board[i] != 0 or not GameLogic.is_open(tiles, i):
+				continue
+			board[i] = side
+			var result := GameLogic.resolve_round(
+				board, patterns, state["claimed"], state["round_points"], true, 99, side, tiles)
+			state["claimed"] = result["claimed"]
+			state["round_points"] = result["points"]
+			side = 3 - side
+		state["player"] = side
+		var survey := AIPlayer.Survey.new()
+		survey.prepare.call(state, Callable())
+		for move in AIPlayer.legal_moves(state):
+			if String(move["type"]) != "place" or not survey.covers(int(move["index"])):
+				continue
+			quick += 1
+			var full := AIPlayer.score_move(state, move, AIPlayer.PROFILES[AIPlayer.HARD])
+			var short := AIPlayer.score_move(state, move, AIPlayer.PROFILES[AIPlayer.HARD], true, true, survey)
+			_expect_true(absf(full - short) < 0.0001, "seed %d, %s: %f in full, %f surveyed" % [s, move, full, short])
+	_expect_true(quick > 50, "the shortcut should have been used: %d" % quick)
