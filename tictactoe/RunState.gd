@@ -189,8 +189,8 @@ const FORKS := [
 	["rest", "shop", "event"],
 ]
 # The road runs in this many lanes, side by side, between the first fight and
-# the boss: a stop leads to the fight in its own lane, and from there you can
-# keep to your lane or step one across.
+# the boss: a stop leads to the fight in its own lane, and that one mostly just
+# leads on to the lane's next stop (see _build_map for the ways across).
 const LANES := 3
 
 const NODE_NAMES := {
@@ -1438,8 +1438,16 @@ func _build_map() -> void:
 		var fork: Dictionary = {"kind": "fork", "nodes": nodes, "picked": -1}
 		# Which stops each lane leads to. The first fork is open to all.
 		if k > 0:
+			# Straight on, for the most part, so the lane you pick is one you
+			# live with. The ways across are the ones you need: around an elite,
+			# which is never forced on you, and to the rest before the boss.
 			var side := 2 * rng.randi_range(0, 1)
-			fork["from"] = [[0, 1], [mini(1, side), maxi(1, side)], [1, 2]]
+			fork["from"] = [[0], [1], [2]]
+			var elite: int = keep.find("elite")
+			if elite >= 0:
+				fork["from"][elite] = [0, 1] if elite == 0 or (elite == 1 and side == 0) else [1, 2]
+			if k == ROUNDS.size() - 2:
+				fork["from"] = [[0, 1], [1], [1, 2]]
 		map.append(fork)
 
 # The stops of fork `at` that lead on from `lane`.

@@ -602,8 +602,9 @@ func test_map_layout() -> void:
 	_expect_eq(unique.size(), events.size(), "no event should turn up twice in a run")
 	_expect_eq(str(RunState.new(3).map), str(run.map), "the same seed lays out the same road")
 
-# Every road, on a lot of seeds: you always have a choice, where it leads
-# depends on where you've been, and there's a way to rest before the boss.
+# Every road, on a lot of seeds: the first fork is wide open, and after it you
+# mostly keep to your lane, with a way round an elite and a way to rest before
+# the boss.
 func test_roads_branch() -> void:
 	for s in range(1, 41):
 		var run := RunState.new(s)
@@ -611,9 +612,18 @@ func test_roads_branch() -> void:
 		for k in range(RunState.ROUNDS.size() - 1):
 			_win(run)
 			var open := run.open_stops()
-			_expect_true(open.size() >= 2, "seed %d: every fork is a choice" % s)
-			if k > 0:
-				_expect_eq(open.size(), 2, "seed %d: after the first, you can't get to every stop" % s)
+			if k == 0:
+				_expect_eq(open.size(), RunState.LANES, "seed %d: the first fork goes everywhere" % s)
+			else:
+				var ways: Array = run.map[run.layer]["from"]
+				var last := k == RunState.ROUNDS.size() - 2
+				_expect_eq(ways.reduce(func(sum, way): return sum + way.size(), 0), RunState.LANES + (2 if last else 1),
+					"seed %d: fork %d has few ways across" % [s, k])
+				for lane in range(RunState.LANES):
+					_expect_true(ways[lane].has(lane), "seed %d: you can always keep to your lane" % s)
+					if run.fork_nodes()[lane]["type"] == "elite":
+						_expect_eq(ways[lane].size(), 2, "seed %d: an elite has a way round it" % s)
+				_expect_true(open.size() <= 2, "seed %d: after the first, you can't get to every stop" % s)
 				narrowed = true
 				for lane in range(RunState.LANES):
 					if not open.has(lane):
