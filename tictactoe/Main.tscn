@@ -696,6 +696,17 @@ button_pressed = true
 text = "Arrows end turn"
 theme_override_font_sizes/font_size = 17
 
+[node name="RebuiltPaysRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left"]
+layout_mode = 2
+alignment = 1
+
+[node name="RebuiltPaysCheckBox" type="CheckBox" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/RebuiltPaysRow"]
+layout_mode = 2
+tooltip_text = "On: a shape that scored and was broken up scores again when you finish it again. Off: each player can score the same squares only once a game."
+button_pressed = true
+text = "Rebuilt shapes score again"
+theme_override_font_sizes/font_size = 17
+
 [node name="BonusRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left"]
 layout_mode = 2
 alignment = 1

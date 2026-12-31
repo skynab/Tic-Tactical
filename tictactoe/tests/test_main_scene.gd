@@ -28,6 +28,7 @@ func run_all(root: Window) -> Array:
 	test_points_mode_accumulates_without_ending(root)
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
+	test_rebuilt_pays_option(root)
 	test_paid_marks_stay_paid_however_they_move(root)
 	test_square_rebuilt_after_a_shift_pays(root)
 	test_shapes_built_off_a_four_in_a_row(root)
@@ -375,6 +376,44 @@ func test_points_mode_wins_on_target(root: Window) -> void:
 	_expect_eq(main.round_points[1], 2, "X should have banked exactly the target")
 	_expect_eq(main.scores[1], 1, "X should have taken the round on points")
 	_free_main(root, main)
+
+# O holds a square on a full board, X's arrow pushes half of it off, and O fills
+# it in again. Whether that pays is an option.
+func test_rebuilt_pays_option(root: Window) -> void:
+	for pays in [true, false]:
+		var main := _make_main(root)
+		main.rebuilt_pays_checkbox.button_pressed = pays
+		_configure(main, main.WinMode.POINTS, 99, {"square": {"enabled": true, "points": 2}})
+		_expect_eq(main.rebuilt_pays, pays, "starting a game should take the setting")
+		_expect_eq(main._capture_settings()["rebuilt_pays"], pays, "and it should be kept with the rest")
+		# O's square is on the left; the last empty square is X's to fill.
+		main.board = [2, 2, 1, 2, 2, 1, 1, 0, 2]
+		main._refresh_cells()
+		main._resolve_board(false)
+		_expect_eq(main.round_points[2], 2, "O's square should pay")
+		main._on_cell_pressed(7)
+		_expect_true(GameLogic.is_board_full(main.board), "the board should be full")
+		_expect_eq(main.round_points[2], 2, "filling the board shouldn't pay O again")
+		# Left pushes half the square off; right brings the rest back.
+		main.current_player = 1
+		main.shifts_left = {1: 9, 2: 9}
+		main._on_shift("left")
+		main._on_shift("right")
+		_expect_eq(main.board.slice(0, 5), [0, 2, 1, 0, 2], "O's square should have lost its left half")
+		main.current_player = 2
+		main._on_cell_pressed(0)
+		main.current_player = 2
+		main._on_cell_pressed(3)
+		_expect_eq(main.round_points[2], 4 if pays else 2, "a rebuilt square should%s pay again" % ("" if pays else "n't"))
+		if not pays:
+			_expect_true("already scored in these squares" in main.last_score_note, "and the status line should say why")
+		# The host's setting goes to whoever joins.
+		var guest := _make_main(root)
+		guest._on_mp_message(_by_wire(main._snapshot()), true)
+		_expect_eq(guest.rebuilt_pays, pays, "an online guest should play by the host's rule")
+		_expect_eq(guest.win_patterns, main.win_patterns, "with the same shapes")
+		_free_main(root, guest)
+		_free_main(root, main)
 
 # A line that has paid can be slid wherever you like without paying again.
 func test_points_mode_claim_blocks_refarming(root: Window) -> void:

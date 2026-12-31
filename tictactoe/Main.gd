@@ -141,6 +141,10 @@ var _remote_bonus_indices: Variant = null
 # ends a turn; the current player can keep shifting until they run out of
 # arrow uses or decide to place.
 var arrows_end_turn := true
+# When playing for points: whether a shape that paid and was broken up pays again
+# if it's finished again in the same squares with a new mark. Off, each set of
+# squares pays each player once a game (GameLogic.score_once).
+var rebuilt_pays := true
 
 # ---- Computer opponent ----
 # Who you're playing. Opponent.HUMAN is hot-seat play; the others hand the other
@@ -276,6 +280,7 @@ var grid_size_option: OptionButton
 var grid_container: GridContainer
 var bonus_option: OptionButton
 var arrows_end_turn_checkbox: CheckBox
+var rebuilt_pays_checkbox: CheckBox
 var points_row: HBoxContainer
 var points_label_x: Label
 var points_label_o: Label
@@ -492,6 +497,8 @@ func _ready() -> void:
 
 	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
 	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
+	rebuilt_pays_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/RebuiltPaysRow/RebuiltPaysCheckBox
+	rebuilt_pays_checkbox.button_pressed = rebuilt_pays
 
 	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/TopRow/OpponentRow/OpponentOption
 	opponent_option.clear()
@@ -765,6 +772,8 @@ func _rebuild_patterns() -> void:
 	win_patterns = GameLogic.apply_tiles(win_patterns, tiles)
 	# A run's curses can take shapes away (Crooked Lines: your diagonals).
 	win_patterns = run_mode.apply_curses(win_patterns)
+	if not rebuilt_pays:
+		GameLogic.score_once(win_patterns)
 	claimed_patterns = {1: {}, 2: {}}
 	paid_shapes = []
 	run_mode.update_free_shapes()
@@ -1397,6 +1406,7 @@ func _capture_settings() -> Dictionary:
 		"max_shifts": max_shifts,
 		"bonus_mode": bonus_mode,
 		"arrows_end_turn": arrows_end_turn,
+		"rebuilt_pays": rebuilt_pays,
 		"win_mode": win_mode,
 		"points_target": points_target,
 		"notakto_boards": notakto_boards,
@@ -1543,6 +1553,8 @@ func _fill_dialog(settings: Dictionary) -> void:
 	shift_limit_spin.value = float(int(settings["max_shifts"]))
 	bonus_option.select(bonus_option.get_item_index(int(settings["bonus_mode"])))
 	arrows_end_turn_checkbox.button_pressed = bool(settings["arrows_end_turn"])
+	# A run's rounds don't say: there, rebuilding always pays.
+	rebuilt_pays_checkbox.button_pressed = bool(settings.get("rebuilt_pays", true))
 	win_mode_option.select(win_mode_option.get_item_index(int(settings["win_mode"])))
 	points_target_spin.value = float(int(settings["points_target"]))
 	# Only free play's settings have this.
@@ -1753,6 +1765,7 @@ func _on_restart_pressed() -> void:
 	# Read the win-condition settings before (re)generating patterns, since
 	# both the dimensions and the enabled shapes feed into them.
 	_read_win_rule_settings()
+	rebuilt_pays = rebuilt_pays_checkbox.button_pressed
 	# Terrain comes before the patterns are built: they skip closed cells and
 	# pay extra for gold.
 	tile_counts = _dialog_tile_counts()
@@ -1814,6 +1827,7 @@ func _on_restart_pressed() -> void:
 			"bonus_mode": int(bonus_option.get_selected_id()),
 			"bonus_indices": new_bonus_indices,
 			"arrows_end_turn": arrows_end_turn_checkbox.button_pressed,
+			"rebuilt_pays": rebuilt_pays,
 			# Win conditions are deterministic given the dimensions plus this
 			# config, so the client rebuilds the same pattern set from it —
 			# no need to ship the patterns themselves.
@@ -2026,6 +2040,8 @@ func _refresh_rule_locks() -> void:
 	shift_limit_spin.editable = not client_locked
 	bonus_option.disabled = locked
 	arrows_end_turn_checkbox.disabled = client_locked
+	# Only a game for points can pay twice.
+	rebuilt_pays_checkbox.disabled = client_locked or int(win_mode_option.get_selected_id()) != WinMode.POINTS
 	win_mode_option.disabled = client_locked
 	notakto_boards_spin.editable = not client_locked
 	for kind in pattern_controls:
@@ -2406,6 +2422,7 @@ func _setup_presets() -> void:
 	opponent_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 	bonus_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
 	arrows_end_turn_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
+	rebuilt_pays_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
 
 # Item 0 is Custom, which leaves the controls as they are.
 func _on_preset_selected(index: int) -> void:
@@ -2444,6 +2461,7 @@ func _preset_settings(preset: Dictionary) -> Dictionary:
 		"max_shifts": preset["arrows"],
 		"bonus_mode": STAR_MODES[preset["stars"]],
 		"arrows_end_turn": preset.get("arrows_end_turn", true),
+		"rebuilt_pays": true,
 		"win_mode": WinMode.NOTAKTO if notakto > 0 else WinMode.POINTS if preset["target"] > 0 else WinMode.FIRST,
 		"notakto_boards": maxi(notakto, 1),
 		"points_target": preset["target"] if preset["target"] > 0 else 5,
@@ -2485,7 +2503,8 @@ func _dialog_matches(settings: Dictionary) -> bool:
 			or win_mode_option.get_selected_id() != settings["win_mode"]):
 		return false
 	var points: bool = settings["win_mode"] == WinMode.POINTS
-	if points and int(points_target_spin.value) != settings["points_target"]:
+	if points and (int(points_target_spin.value) != settings["points_target"]
+			or rebuilt_pays_checkbox.button_pressed != settings["rebuilt_pays"]):
 		return false
 	for kind in pattern_controls:
 		var controls: Dictionary = pattern_controls[kind]
@@ -3031,6 +3050,8 @@ func _on_mp_message(data: Variant, from_host: bool) -> void:
 					bonus_option.select(bidx)
 				arrows_end_turn_checkbox.button_pressed = bool(data.get("arrows_end_turn", arrows_end_turn))
 				arrows_end_turn = arrows_end_turn_checkbox.button_pressed
+				# A host on an older version doesn't say, and pays.
+				rebuilt_pays_checkbox.button_pressed = bool(data.get("rebuilt_pays", true))
 				# Win conditions: adopt the host's rule set verbatim, then push
 				# it onto our dialog controls so _read_win_rule_settings (run
 				# from _on_restart_pressed just below) reads back the same

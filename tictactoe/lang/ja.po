@@ -622,6 +622,16 @@ msgstr "矢印の回数（各自）:"
 msgid "Arrows end turn"
 msgstr "矢印でターン終了"
 
+msgid "Rebuilt shapes score again"
+msgstr "作り直した形も得点"
+
+msgid ""
+"On: a shape that scored and was broken up scores again when you finish it again. "
+"Off: each player can score the same squares only once a game."
+msgstr ""
+"オン: 得点した形が崩れても、もう一度完成させればまた得点になります。"
+"オフ: 同じマスの組み合わせで得点できるのは、各プレイヤー1ゲームに1回だけです。"
+
 msgid "★ squares (+1 arrow):"
 msgstr "★マス（矢印+1）:"
 
@@ -1395,6 +1405,9 @@ msgstr "勢い: 矢印が戻りました"
 
 msgid "%s: no points, it overlaps one already paid"
 msgstr "{0}: 得点済みの形と重なるため0点"
+
+msgid "%s: no points, already scored in these squares"
+msgstr "{0}: このマスでは得点済みのため0点"
 
 msgid "%s: not one of your shapes this round"
 msgstr "{0}: このラウンドのあなたの形ではありません"

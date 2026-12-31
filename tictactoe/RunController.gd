@@ -543,6 +543,8 @@ func unscored_note(mover: int, placed: int, awarded: Array) -> String:
 		if not cells.all(func(idx): return int(main.board[idx]) == mover):
 			continue
 		var shape := GameLogic.pattern_name(pattern)
+		if GameLogic.has_paid_here(main.claimed_patterns[mover], pattern):
+			return Lang.t("%s: no points, already scored in these squares", shape)
 		if run == null:
 			# Both sides score everything here; only an overlap goes unpaid.
 			if pattern.get("separate", false):
