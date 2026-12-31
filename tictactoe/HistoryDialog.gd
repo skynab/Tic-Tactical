@@ -99,6 +99,7 @@ func _add_run(entry: Dictionary) -> void:
 	var text := run_lines(entry)
 	var head := HBoxContainer.new()
 	lines.add_child(head)
+	head.add_child(RunIcon.make(entry["character"], 34))
 	var result := _add_text(head, text[0], 18, Color(0.55, 0.9, 0.55) if entry["won"] else Color(1.0, 0.6, 0.55))
 	result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var score := Label.new()
@@ -108,6 +109,11 @@ func _add_run(entry: Dictionary) -> void:
 	head.add_child(score)
 	_add_text(lines, text[1], 16, Color.WHITE)
 	_add_text(lines, text[2], 16, COLOR_DIM)
+	if not entry["relics"].is_empty():
+		var icons := HFlowContainer.new()
+		lines.add_child(icons)
+		for id in entry["relics"]:
+			icons.add_child(RunIcon.make(id, 26, RunState.RELICS[id]["name"]))
 	_add_text(lines, text[3], 16, COLOR_DIM)
 	box.add_child(panel)
 

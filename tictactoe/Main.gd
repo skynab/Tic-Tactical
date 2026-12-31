@@ -1030,7 +1030,7 @@ func _on_shift(direction: String) -> void:
 
 	# After pieces move, score the new board and check for a winner. A shift
 	# only ends the turn when the "arrows end turn" rule is on.
-	_resolve_board(arrows_end_turn, true)
+	_resolve_board(arrows_end_turn and not run_mode.free_shift(current_player), true)
 	_save_online_game()
 	tutorial.on_moved()
 

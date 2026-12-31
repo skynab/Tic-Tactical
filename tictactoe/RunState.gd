@@ -109,8 +109,16 @@ const RELICS := {
 	"thick_skin": {"name": "Thick Skin", "text": "Losing a fight costs 1 heart less, but always at least 1."},
 	"tinkerer": {"name": "Tinkerer", "text": "Find a random item each time you win a fight."},
 	"grudge": {"name": "Grudge", "text": "Whenever the computer scores, you get an extra arrow use."},
+	"whetstone": {"name": "Whetstone", "text": "Every new shape you learn from now on pays 1 more point."},
+	"compass": {"name": "Compass", "text": "Your first arrow press each round doesn't end your turn."},
+	"second_wind": {"name": "Second Wind", "text": "The first time the computer scores each round, place two marks on your next turn."},
+	"piggy_bank": {"name": "Piggy Bank", "text": "Every win pays 1 more coin for each 5 you're holding, up to 3 more."},
+	"phoenix": {"name": "Phoenix Feather", "text": "When you lose your last heart, get 3 back. Used up when it saves you."},
 }
 const PURSE_COINS := 2
+const PIGGY_EVERY := 5
+const PIGGY_MAX := 3
+const PHOENIX_HEARTS := 3
 
 # Items: one-shot moves, used on your turn from the item bar. Using one
 # doesn't end your turn. "target" items need you to pick a mark after
@@ -141,12 +149,15 @@ const RIVALS := {
 	"twins": {"name": "The Twins", "text": "Every fifth turn, the second twin drops an extra mark at random."},
 	"copycat": {"name": "The Copycat", "text": "Learns the newest shape you've picked up and scores it too."},
 	"banker": {"name": "The Banker", "text": "Each time it scores, it takes 2 of your coins."},
+	"arsonist": {"name": "The Arsonist", "text": "Every 5 turns it sets fire to the ground under one of your marks. Move the mark off, or it burns up 4 turns later."},
+	"mason": {"name": "The Mason", "text": "Each time you score, it walls up an empty square."},
 }
 const SHIFTER_ARROWS := 8
 const SHIFTER_SHIFT_COST := 1.5
 const HOARDER_MARKS := 1
 const TWINS_EVERY := 5
 const BANKER_TAKE := 2
+const ARSON_EVERY := 5
 
 # Boss rules: a rule that changes the whole round. A round with
 # "boss_rule": "random" gets one, drawn per run.
@@ -157,6 +168,7 @@ const BOSS_RULES := {
 	"closing": {"name": "Closing In", "text": "Every 4 turns a wall rises on an empty cell near the edge, and the board closes in."},
 	"wildfire": {"name": "Wildfire", "text": "Every 3 turns a square catches fire, sometimes under a mark. A mark left on fire for 4 turns burns up."},
 	"sudden_death": {"name": "Sudden Death", "text": "No points race: the first shape completed wins the round."},
+	"double_time": {"name": "Double Time", "text": "After your opening turn, both sides place two marks every turn."},
 }
 const QUAKE_EVERY := 3
 const CLOSING_EVERY := 4
@@ -283,6 +295,7 @@ const MAP_LEGEND := {
 	"$": GameLogic.TILE_GOLD,
 	"!": GameLogic.TILE_TRAP,
 	"+": GameLogic.TILE_BOLT,
+	"^": GameLogic.TILE_FIRE,
 }
 
 # ---------------------------------------------------------------------------
@@ -290,7 +303,9 @@ const MAP_LEGEND := {
 # ---------------------------------------------------------------------------
 
 # Starting loadouts. Optional keys: "shapes" (extra shapes you start
-# scoring), "coins" (starting coins), "max_hearts", "perks":
+# scoring), "relics", "items" (id -> how many), "coins" (starting coins),
+# "max_hearts", "perks":
+#   extra_arrow  — 1 more arrow use every round
 #   random_stars — every round has random ★ cells (Main.gd)
 #   coin_bonus   — wins pay COIN_BONUS more
 const CHARACTERS := {
@@ -310,6 +325,20 @@ const CHARACTERS := {
 		"coins": 12,
 		"max_hearts": 8,
 		"perks": ["random_stars", "coin_bonus"],
+	},
+	"archer": {
+		"name": "The Archer",
+		"text": "Carries 1 more arrow every round and starts with the Momentum relic, but has 8 hearts.",
+		"relics": ["momentum"],
+		"max_hearts": 8,
+		"perks": ["extra_arrow"],
+	},
+	"tinker": {
+		"name": "The Tinker",
+		"text": "Starts with the Tinkerer relic, an Eraser and a Swap, but has 8 hearts.",
+		"relics": ["tinkerer"],
+		"items": {"eraser": 1, "swap": 1},
+		"max_hearts": 8,
 	},
 }
 const COIN_BONUS := 2
@@ -352,6 +381,7 @@ const TIERS := [
 #   rival                 — (optional) a RIVALS id, or "random" for one that
 #                           depends on the road (a different one in each lane)
 #   boss_rule             — (optional) a BOSS_RULES id, or "random"
+#   icon                  — (bosses) their portrait's name in RunIcon
 #
 # Tuned against AI-vs-AI play, with a Medium AI standing in for a reasonable
 # player as X. Moving first is a big edge on these boards, so later rounds
@@ -432,7 +462,7 @@ const ROUNDS := [
 		"rival": "random",
 	},
 	{
-		"name": "Boss: The Grandmaster",
+		"name": "Boss: The Grandmaster", "icon": "grandmaster",
 		"cols": 5, "rows": 5, "k": 4,
 		"shapes": {
 			"line": 4, "square": 2, "diamond": 2, "corners": 3,
@@ -452,9 +482,12 @@ const ROUNDS := [
 #
 # The Warden's yard is always laid out the same: a wall in the middle, which no
 # line or shape can cross, and a bolt in each corner to hold what lands there.
+# The Frost Queen's hall is half ice, so an arrow sends marks a long way. The
+# Dragon sleeps in the middle, ringed by gold and fire. (Fires further out made it
+# much the easiest boss.)
 const OTHER_BOSSES := [
 	{
-		"name": "Boss: The Warden",
+		"name": "Boss: The Warden", "icon": "warden",
 		"cols": 5, "rows": 5, "k": 4,
 		"shapes": {
 			"line": 4, "square": 2, "corners": 4, "l_shape": 2, "ring": 5,
@@ -471,6 +504,46 @@ const OTHER_BOSSES := [
 			"+...+",
 		],
 		"terrain": {"trap": 1},
+		"boss_rule": "random",
+	},
+	{
+		"name": "Boss: The Frost Queen", "icon": "frost_queen",
+		"cols": 5, "rows": 5, "k": 4,
+		"shapes": {
+			"line": 4, "diamond": 2, "corners": 3, "x_cross": 3, "l_shape": 2,
+		},
+		"target": 9,
+		"ai": AIPlayer.HARD,
+		"player_arrows": 2, "enemy_arrows": 4,
+		"bonus": "off",
+		"map": [
+			"~...~",
+			".~.~.",
+			"..~..",
+			".~.~.",
+			"~...~",
+		],
+		"terrain": {"wall": 1},
+		"boss_rule": "random",
+	},
+	{
+		"name": "Boss: The Dragon", "icon": "dragon",
+		"cols": 5, "rows": 5, "k": 4,
+		"shapes": {
+			"line": 4, "square": 2, "diamond": 2, "corners": 3, "t_shape": 2, "ring": 4,
+		},
+		"target": 9,
+		"ai": AIPlayer.HARD,
+		"player_arrows": 1, "enemy_arrows": 4,
+		"bonus": "off",
+		"map": [
+			".....",
+			".^$^.",
+			".$.$.",
+			".^$^.",
+			".....",
+		],
+		"terrain": {},
 		"boss_rule": "random",
 	},
 ]
@@ -493,6 +566,8 @@ var last_outcome: String = ""
 var last_round_index: int = -1
 # True when the last loss was absorbed by the Lucky Charm instead of a heart.
 var heart_saved: bool = false
+# The same for a loss that used up the Phoenix Feather.
+var revived: bool = false
 var max_hearts: int = STARTING_HEARTS
 
 # Your build. `shapes` maps each shape you score to the bonus points it has
@@ -575,7 +650,7 @@ func _init(seed_value: int = 0, options: Dictionary = {}) -> void:
 const SAVED := [
 	"hearts", "round_index", "attempt", "last_outcome", "last_round_index", "heart_saved", "max_hearts",
 	"shapes", "relics", "items", "curses", "coins", "shapes_taken", "elites_beaten", "max_coins",
-	"last_coins", "picks_left", "boss", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers",
+	"last_coins", "picks_left", "boss", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers", "revived",
 ]
 
 # The run as plain data, for `from_save`.
@@ -597,6 +672,8 @@ static func from_save(data: Variant) -> RunState:
 		if field == "boss" and not data.has("boss"):
 			run.boss = 0
 			continue
+		if field == "revived" and not data.has("revived"):
+			continue
 		if typeof(data.get(field)) != typeof(run.get(field)):
 			return null
 		run.set(field, data[field])
@@ -607,6 +684,8 @@ func _apply_loadout() -> void:
 	var loadout: Dictionary = CHARACTERS[character]
 	for kind in loadout.get("shapes", []):
 		shapes[String(kind)] = 0
+	relics = (loadout.get("relics", []) as Array).duplicate()
+	items = (loadout.get("items", {}) as Dictionary).duplicate()
 	coins = int(loadout.get("coins", COINS_START))
 	max_hearts = int(loadout.get("max_hearts", STARTING_HEARTS))
 	if tier >= 2:
@@ -699,6 +778,10 @@ func round_spec(index: int) -> Dictionary:
 		return OTHER_BOSSES[boss - 1]
 	return ROUNDS[index]
 
+# The boss waiting at the end of this run, by its picture's name (RunIcon).
+func boss_icon() -> String:
+	return String(round_spec(ROUNDS.size() - 1)["icon"])
+
 # Where `spec` comes in the ladder, found by its (unique) name.
 static func _index_of(spec: Dictionary) -> int:
 	for i in range(ROUNDS.size()):
@@ -755,6 +838,7 @@ func record_result(winner: int, margin: int = 0) -> String:
 	if is_over():
 		return last_outcome
 	heart_saved = false
+	revived = false
 	last_coins = 0
 	if in_elite:
 		return _record_elite(winner, margin)
@@ -798,6 +882,8 @@ func _pay(margin: int, elite: bool) -> void:
 		last_coins += COIN_BONUS
 	if has_relic("purse"):
 		last_coins += PURSE_COINS
+	if has_relic("piggy_bank"):
+		last_coins += mini(PIGGY_MAX, coins / PIGGY_EVERY)
 	coins += last_coins
 	if elite:
 		elites_beaten += 1
@@ -824,6 +910,10 @@ func _take_loss(margin: int) -> void:
 		heart_saved = true
 	else:
 		hearts -= damage_for(margin)
+		if hearts <= 0 and has_relic("phoenix"):
+			relics.erase("phoenix")
+			hearts = mini(PHOENIX_HEARTS, max_hearts)
+			revived = true
 
 # What a loss by `margin` points costs you, Thick Skin included.
 func damage_for(margin: int) -> int:
@@ -1019,9 +1109,9 @@ func computer_extra_shapes(spec: Dictionary) -> Dictionary:
 		extra[copied] = base_points(spec, copied)
 	return extra
 
-# Your arrow uses in round `spec`: +1 for the Quiver, -1 for Short Quiver.
+# Your arrow uses in round `spec`: +1 for the Quiver, +1 for the Archer, -1 for Short Quiver.
 func player_arrows(spec: Dictionary) -> int:
-	var n := int(spec["player_arrows"]) + (1 if has_relic("quiver") else 0)
+	var n := int(spec["player_arrows"]) + (1 if has_relic("quiver") else 0) + (1 if has_perk("extra_arrow") else 0)
 	if has_curse("short_quiver"):
 		n -= 1
 	return maxi(0, n)
@@ -1178,7 +1268,7 @@ func apply_reward(reward: Dictionary) -> void:
 		"shape":
 			var kind := String(reward["kind"])
 			if not shapes.has(kind):
-				shapes[kind] = 0
+				shapes[kind] = 1 if has_relic("whetstone") else 0
 				shapes_taken += 1
 		"upgrade":
 			var kind := String(reward["kind"])
@@ -1243,7 +1333,7 @@ func reward_text(reward: Dictionary, spec: Dictionary) -> String:
 	match String(reward.get("type", "")):
 		"shape":
 			var kind := String(reward["kind"])
-			var worth := base_points(spec, kind)
+			var worth := base_points(spec, kind) + (1 if has_relic("whetstone") else 0)
 			if spec.get("shared", []).has(kind):
 				return "The next board gives you this anyway, but yours pays %d there, and you keep it on every board after." % (worth + SHARED_BONUS)
 			if GameLogic.SHAPE_OFFSETS.has(kind):

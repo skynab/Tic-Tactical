@@ -110,6 +110,12 @@ func test_each_milestone() -> void:
 	for id in ["lucky_charm", "ring", "x_cross", "first_strike", "architect"]:
 		_expect_true(p.unlocks.has(id), "%s should unlock" % id)
 	_expect_false(p.unlocks.has("gambler"), "the Gambler needs a win")
+	_expect_false(p.unlocks.has("archer") or p.unlocks.has("tinker"), "nor these yet")
+	run.elites_beaten = 2
+	run.relics = ["quiver", "purse", "anchor", "compass"]
+	p.record_run(run)
+	_expect_true(p.unlocks.has("archer"), "2 elites unlock the Archer")
+	_expect_true(p.unlocks.has("tinker"), "4 relics unlock the Tinker")
 	p.record_run(_finished_run(true))
 	_expect_true(p.unlocks.has("gambler"), "a win unlocks the Gambler")
 

@@ -69,6 +69,7 @@ func run_all() -> Array:
 	test_score()
 	test_daily_seed()
 	test_new_rivals_and_boss_rules()
+	test_new_relics_and_characters()
 	test_computer_extra_shapes()
 	return failures
 
@@ -1029,10 +1030,40 @@ func test_computer_extra_shapes() -> void:
 	run.rivals[1] = "copycat"
 	_expect_eq(run.computer_extra_shapes(RunState.ROUNDS[1]).keys(), ["l_shape"], "the Copycat's copy is extra, though you score it")
 
+func test_new_relics_and_characters() -> void:
+	var run := RunState.new(1)
+	run.relics = ["whetstone", "phoenix", "piggy_bank"]
+	run.apply_reward({"type": "shape", "kind": "ring"})
+	_expect_eq(run.shapes["ring"], 1, "the Whetstone sharpens a new shape")
+	run.hearts = 1
+	run.record_result(RunState.COMPUTER, 9)
+	_expect_eq([run.hearts, run.revived, run.last_outcome], [RunState.PHOENIX_HEARTS, true, RunState.ROUND_LOST], "the Phoenix Feather brings you back")
+	_expect_false(run.has_relic("phoenix"), "once")
+	run.hearts = 1
+	run.record_result(RunState.COMPUTER, 9)
+	_expect_eq(run.last_outcome, RunState.RUN_LOST, "and then it's over")
+	for coins in [[4, 0], [11, 2], [90, RunState.PIGGY_MAX]]:
+		run = RunState.new(1)
+		run.relics = ["piggy_bank"]
+		run.coins = coins[0]
+		run.record_result(RunState.PLAYER, 1)
+		_expect_eq(run.last_coins, RunState.COIN_BASE + 1 + coins[1], "the Piggy Bank on %d coins" % coins[0])
+	var archer := RunState.new(1, {"character": "archer"})
+	_expect_eq(archer.player_arrows(RunState.ROUNDS[0]), int(RunState.ROUNDS[0]["player_arrows"]) + 1, "the Archer's extra arrow")
+	_expect_eq(archer.relics, ["momentum"], "and relic")
+	var tinker := RunState.new(1, {"character": "tinker"})
+	_expect_eq([tinker.relics, tinker.items], [["tinkerer"], {"eraser": 1, "swap": 1}], "the Tinker's bag")
+	tinker.use_item("eraser")
+	_expect_eq(RunState.new(1, {"character": "tinker"}).items, {"eraser": 1, "swap": 1}, "a fresh one each run")
+	# A run saved before the Phoenix Feather.
+	var old := tinker.to_save()
+	old.erase("revived")
+	_expect_true(RunState.from_save(old) != null, "an older save still loads")
+
 func test_new_rivals_and_boss_rules() -> void:
-	for id in ["copycat", "banker"]:
+	for id in ["copycat", "banker", "arsonist", "mason"]:
 		_expect_true(RunState.RIVALS.has(id), "%s should be in the rival pool" % id)
-	for id in ["closing", "sudden_death", "wildfire"]:
+	for id in ["closing", "sudden_death", "wildfire", "double_time"]:
 		_expect_true(RunState.BOSS_RULES.has(id), "%s should be in the boss rule pool" % id)
 	var run := RunState.new(1)
 	var spec: Dictionary = RunState.ROUNDS[1]

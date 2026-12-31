@@ -212,6 +212,12 @@ func run_all(root: Window) -> Array:
 	test_threat_warning_fits_the_boss(root)
 	test_rivals_are_announced(root)
 	test_every_rule_can_be_looked_up(root)
+	test_everything_has_a_picture()
+	test_pictures_show(root)
+	test_pictures_fit_a_phone(root)
+	test_compass_and_second_wind(root)
+	test_arsonist_and_mason(root)
+	test_double_time(root)
 	test_run_info_can_be_hidden(root)
 	test_a_round_survives_closing_the_game(root)
 	test_every_run_screen_can_be_resumed(root)
@@ -2859,6 +2865,143 @@ func test_rivals_are_announced(root: Window) -> void:
 	_expect_false(main.run_mode.threat_dialog_shapes.visible, "with no shapes to warn about")
 	_free_main(root, main)
 
+func test_everything_has_a_picture() -> void:
+	var ids: Array = ["heart"]
+	for table in [RunState.RELICS, RunState.ITEMS, RunState.CURSES, RunState.CHARACTERS, RunState.RIVALS, RunState.BOSS_RULES]:
+		ids.append_array(table.keys())
+	ids.append(RunState.ROUNDS[-1]["icon"])
+	for spec in RunState.OTHER_BOSSES:
+		ids.append(spec["icon"])
+	for id in ids:
+		_expect_true(RunIcon.has(id) and RunIcon.texture_of(id) != null, "%s should have a picture" % id)
+		if RunIcon.has(id):
+			var drawing := RunIcon.svg_of(id)
+			_expect_false(drawing.contains("{") or drawing.contains("SHOULDERS"), "%s's colors should all be filled in" % id)
+	for id in RunIcon.ART:
+		_expect_true(ids.has(id), "the picture %s isn't of anything" % id)
+
+func _pictures(node: Node) -> Array:
+	return node.find_children("*", "TextureRect", true, false).filter(func(icon): return icon is RunIcon).map(
+		func(icon): return RunIcon.ART.keys().filter(func(id): return RunIcon.texture_of(id) == icon.texture)[0])
+
+func test_pictures_show(root: Window) -> void:
+	var main := _with_twist(root, "", "quake")
+	var run_mode: Node = main.run_mode
+	run_mode.run.apply_reward({"type": "relic", "id": "quiver"})
+	run_mode.run.round_index = RunState.ROUNDS.size() - 1
+	run_mode.run.boss_rules[RunState.ROUNDS.size() - 1] = "quake"
+	run_mode.run.boss = 1
+	run_mode._start_run_round()
+	_expect_eq(run_mode.run_chips.get_children().slice(0, 2).map(func(chip): return chip.icon), [RunIcon.texture_of("quake"), RunIcon.texture_of("quiver")], "each chip has its picture")
+	_expect_eq(run_mode.run_portrait.texture, RunIcon.texture_of(run_mode.run.boss_icon()), "the run bar shows the boss")
+	run_mode._show_threats()
+	_expect_eq(_pictures(run_mode.threat_portraits), [run_mode.run.boss_icon(), "quake"], "so does the announcement, with its rule")
+	run_mode.threat_dialog.hide()
+	run_mode._show_rules()
+	_expect_eq(_pictures(run_mode.rules_box), ["quake", "quiver"], "and Rules has one for each rule")
+	run_mode.rules_dialog.hide()
+	run_mode._show_map(false)
+	_expect_eq(run_mode.map_road.stops[-1][0].portrait, run_mode.run.boss_icon(), "the map ends at the boss's face")
+	_expect_eq(run_mode.map_road.stops[2].map(func(stop): return stop.portrait), run_mode.run.map[2]["rivals"], "and each lane shows its rival's")
+	run_mode._on_map_closed()
+	var bargain := {"type": "bargain", "rewards": [{"type": "shape", "kind": "ring"}, {"type": "relic", "id": "anchor"}], "curse": "brittle"}
+	for reward in [{"type": "relic", "id": "phoenix"}, {"type": "item", "id": "swap"}, {"type": "heart"}, bargain]:
+		var card: Control = run_mode._make_reward_card(0, reward, RunState.ROUNDS[1])
+		_expect_eq(_pictures(card), ["anchor", "brittle"] if reward == bargain else [reward.get("id", "heart")], "the card shows what it is")
+		card.free()
+	_free_main(root, main)
+
+func test_pictures_fit_a_phone(root: Window) -> void:
+	var before := root.size
+	var main := _with_twist(root, "", "quake")
+	root.size = ScreenLayout.COMPACT_SIZE
+	main.layout.update()
+	var run_mode: Node = main.run_mode
+	var run: RunState = run_mode.run
+	run.relics = ["quiver", "second_wind", "phoenix"]
+	run.curses = ["brittle"]
+	var fits := func(dialog: Window) -> void:
+		var needed: Vector2 = dialog.get_contents_minimum_size()
+		_expect_true(needed.x <= ScreenLayout.COMPACT_SIZE.x and needed.y <= ScreenLayout.COMPACT_SIZE.y,
+			"%s needs %s on a phone" % [dialog.name, needed])
+		dialog.hide()
+	run_mode._show_rules()
+	fits.call(run_mode.rules_dialog)
+	run.layer = 1
+	run.hearts = 1
+	run._stock_shop()
+	run_mode._open_shop()
+	fits.call(run_mode.node_dialog)
+	run.offers = [{"type": "relic", "id": "anchor"}, {"type": "item", "id": "pin"},
+		{"type": "bargain", "rewards": [{"type": "shape", "kind": "ring"}, {"type": "relic", "id": "compass"}], "curse": "crooked"}]
+	run.last_round_index = 0
+	run_mode._show_rewards()
+	fits.call(run_mode.reward_dialog)
+	run_mode._node_open = false
+	run_mode._reward_open = false
+	_free_main(root, main)
+	root.size = before
+
+func test_compass_and_second_wind(root: Window) -> void:
+	var main := _with_twist(root, "", "sudden_death")
+	var run_mode: Node = main.run_mode
+	main.ai_move_delay = 60.0
+	run_mode.run.relics = ["compass", "second_wind"]
+	main.shifts_left[1] = 3
+	main._on_shift("up")
+	_expect_eq(main.current_player, 1, "the Compass keeps you on turn for one press")
+	main._on_shift("up")
+	_expect_eq(main.current_player, 2, "but only one a round")
+	run_mode.reset_round_state()
+	_expect_false(run_mode._compass_used, "it's back the next round")
+	# The computer scores.
+	main.round_points[2] = 2
+	run_mode.after_scoring(2, {1: 0, 2: 0}, false)
+	main.current_player = 1
+	run_mode.on_turn_passed()
+	_expect_eq(run_mode._extra_placements, 1, "then you get two marks")
+	run_mode.after_scoring(2, {1: 0, 2: 0}, false)
+	run_mode.on_turn_passed()
+	_expect_eq(run_mode._extra_placements, 0, "once a round")
+	_free_main(root, main)
+
+func test_arsonist_and_mason(root: Window) -> void:
+	var main := _with_twist(root, "arsonist", "")
+	var run_mode: Node = main.run_mode
+	_expect_true(run_mode.run_rule_label.text.contains("5 turns"), "the next fire is counted down: %s" % run_mode.run_rule_label.text)
+	main.tiles = []
+	var spot: int = main.board.size() - 1
+	main.board[spot] = 1
+	main.board[0] = 2
+	for n in range(RunState.ARSON_EVERY):
+		run_mode.on_turn_passed()
+	_expect_eq(main.tiles[spot], "fire", "your mark's square is lit")
+	_expect_eq(main.tiles.count("fire"), 1, "and nothing else")
+	_expect_eq(main.fires[spot], [GameLogic.FIRE_TURNS, 1], "with its turns to get away")
+	_free_main(root, main)
+
+	main = _with_twist(root, "mason", "")
+	run_mode = main.run_mode
+	var walls: int = main.tiles.count("wall")
+	main.round_points[1] = 2
+	run_mode.after_scoring(1, {1: 0, 2: 0}, false)
+	_expect_true(run_mode.on_turn_passed(), "you scored, so the Mason builds")
+	_expect_eq(main.tiles.count("wall"), walls + 1, "one wall")
+	_expect_false(run_mode.on_turn_passed(), "just the one")
+	_free_main(root, main)
+
+func test_double_time(root: Window) -> void:
+	var main := _with_twist(root, "", "double_time")
+	var run_mode: Node = main.run_mode
+	_expect_eq(run_mode._extra_placements, 0, "your opening turn is a single")
+	main.current_player = 2
+	run_mode.on_turn_passed()
+	_expect_eq([run_mode._ai_extra, run_mode._extra_placements], [1, 0], "then the computer has two")
+	main.current_player = 1
+	run_mode.on_turn_passed()
+	_expect_eq([run_mode._ai_extra, run_mode._extra_placements], [0, 1], "and so do you")
+	_free_main(root, main)
+
 func test_every_rule_can_be_looked_up(root: Window) -> void:
 	var main := _with_twist(root, "", "quake")
 	var run_mode: Node = main.run_mode
@@ -3086,11 +3229,11 @@ func test_wildfire_boss_rule(root: Window) -> void:
 		main.tiles[i] = GameLogic.TILE_GOLD
 	main.tiles[0] = ""
 	main.board[0] = 1
-	main.run_mode._ignite()
+	main.run_mode._ignite(range(main.board.size()), "A square caught fire")
 	_expect_eq(main.fires.get(0), [GameLogic.FIRE_TURNS, 1], "a mark caught in it has 4 turns")
 	_expect_eq(main.cells[0].tile_label.text, "4", "and says so")
 	# Nothing left to burn.
-	main.run_mode._ignite()
+	main.run_mode._ignite(range(main.board.size()), "A square caught fire")
 	_expect_eq(main.tiles.count(GameLogic.TILE_FIRE), 1, "with no plain ground left, nothing catches")
 	_free_main(root, main)
 
@@ -4456,7 +4599,7 @@ func test_shop_stop(root: Window) -> void:
 	main.run_mode._on_buy(0)
 	_expect_eq(main.run_mode.run.coins, 50 - price, "buying should spend coins")
 	_expect_true(main.run_mode.run_hearts_label.text.contains("%d coins" % (50 - price)), "and the run bar should follow")
-	var buy_button: Button = main.run_mode.node_options.get_child(0).get_child(1)
+	var buy_button: Button = main.run_mode.node_options.get_child(0).get_child(-1)
 	_expect_true(buy_button.disabled, "a sold slot can't be bought again")
 	main.run_mode._on_node_left()
 	_expect_false(main.run_mode.node_dialog.visible, "leaving closes the shop")

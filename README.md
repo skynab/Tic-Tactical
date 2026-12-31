@@ -41,6 +41,8 @@ separate small Node.js service used only for online play.
   | 4. The Donut | 5x5, 4 in a row | a hole in the middle, 2 gold | line 4, square 2, diamond 2, corners 3 | 9 | Hard | 3 / 3 |
   | 5. Boss: The Grandmaster | 5x5, 4 in a row | 2 walls, 2 traps, 1 bolt | as round 4, plus T shape 2 and X cross 3 | 9 | Hard | 1 / 3 |
   | *or* 5. Boss: The Warden | 5x5, 4 in a row | a wall in the middle, a bolt in each corner, 1 trap | In a row 4, 2x2 square 2, Four corners 4, L shape 2, Ring 5 | 9 | Hard | 2 / 4 |
+  | *or* 5. Boss: The Frost Queen | 5x5, 4 in a row | 9 ice, 1 wall | In a row 4, Diamond 2, Four corners 3, X cross 3, L shape 2 | 9 | Hard | 2 / 4 |
+  | *or* 5. Boss: The Dragon | 5x5, 4 in a row | 4 gold and 4 fire around the middle | In a row 4, 2x2 square 2, Diamond 2, Four corners 3, T shape 2, Ring 4 | 9 | Hard | 1 / 4 |
 
   Each run is dealt one of the two bosses from its seed, and the map names it from the start.
 
@@ -62,6 +64,7 @@ separate small Node.js service used only for online play.
     Shapes that run through a wall, pit or gap are never in play, and a board counts as full when every cell that can take a mark has one (see **A full board** under the win conditions). A ★ never lands on a closed tile. Rotate turns the pieces but not the terrain, so a piece turned onto a wall, pit or gap is lost. The computer plays by all of it: it never picks a closed cell, steps around traps (unless it has a reason), knows which pieces are about to burn, and its look-ahead slides pieces the way the terrain does. Free play is plain unless you add **Special tiles** in the New Game dialog.
 
   - **Rivals and boss rules**: rounds 2–4 each face a **rival**, a computer with a twist of its own, and the boss round brings a **boss rule** that changes the whole round. Which ones a run gets is dealt from its seed (no two rounds share a rival), so every run plays differently but a seed always deals the same. The run bar names the current one, and a popup introduces it as the round starts.
+  - **Pictures**: every relic, item, curse, character, rival, boss and boss rule has a small picture, shown wherever it turns up: rewards, shops, the run bar, the rules, the announcement as a round starts, the map, Start Run and the history. They're drawn in `RunIcon.gd`.
   - **The computer's extra shapes**: when the computer can score a shape you can't, or the Copycat has taken one of yours, that popup shows it with a diagram.
   - **What each side scores**: a small panel by the run bar stays up while you play, with a row of diagrams and points for you (blue) and one for the computer (orange). Hover a diagram for its name, or press the panel for the full rules.
   - **Looking up the rules**: each relic, curse, rival, boss rule and kind of tile in play is a small button in the run bar; hover it or press it to see what it does. **Rules** lists them all, with every shape each side scores. **Hide info** clears the lot away to give the board more room (the quake, wall and fire countdowns stay), and your choice is remembered.
@@ -75,6 +78,8 @@ separate small Node.js service used only for online play.
     | The Twins | Every fifth turn, the second twin drops an extra mark at random. |
     | The Copycat | Learns the newest shape you've picked up and scores it too (at the board's base value; your upgrades stay yours). |
     | The Banker | Each time it scores, it takes 2 of your coins. The round plays as usual; the cost is to your purse. |
+    | The Arsonist | Every 5 turns it sets fire to the ground under one of your marks, which burns up 4 turns later unless you move it off. The run bar counts down to the next one. |
+    | The Mason | Each time you score, it walls up a random empty square. |
 
     | Boss rule | Effect |
     | --- | --- |
@@ -83,6 +88,7 @@ separate small Node.js service used only for online play.
     | Closing In | Every 4 turns a wall rises on an empty cell as near the edge as any is, and shapes through it are gone for the rest of the round (points already banked stay). The run bar counts down to the next one. |
     | Wildfire | Every 3 turns a random square of plain ground turns into a fire tile, under a mark if there's one there (which then has its 4 turns to get off). The run bar counts down to the next one. |
     | Sudden Death | No points race: the first shape completed wins the round. |
+    | Double Time | After your opening turn, both sides place two marks every turn. An arrow still takes the whole turn. |
     | Fog | You can't see the computer's marks unless they're next to one of yours. A fogged cell looks and clicks like an empty one (a click on a hidden mark just says something's there), Eraser, Convert and Swap can't target into it, and the fog lifts when the round ends. |
 
     The computer plays by its own twist: under Gravity it only considers cells a mark can rest on (and only counts your resting cells as threats), and the Thief saves its steal for a moment that matters, such as breaking a fork it couldn't block. These were tuned with whole-run simulations through the real game: tempo is everything on these boards, so even one extra mark is a big edge, which is why the Twins' extra mark is every fifth turn and the Hoarder starts with just one. The same measurements shaped the newer twists: a Copycat that copied every shape you had won about three games in four against a strong player once your build grew, so it copies only your newest (which puts it with the Twins, at a bit under half); Sudden Death once gave the computer a head-start mark, which made it by far the hardest boss rule, so now it doesn't. The boss rules are close to one another, with Quake the gentlest. Wildfire, measured the same way later, sits between Closing In and Gravity (a reasonable player won 21 of 58 boss rounds under it, against 23 and 27; a strong one 32 of 53, against 35 and 26), and the fires on an elite's board made no difference to how often it was won (53 of 112 either way).
@@ -107,6 +113,11 @@ separate small Node.js service used only for online play.
        | Thick Skin | Losing a fight costs 1 heart less, but always at least 1. |
        | Tinkerer | Find a random item each time you win a fight. |
        | Grudge | Whenever the computer scores, you get an extra arrow use. |
+       | Whetstone | Every new shape you learn from now on pays 1 more point. |
+       | Compass | Your first arrow press each round doesn't end your turn. |
+       | Second Wind | The first time the computer scores each round, you place two marks on your next turn. |
+       | Piggy Bank | Every win pays 1 more coin for each 5 you're holding, up to 3 more. |
+       | Phoenix Feather | When you lose your last heart, get 3 back. Used up when it saves you. |
 
     3. **An item**, or (half the time, when you've lost some) **3 hearts back**, or, from the third reward screen on, sometimes a **cursed bargain**: two rewards at once (a shape and a relic) for a curse that sticks for the rest of the run. Items stack, carry between rounds, and sit in an **item bar** above the board; using one doesn't end your turn, and they only work on your turn:
 
@@ -158,6 +169,8 @@ separate small Node.js service used only for online play.
       | Relic: First Strike | Hold 15 coins at once. |
       | Character: The Architect | Reach the boss. |
       | Character: The Gambler | Win a run. |
+      | Character: The Archer | Beat 2 elites in one run. |
+      | Character: The Tinker | Finish a run holding 4 relics. |
 
     - **Characters** (picked on the Start Run screen):
 
@@ -166,6 +179,8 @@ separate small Node.js service used only for online play.
       | The Novice | The standard start: lines only, 10 hearts, 4 coins. |
       | The Architect | Also scores Diamond and 2x2 square from the start, but has 8 hearts. |
       | The Gambler | 12 coins, ★ cells every round, +2 coins a win, but 8 hearts. |
+      | The Archer | 1 more arrow every round and the Momentum relic, but 8 hearts. |
+      | The Tinker | The Tinkerer relic, an Eraser and a Swap, but 8 hearts. |
 
     - **Difficulty tiers**, climbed one at a time: winning at your highest tier opens the next, and each adds its rule on top of the ones below. The Start Run screen offers every tier you've opened, starting on the highest.
 
@@ -179,7 +194,7 @@ separate small Node.js service used only for online play.
 
     - **Daily run**: tick *Daily run* on the Start Run screen to play today's seed (from your computer's date), the same for everyone: the Novice, the standard tier, and everything unlocked, so it's fair. Your best score for each day is saved. Comparing scores with other people would need the relay server or a leaderboard; that isn't built.
     - **Score**: 100 per round won, 50 per elite beaten, 10 per heart left, plus the coins in hand, and 500 more for winning. The end-of-run screen shows it, along with anything unlocked and any new tier.
-    - The tables live in `Profile.gd` (milestones) and `RunState.gd` (`CHARACTERS`, `TIERS`). In simulation the three characters come out level: over 41-50 runs each at the standard tier, a reasonable player won 80% as the Novice, 86% as the Architect and 89% as the Gambler, and a casual one 49%, 56% and 52%. At tier 5 (35-41 runs each) a reasonable player won 43%, 63% and 44%, and a strong one 83%, 73% and 75%. Those are good to within about 15 points. The Warm-up keeps its Easy computer at every tier (`steady_ai`): with a Medium one, even a strong player won only about half of them. Progress comes quickly: in testing a single strong winning run unlocked five of the six milestones.
+    - The tables live in `Profile.gd` (milestones) and `RunState.gd` (`CHARACTERS`, `TIERS`). In simulation the first three characters come out level: over 41-50 runs each at the standard tier, a reasonable player won 80% as the Novice, 86% as the Architect and 89% as the Gambler, and a casual one 49%, 56% and 52%. At tier 5 (35-41 runs each) a reasonable player won 43%, 63% and 44%, and a strong one 83%, 73% and 75%. Those are good to within about 15 points. The Warm-up keeps its Easy computer at every tier (`steady_ai`): with a Medium one, even a strong player won only about half of them. Progress comes quickly: in testing a single strong winning run unlocked five of the first six milestones.
   - **Seeds**: every random roll in a run (the ★ layout, the computer's choices, the reward offers) comes from the run's seed, shown in the run bar. Leave the seed box blank for a random six-digit seed, or type one (a number or any word) to replay a run. Each replay of a round gets its own seed derived from the run's, so a retry isn't the identical board.
   - **Saved as you go**: the run is saved after every move and at every screen, dice rolls included, so you can close the game (or have a phone close it for you) and press **Continue Run** later to pick up exactly where you were. There's one saved run, kept beside the profile in `user://profile_run.dat`; it's gone once the run is won, lost or abandoned.
   - **Run history** *(the **History** button on the Start a Run screen)*: your totals (runs, wins, best score, furthest round, winning streak and the round that ends most of your runs), then your last 50 finished runs, newest first: how each ended, its score, character and difficulty, the shapes, relics and curses you held, the date and the seed. Abandoned runs aren't counted, and runs finished before this was added show only in the totals.
@@ -299,6 +314,7 @@ Inside `tictactoe/`:
 - `Profile.gd` — Progress between runs: your record, unlock milestones, open difficulty tiers, daily bests and last free-play setup, loaded from and saved to `user://profile.cfg`. `RunController.gd` hands its locks to each new run and passes each finished run back to it.
 - `IconButton.gd` — The small picture buttons in the corners of the screen.
 - `MapRoad.gd` / `MapIcon.gd` — The run map: the road and its paths, and the picture for each kind of stop. Drawn in code, like `PatternIcon.gd`.
+- `RunIcon.gd` — The pictures of relics, items, curses, characters, rivals, bosses and boss rules, each a small SVG. Anything new in those tables needs one (a test checks).
 - `RunState.gd` — Roguelike-run bookkeeping (including the starting character, difficulty tier, locked content and score): the round ladder (`ROUNDS`), hearts, progress, per-round seeds, each round's terrain (`round_tiles`), the rivals and boss rules dealt to each round, your build (shapes, relics, items, curses), the reward offers, and the map: forks, elites, shop stock and prices, events, rests, and coins. No nodes or UI; `RunController.gd` owns one while a run is in progress and applies the relics and items in play.
 - `HoldZoom.gd` — The enlarged view while you hold a finger on the board.
 - `ScreenLayout.gd` — Fits the game to the screen: sizes the board's cells, switches between the desktop and phone layouts, and opens dialogs at a size that fits.

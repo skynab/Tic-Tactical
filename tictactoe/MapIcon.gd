@@ -25,6 +25,8 @@ var kind := "fight"
 # "done" (you've been) or "missed" (you went another way).
 var state := "ahead"
 var plain := false
+# Whose face to show instead: a rival or boss in RunIcon, or "".
+var portrait := ""
 var _time := 0.0
 # Pictures are drawn on a -1..1 square; this is its half width in pixels.
 var _unit := 1.0
@@ -69,6 +71,20 @@ func _draw() -> void:
 		draw_arc(center, r + 4.0, 0, TAU, 48, Color.WHITE, 3.0, true)
 	draw_set_transform(center)
 	_unit = r * (1.0 if plain else 0.62)
+	if portrait != "":
+		var half := r * (1.0 if plain else 0.94)
+		var tint := Color(0.42, 0.42, 0.48) if state == "missed" else Color(0.7, 0.7, 0.72) if state == "done" else Color.WHITE
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		draw_texture_rect(RunIcon.texture_of(portrait), Rect2(-half, -half, 2 * half, 2 * half), false, tint)
+		if not plain and state in ["open", "here"]:
+			draw_arc(Vector2.ZERO, r - 1.5, 0, TAU, 48, GOLD, 3.0, true)
+	else:
+		_draw_kind(color)
+	draw_set_transform(Vector2.ZERO)
+	if state == "done":
+		_draw_check(center + Vector2(r, r) * 0.68, r * 0.36)
+
+func _draw_kind(color: Color) -> void:
 	match kind:
 		"fight":
 			_draw_swords(color)
@@ -82,9 +98,6 @@ func _draw() -> void:
 			_draw_question(color)
 		"rest":
 			_draw_campfire(color)
-	draw_set_transform(Vector2.ZERO)
-	if state == "done":
-		_draw_check(center + Vector2(r, r) * 0.68, r * 0.36)
 
 func _shape(points: Array, color: Color) -> void:
 	var scaled := PackedVector2Array(points.map(func(p): return p * _unit))

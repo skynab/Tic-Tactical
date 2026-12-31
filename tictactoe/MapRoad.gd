@@ -49,6 +49,7 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 				var rival: Dictionary = RunState.RIVALS[layer["rivals"][j]]
 				var icon := _add_stop("fight", state, icon_px, "Round %d: %s\n%s: %s" % [
 					k + 1, RunState.ROUNDS[k]["name"], rival["name"], rival["text"]])
+				icon.portrait = layer["rivals"][j]
 				icons.append(icon)
 				_add_name(icon, String(rival["name"]).trim_prefix("The "), state, small_px)
 		elif String(layer["kind"]) == "fight":
@@ -61,6 +62,8 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 				state = "here"
 			var title := String(run.round_spec(k)["name"])
 			var icon := _add_stop("boss" if boss else "fight", state, icon_px, "Round %d: %s" % [k + 1, title])
+			if boss:
+				icon.portrait = run.boss_icon()
 			icons.append(icon)
 			_add_name(icon, title.trim_prefix("Boss: "), state, text_px)
 		else:

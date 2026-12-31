@@ -58,6 +58,10 @@ var run_character_option: OptionButton
 var run_character_text: Label
 var run_tier_option: OptionButton
 var run_tier_text: Label
+var character_portrait: RunIcon
+# The rival or boss in the run bar, and in the announcement as a round starts.
+var run_portrait: RunIcon
+var threat_portraits: HBoxContainer
 var run_daily_check: CheckBox
 var run_profile_label: Label
 var run_unlocks_label: Label
@@ -85,6 +89,14 @@ var _free_items: Dictionary = {1: {}, 2: {}}
 # True until whoever goes second has had the two-mark first turn that First Strike
 # gives them.
 var _strike_due := false
+# Turns until the Arsonist's next fire, and whether the Mason owes you a wall.
+var _arson_countdown := 0
+var _mason_due := false
+# The Compass has had its press this round.
+var _compass_used := false
+# Second Wind: 0 until the computer scores, 1 when your next turn is a double
+# one, 2 once it's been.
+var _second_wind := 0
 # The cell a Nudge has picked, waiting for an arrow to slide its row or
 # column, or -1.
 var _nudge_cell := -1
@@ -189,6 +201,9 @@ func setup(board_owner: Main) -> void:
 	run_round_label = main.get_node("VBox/RunRow/RunRoundLabel")
 	run_hearts_label = main.get_node("VBox/RunRow/RunHeartsLabel")
 	run_seed_label = main.get_node("VBox/RunRow/RunSeedLabel")
+	run_portrait = RunIcon.make("mirror", 32)
+	run_row.add_child(run_portrait)
+	run_row.move_child(run_portrait, 0)
 	run_button = main.get_node("VBox/ButtonRow/RunButton")
 	run_button.pressed.connect(_on_run_button_pressed)
 
@@ -206,6 +221,11 @@ func setup(board_owner: Main) -> void:
 	run_daily_check = $RunStartDialog/RunStartBox/RunDailyCheck
 	run_profile_label = $RunStartDialog/RunStartBox/RunProfileLabel
 	run_unlocks_label = $RunStartDialog/RunStartBox/RunUnlocksLabel
+	run_character_option.add_theme_constant_override("icon_max_width", 30)
+	run_character_option.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	run_character_option.get_popup().canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	character_portrait = RunIcon.make("novice", 64)
+	$RunStartDialog/RunStartBox/RunCharacterRow.add_child(character_portrait)
 	run_character_option.item_selected.connect(_refresh_start_texts.unbind(1))
 	run_tier_option.item_selected.connect(_refresh_start_texts.unbind(1))
 	run_daily_check.toggled.connect(_refresh_start_texts.unbind(1))
@@ -215,12 +235,7 @@ func setup(board_owner: Main) -> void:
 	run_start_dialog.confirmed.connect(_on_run_start_confirmed)
 	# A phone hasn't always the room for all of it, and the buttons mustn't go
 	# off the bottom.
-	var start_scroll := ScrollContainer.new()
-	start_scroll.name = "RunStartScroll"
-	start_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	run_start_dialog.add_child(start_scroll)
-	$RunStartDialog/RunStartBox.reparent(start_scroll, false)
-	start_scroll.add_child(TouchScroll.new())
+	_let_scroll(run_start_dialog, $RunStartDialog/RunStartBox)
 	history_button = run_start_dialog.add_button("History")
 	history_button.pressed.connect(_on_history_pressed)
 	history_dialog = HistoryDialog.new()
@@ -264,12 +279,18 @@ func setup(board_owner: Main) -> void:
 	threat_dialog_text = $ThreatDialog/ThreatDialogBox/ThreatDialogText
 	threat_dialog_shapes = $ThreatDialog/ThreatDialogBox/ThreatDialogShapes
 	threat_dialog_rule = $ThreatDialog/ThreatDialogBox/ThreatDialogRule
+	threat_portraits = HBoxContainer.new()
+	threat_portraits.alignment = BoxContainer.ALIGNMENT_CENTER
+	threat_portraits.add_theme_constant_override("separation", 16)
+	$ThreatDialog/ThreatDialogBox.add_child(threat_portraits)
+	$ThreatDialog/ThreatDialogBox.move_child(threat_portraits, 0)
 	items_row = main.get_node("VBox/ItemsRow")
 	reward_dialog = $RewardDialog
 	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
 	reward_cards = $RewardDialog/RewardBox/RewardCards
 	# The dialog's own button is Skip; closing it skips too, so the run can't
 	# get stuck behind a dismissed reward screen.
+	_let_scroll(reward_dialog, $RewardDialog/RewardBox)
 	reward_dialog.confirmed.connect(_skip_reward)
 	reward_dialog.canceled.connect(_skip_reward)
 
@@ -295,8 +316,19 @@ func setup(board_owner: Main) -> void:
 	node_text = $NodeDialog/NodeBox/NodeTextLabel
 	node_options = $NodeDialog/NodeBox/NodeOptions
 	# Leaving (the dialog's button, or closing it) moves on down the road.
+	_let_scroll(node_dialog, $NodeDialog/NodeBox)
 	node_dialog.confirmed.connect(_on_node_left)
 	node_dialog.canceled.connect(_on_node_left)
+
+# Put `box`, all there is in `dialog`, in a scroll box of its own, for when it's
+# taller than the screen (see ScreenLayout._fit_scroll).
+func _let_scroll(dialog: AcceptDialog, box: Control) -> void:
+	var scroll := ScrollContainer.new()
+	scroll.name = String(box.name).trim_suffix("Box") + "Scroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dialog.add_child(scroll)
+	box.reparent(scroll, false)
+	scroll.add_child(TouchScroll.new())
 
 func is_active() -> bool:
 	return run != null
@@ -334,6 +366,10 @@ func reset_round_state() -> void:
 	_quake_countdown = 0
 	_closing_countdown = 0
 	_wildfire_countdown = 0
+	_arson_countdown = 0
+	_mason_due = false
+	_compass_used = false
+	_second_wind = 0
 
 # The terrain for a new board of `cell_count` cells: the run round's tiles,
 # or none (a plain board) outside a run.
@@ -428,6 +464,15 @@ func use_extra_placement(player: int) -> bool:
 		return true
 	return false
 
+# Whether the arrow press just made by `player` leaves them on turn: the
+# Compass relic's first each round.
+func free_shift(player: int) -> bool:
+	if run == null or player != RunState.PLAYER or _compass_used or not run.has_relic("compass"):
+		return false
+	_compass_used = true
+	main._pending_notes.append("Compass: still your turn")
+	return true
+
 # The board has just been scored. `mover` made the move, `before` is the
 # round's points from before it, and `by_shift` says an arrow press moved the
 # pieces. Returns notes for the status line.
@@ -444,6 +489,13 @@ func after_scoring(mover: int, before: Dictionary, by_shift: bool) -> Array:
 	if run != null and computer_scored and run.has_relic("grudge"):
 		main.shifts_left[RunState.PLAYER] = int(main.shifts_left.get(RunState.PLAYER, 0)) + 1
 		notes.append("Grudge: +1 arrow")
+	# Second Wind: the first time each round, your next turn is a double one.
+	if run != null and computer_scored and _second_wind == 0 and run.has_relic("second_wind"):
+		_second_wind = 1
+		notes.append("Second Wind")
+	# The Mason: a wall goes up once the turn is over.
+	if rival == "mason" and int(main.round_points.get(RunState.PLAYER, 0)) > int(before.get(RunState.PLAYER, 0)):
+		_mason_due = true
 	# Momentum: an arrow press of yours that scored gives the arrow back.
 	if by_shift and _player_relic(mover, "momentum") and int(main.round_points.get(mover, 0)) > int(before.get(mover, 0)):
 		main.shifts_left[mover] = int(main.shifts_left.get(mover, 0)) + 1
@@ -502,6 +554,29 @@ func on_turn_passed() -> bool:
 		_twins_turns += 1
 		if _twins_turns % RunState.TWINS_EVERY == 0:
 			_ai_extra = 1
+	if boss_rule == "double_time":
+		if main.current_player == Main.AI_SIDE:
+			_ai_extra = 1
+		else:
+			_extra_placements = 1
+	if _second_wind == 1 and main.current_player == RunState.PLAYER:
+		_second_wind = 2
+		_extra_placements += 1
+	# The Arsonist: count the turn, and light the ground under a mark of yours.
+	if rival == "arsonist":
+		_arson_countdown -= 1
+		if _arson_countdown <= 0:
+			_arson_countdown = RunState.ARSON_EVERY
+			_ignite(range(main.board.size()).filter(func(i): return int(main.board[i]) == RunState.PLAYER),
+				"The Arsonist lit one of your marks")
+	# The Mason: you scored, so an empty square is walled up.
+	if _mason_due:
+		_mason_due = false
+		var empty: Array = range(main.board.size()).filter(func(i):
+			return int(main.board[i]) == 0 and GameLogic.is_open(main.tiles, i))
+		if not empty.is_empty():
+			_raise_wall(empty[_closing_rng.randi_range(0, empty.size() - 1)], "The Mason walls up a square")
+			return true
 	# Quake: count the turn, and lurch the board when it's time.
 	if boss_rule == "quake":
 		_quake_countdown -= 1
@@ -519,7 +594,8 @@ func on_turn_passed() -> bool:
 	if boss_rule == "wildfire":
 		_wildfire_countdown -= 1
 		if _wildfire_countdown <= 0:
-			_ignite()
+			_wildfire_countdown = RunState.WILDFIRE_EVERY
+			_ignite(range(main.board.size()), "A square caught fire")
 	return false
 
 # The side that was up has nothing to play on a full board, so the turn went
@@ -659,30 +735,31 @@ func _close_in() -> void:
 			choices = []
 		if ring == best_ring:
 			choices.append(i)
-	if not choices.is_empty():
-		var cell := int(choices[_closing_rng.randi_range(0, choices.size() - 1)])
-		_ensure_tiles()
-		var old_tile := GameLogic.tile_at(main.tiles, cell)
-		main.tiles[cell] = GameLogic.TILE_WALL
-		main.cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
-		main.board_fx.play_wall(cell, old_tile)
-		main.bonus_armed.erase(cell)
-		_fill_chips()
-		main.win_patterns = GameLogic.drop_blocked(main.win_patterns, main.tiles)
-		main._refresh_bonus_icons()
-		main._pending_notes.append("A wall rises")
+	if choices.is_empty():
+		main._resolve_board(false)
+	else:
+		_raise_wall(int(choices[_closing_rng.randi_range(0, choices.size() - 1)]), "A wall rises")
+
+# A wall goes up on the empty `cell`, and `note` says so.
+func _raise_wall(cell: int, note: String) -> void:
+	_ensure_tiles()
+	var old_tile := GameLogic.tile_at(main.tiles, cell)
+	main.tiles[cell] = GameLogic.TILE_WALL
+	main.cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
+	main.board_fx.play_wall(cell, old_tile)
+	main.bonus_armed.erase(cell)
+	_fill_chips()
+	main.win_patterns = GameLogic.drop_blocked(main.win_patterns, main.tiles)
+	main._refresh_bonus_icons()
+	main._pending_notes.append(note)
 	# The new wall can leave no room to play, so let the round settle.
 	main._resolve_board(false)
 
-# The Wildfire boss rule: a square of plain ground catches fire, with whatever
-# mark is on it.
-func _ignite() -> void:
-	_wildfire_countdown = RunState.WILDFIRE_EVERY
+# One of the squares `from` that's plain ground catches fire, with whatever
+# mark is on it, and `note` says so (the Wildfire boss rule, the Arsonist).
+func _ignite(from: Array, note: String) -> void:
 	_ensure_tiles()
-	var plain: Array = []
-	for i in range(main.tiles.size()):
-		if String(main.tiles[i]) == "":
-			plain.append(i)
+	var plain: Array = from.filter(func(i): return String(main.tiles[i]) == "")
 	if plain.is_empty():
 		return
 	var cell := int(plain[_wildfire_rng.randi_range(0, plain.size() - 1)])
@@ -695,7 +772,6 @@ func _ignite() -> void:
 	main._refresh_bonus_icons()
 	main.board_fx.play_ignite(cell)
 	_fill_chips()
-	var note := "A square caught fire"
 	main.last_score_note = note if main.last_score_note == "" else "%s, %s" % [main.last_score_note, note]
 
 # A plain board has no tiles array at all; give it one before laying terrain.
@@ -777,6 +853,8 @@ func _update_rule_label() -> void:
 		text = "Next wall in %s" % _turns_text(_closing_countdown)
 	elif run != null and not main.game_over and boss_rule == "wildfire":
 		text = "Next fire in %s" % _turns_text(_wildfire_countdown)
+	elif run != null and not main.game_over and rival == "arsonist":
+		text = "Next fire in %s" % _turns_text(_arson_countdown)
 	run_rule_label.text = text
 	run_rule_label.visible = text != ""
 
@@ -822,6 +900,8 @@ func _fill_start_dialog() -> void:
 	for i in range(ids.size()):
 		run_character_option.add_item(String(RunState.CHARACTERS[ids[i]]["name"]), i)
 		run_character_option.set_item_metadata(i, ids[i])
+		run_character_option.set_item_icon(i, RunIcon.texture_of(ids[i]))
+		run_character_option.get_popup().set_item_icon_max_width(i, 30)
 	run_character_option.select(0)
 	run_tier_option.clear()
 	for t in range(profile.tier_unlocked + 1):
@@ -847,6 +927,7 @@ func _refresh_start_texts() -> void:
 	run_tier_option.disabled = daily
 	run_seed_edit.editable = not daily
 	var character := _picked_character()
+	character_portrait.texture = RunIcon.texture_of(character)
 	run_character_text.text = String(RunState.CHARACTERS[character]["text"])
 	var t := _picked_tier()
 	var lines: Array = []
@@ -906,7 +987,7 @@ func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 const SAVED_ROUND := [
 	"_extra_placements", "_anchored", "_last_placement", "steals_left", "_ai_extra", "_twins_second",
 	"_twins_turns", "_quake_countdown", "_quake_dir", "_closing_countdown",
-	"_wildfire_countdown",
+	"_wildfire_countdown", "_arson_countdown", "_mason_due", "_compass_used", "_second_wind",
 ]
 # And of Main's.
 const SAVED_BOARD := [
@@ -1069,6 +1150,11 @@ func _start_run_round(announce: bool = true) -> void:
 			_place_hoard()
 		"thief":
 			steals_left = 1
+		"arsonist":
+			_wildfire_rng.seed = hash("%d:arson" % round_seed)
+			_arson_countdown = RunState.ARSON_EVERY
+		"mason":
+			_closing_rng.seed = hash("%d:mason" % round_seed)
 	if boss_rule == "quake":
 		_quake_rng.seed = hash("%d:quake" % round_seed)
 		_quake_countdown = RunState.QUAKE_EVERY
@@ -1184,6 +1270,9 @@ func _show_run_result(token: int) -> void:
 			if run.heart_saved:
 				text = ("%s took this one, but your Lucky Charm saved your hearts (%s). The charm "
 					+ "is used up.") % [lost_to, hearts]
+			elif run.revived:
+				text = ("%s took this one, and your last heart with it. Your Phoenix Feather burns up "
+					+ "and brings you back (%s).") % [lost_to, hearts]
 			else:
 				text = "%s took this one: %s (%s left)." % [
 					lost_to, _hearts_text(_last_damage()), hearts]
@@ -1297,15 +1386,7 @@ func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Cont
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 
-	var kind := String(reward.get("kind", ""))
-	if Main.PATTERN_DIAGRAMS.has(kind):
-		var icon := Control.new()
-		icon.set_script(PatternIconScript)
-		icon.custom_minimum_size = Vector2(48, 48)
-		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		box.add_child(icon)
-		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
+	box.add_child(_reward_picture(reward, 52, row))
 
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1338,6 +1419,30 @@ func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Cont
 	take.pressed.connect(_take_reward.bind(index))
 	box.add_child(take)
 	return panel
+
+# What a reward looks like: a shape's diagram, or the picture of a relic, item,
+# curse or heart. A bargain is all three of its parts, smaller, one above the
+# other if `stacked`.
+func _reward_picture(reward: Dictionary, px: int, stacked := false) -> Control:
+	var kind := String(reward.get("kind", ""))
+	if Main.PATTERN_DIAGRAMS.has(kind):
+		var icon := Control.new()
+		icon.set_script(PatternIconScript)
+		icon.custom_minimum_size = Vector2(px, px)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
+		return icon
+	if String(reward["type"]) == "bargain":
+		var parts := BoxContainer.new()
+		parts.vertical = stacked
+		parts.alignment = BoxContainer.ALIGNMENT_CENTER
+		parts.custom_minimum_size.x = px if stacked else 0
+		parts.add_theme_constant_override("separation", 8)
+		for part in reward["rewards"] + [{"type": "cleanse", "curse": reward["curse"]}]:
+			parts.add_child(_reward_picture(part, int(px * 0.7)))
+		return parts
+	return RunIcon.make(String(reward.get("id", reward.get("curse", "heart"))), px)
 
 func _take_reward(index: int) -> void:
 	if not _reward_open or run == null:
@@ -1405,13 +1510,19 @@ func _on_map_closed() -> void:
 func _build_map() -> void:
 	var compact: bool = main.layout.compact
 	_clear(map_legend)
-	for entry in [["fight", "Fight"], ["elite", "Elite"], ["shop", "Shop"], ["event", "Event"],
+	# The fights have their rival's or boss's face on them, so the legend does too.
+	var faces := {"boss": run.boss_icon()}
+	for step_ahead in run.map:
+		if step_ahead.has("rivals"):
+			faces["rival"] = step_ahead["rivals"][0]
+	for entry in [["fight", "Fight"], ["rival", "Rival"], ["elite", "Elite"], ["shop", "Shop"], ["event", "Event"],
 			["rest", "Rest"], ["boss", "Boss"]]:
 		var pair := HBoxContainer.new()
 		pair.add_theme_constant_override("separation", 6)
 		var icon := Button.new()
 		icon.set_script(MapIconScript)
-		icon.setup(entry[0], "ahead", 20, "", true)
+		icon.portrait = String(faces.get(entry[0], ""))
+		icon.setup("fight" if entry[0] == "rival" else entry[0], "ahead", 24 if icon.portrait != "" else 20, "", true)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pair.add_child(icon)
@@ -1464,21 +1575,26 @@ func _show_node() -> void:
 	_node_open = true
 	_save_run("node")
 	if node_dialog.visible:
-		node_dialog.reset_size()
-		node_dialog.move_to_center()
+		main.layout.refit(node_dialog)
 	else:
 		main.layout.popup(node_dialog)
 
-# One row on the stop screen: a headline, a line of detail, and a button.
-func _add_node_option(headline: String, detail: String, button_text: String, enabled: bool, on_press: Callable) -> void:
+# One row on the stop screen: a picture if there is one, a headline, a line of
+# detail, and a button.
+func _add_node_option(headline: String, detail: String, button_text: String, enabled: bool, on_press: Callable, picture: Control = null) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
+	var words_width := 340 if main.layout.compact else 480
+	if picture != null:
+		words_width -= 56
+		picture.modulate.a = 1.0 if enabled else 0.45
+		row.add_child(picture)
 	var words := VBoxContainer.new()
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var head := Label.new()
 	head.text = headline
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head.custom_minimum_size = Vector2(340 if main.layout.compact else 480, 0)
+	head.custom_minimum_size = Vector2(words_width, 0)
 	head.add_theme_font_size_override("font_size", main.layout.text_px(18))
 	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
 	words.add_child(head)
@@ -1486,7 +1602,7 @@ func _add_node_option(headline: String, detail: String, button_text: String, ena
 		var body := Label.new()
 		body.text = detail
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(340 if main.layout.compact else 480, 0)
+		body.custom_minimum_size = Vector2(words_width, 0)
 		body.add_theme_font_size_override("font_size", main.layout.text_px(16))
 		body.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 		words.add_child(body)
@@ -1508,7 +1624,8 @@ func _open_shop() -> void:
 		var sold := bool(slot["sold"])
 		var price := int(slot["price"])
 		_add_node_option(RunState.reward_title(slot["reward"]), run.reward_text(slot["reward"], next),
-			"Sold" if sold else "Buy: %d" % price, not sold and run.coins >= price, _on_buy.bind(i))
+			"Sold" if sold else "Buy: %d" % price, not sold and run.coins >= price, _on_buy.bind(i),
+			_reward_picture(slot["reward"], 44))
 	_show_node()
 
 func _on_buy(index: int) -> void:
@@ -1540,7 +1657,8 @@ func _open_rest() -> void:
 	_node_done = false
 	_open_node("rest", "Rest", "A quiet spot to catch your breath (♥ %d/%d)." % [run.hearts, run.max_hearts], "Leave")
 	for option in run.rest_options():
-		_add_node_option(String(option["label"]), "", "Choose", true, _on_rest_choice.bind(option))
+		_add_node_option(String(option["label"]), "", "Choose", true, _on_rest_choice.bind(option),
+			_reward_picture({"type": "heart"} if option["action"] == "heal" else {"type": "upgrade", "kind": option["kind"]}, 44))
 	_show_node()
 
 func _on_rest_choice(option: Dictionary) -> void:
@@ -1931,6 +2049,7 @@ func update_items_ui() -> void:
 		b.text = "%s ×%d" % [info["name"], int(held[id])]
 		if _targeting_item == id:
 			b.text = "Cancel %s" % info["name"]
+		RunIcon.put_on(b, id, 22)
 		b.tooltip_text = String(info["text"]) if run != null else power_text(id)
 		b.custom_minimum_size = Vector2(0, height)
 		b.add_theme_font_size_override("font_size", main.layout.text_px(17))
@@ -1989,6 +2108,10 @@ func update_run_ui() -> void:
 		run_round_label.text = String(spec["name"])
 	else:
 		run_round_label.text = "Round %d/%d: %s" % [run.round_number(), run.round_count(), spec["name"]]
+	# Who you're playing: the boss, or the round's rival.
+	var face := String(spec.get("icon", rival))
+	run_portrait.visible = face != ""
+	run_portrait.texture = RunIcon.texture_of(face)
 	run_hearts_label.text = "♥ %d/%d   ·   %d coins" % [run.hearts, run.max_hearts, run.coins]
 	var who := ""
 	if run.daily_key != "":
@@ -2027,23 +2150,26 @@ const RULE_COLORS := {
 	"Relic": Color(1.0, 0.85, 0.35),
 	"Curse": Color(1.0, 0.45, 0.5),
 	"Tile": Color(0.78, 0.78, 0.86),
+	"Character": Color(0.4, 0.8, 1.0),
 }
 
-# Everything bending the rules right now, as {"group", "name", "text"}: the
-# rival, boss rule, relics, curses, and each kind of tile on the board. Gaps
+# Everything bending the rules right now, as {"group", "name", "text", "icon"}:
+# the rival, boss rule, relics, curses, who you are, and each kind of tile on the board. Gaps
 # are left out: they're just the board's shape.
 func rule_entries() -> Array:
 	var out: Array = []
 	if run == null:
 		return out
 	if rival != "":
-		out.append(_rule_entry("Rival", RunState.RIVALS[rival]))
+		out.append(_rule_entry("Rival", rival, RunState.RIVALS[rival]))
 	if boss_rule != "":
-		out.append(_rule_entry("Boss rule", RunState.BOSS_RULES[boss_rule]))
+		out.append(_rule_entry("Boss rule", boss_rule, RunState.BOSS_RULES[boss_rule]))
 	for id in run.relics:
-		out.append(_rule_entry("Relic", RunState.RELICS[id]))
+		out.append(_rule_entry("Relic", id, RunState.RELICS[id]))
 	for id in run.curses:
-		out.append(_rule_entry("Curse", RunState.CURSES[id]))
+		out.append(_rule_entry("Curse", id, RunState.CURSES[id]))
+	if run.character != "novice":
+		out.append(_rule_entry("Character", run.character, RunState.CHARACTERS[run.character]))
 	out.append_array(_tile_entries())
 	return out
 
@@ -2058,8 +2184,8 @@ func _tile_entries() -> Array:
 			out.append({"group": "Tile", "name": GameLogic.TILE_NAMES[kind], "text": GameLogic.TILE_TEXT[kind]})
 	return out
 
-func _rule_entry(group: String, info: Dictionary) -> Dictionary:
-	return {"group": group, "name": info["name"], "text": info["text"]}
+func _rule_entry(group: String, id: String, info: Dictionary) -> Dictionary:
+	return {"group": group, "name": info["name"], "text": info["text"], "icon": id}
 
 # One small button per rule in force: hover it or press it to see what it does.
 func _fill_chips() -> void:
@@ -2071,6 +2197,8 @@ func _fill_chips() -> void:
 		var chip := Button.new()
 		chip.text = entry["name"]
 		chip.tooltip_text = "%s: %s" % [entry["group"], entry["text"]]
+		if entry.has("icon"):
+			RunIcon.put_on(chip, entry["icon"], 24)
 		chip.focus_mode = Control.FOCUS_NONE
 		chip.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
 		for state in ["font_color", "font_hover_color", "font_pressed_color"]:
@@ -2097,6 +2225,8 @@ func _clear(box: Container) -> void:
 func _show_rule(entry: Dictionary) -> void:
 	_clear(rules_box)
 	rules_dialog.title = "%s: %s" % [entry["group"], entry["name"]]
+	if entry.has("icon"):
+		rules_box.add_child(RunIcon.make(entry["icon"], 88))
 	_add_rules_text(entry["text"], 19)
 	main.layout.popup(rules_dialog)
 
@@ -2121,9 +2251,15 @@ func _show_rules() -> void:
 		rules_box.add_child(flow)
 		_fill_shapes(flow, _shape_points(side[1]), 36, 17, side[2])
 	for entry in rule_entries():
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 12)
+		rules_box.add_child(line)
+		if entry.has("icon"):
+			line.add_child(RunIcon.make(entry["icon"], 44))
 		var pair := VBoxContainer.new()
+		pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pair.add_theme_constant_override("separation", 0)
-		rules_box.add_child(pair)
+		line.add_child(pair)
 		_add_rules_text("%s: %s" % [entry["group"], entry["name"]], 18, RULE_COLORS[entry["group"]], pair)
 		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
 	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
@@ -2202,6 +2338,9 @@ func _add_rules_text(text: String, px: int, color: Color = Color.WHITE, into: Co
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size.x = 460 if main.layout.compact else 560
+	if into != rules_box:
+		# Beside its picture.
+		label.custom_minimum_size.x -= 56
 	label.add_theme_font_size_override("font_size", main.layout.text_px(px))
 	label.add_theme_color_override("font_color", color)
 	into.add_child(label)
@@ -2376,12 +2515,23 @@ func _show_threats() -> void:
 	var many := extra.size() > 2
 	_fill_shapes(threat_dialog_shapes, extra, 52 if many else 72, 18, true, true, not many)
 	threat_dialog_shapes.visible = not extra.is_empty()
+	_show_portraits(spec, twists)
 	var lines: Array = []
 	for entry in twists:
 		lines.append("%s: %s\n%s" % [entry["group"], entry["name"], entry["text"]])
 	threat_dialog_rule.text = "\n\n".join(lines)
 	threat_dialog_rule.visible = not lines.is_empty()
 	main.layout.popup(threat_dialog)
+
+# Who you're up against, at the top of the announcement: the rival, or the boss
+# and the rule it brings.
+func _show_portraits(spec: Dictionary, twists: Array) -> void:
+	_clear(threat_portraits)
+	if spec.has("icon"):
+		threat_portraits.add_child(RunIcon.make(spec["icon"], 104))
+	for entry in twists:
+		threat_portraits.add_child(RunIcon.make(entry["icon"], 104 if entry["group"] == "Rival" else 60))
+	threat_portraits.visible = threat_portraits.get_child_count() > 0
 
 func _run_intro_text() -> String:
 	return ("Take on %d rounds against the computer, each tougher than the last. You're X "

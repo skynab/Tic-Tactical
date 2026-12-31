@@ -27,6 +27,8 @@ const MILESTONES := [
 	{"id": "first_strike", "kind": "relic", "label": "Relic: First Strike", "goal": "Hold 15 coins at once.", "check": "coins15"},
 	{"id": "architect", "kind": "character", "label": "Character: The Architect", "goal": "Reach the boss.", "check": "boss"},
 	{"id": "gambler", "kind": "character", "label": "Character: The Gambler", "goal": "Win a run.", "check": "won"},
+	{"id": "archer", "kind": "character", "label": "Character: The Archer", "goal": "Beat 2 elites in one run.", "check": "elites2"},
+	{"id": "tinker", "kind": "character", "label": "Character: The Tinker", "goal": "Finish a run holding 4 relics.", "check": "relics4"},
 ]
 
 # The Settings screen's choices. Each is what's saved -> [its name, its value].
@@ -316,4 +318,8 @@ static func _met(check: String, run: RunState) -> bool:
 			return run.furthest_round() >= run.round_count()
 		"won":
 			return run.is_won()
+		"elites2":
+			return run.elites_beaten >= 2
+		"relics4":
+			return run.relics.size() >= 4
 	return false
