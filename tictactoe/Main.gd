@@ -111,6 +111,10 @@ var _arrows_aside := -1
 # `slide_board` or `carry_claims`. Both reset on New Game.
 var round_points := {1: 0, 2: 0}
 var claimed_patterns := {1: {}, 2: {}}
+# Every shape that has paid this round, in order, to show where the points came
+# from: {"player", "name", "points", "cells", "at"}. "at" is where it was made;
+# "cells" is where its marks are now, or [] once one of them is lost.
+var paid_shapes: Array = []
 
 # Short note appended to the status line describing the most recent scoring
 # event ("X +2 Four corners"). Cleared at the start of each resolution.
@@ -737,6 +741,7 @@ func _rebuild_patterns() -> void:
 	# A run's curses can take shapes away (Crooked Lines: your diagonals).
 	win_patterns = run_mode.apply_curses(win_patterns)
 	claimed_patterns = {1: {}, 2: {}}
+	paid_shapes = []
 	run_mode.update_free_shapes()
 
 # ---------------------------------------------------------------------------
@@ -873,8 +878,11 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 	_pending_notes.clear()
 	for entry in result["awarded"]:
 		notes.append(_score_note(int(entry["player"]), entry["pattern"]))
-		board_fx.play_score(GameLogic.pattern_cells(entry["pattern"]), int(entry["player"]),
-			GameLogic.pattern_points(entry["pattern"]))
+		var made: Array = GameLogic.pattern_cells(entry["pattern"]).duplicate()
+		var paid := {"player": int(entry["player"]), "name": GameLogic.pattern_name(entry["pattern"]),
+			"points": GameLogic.pattern_points(entry["pattern"]), "cells": made, "at": made}
+		paid_shapes.append(paid)
+		board_fx.play_score(made, paid["player"], paid["points"], paid["name"])
 	# A shape you finished that pays nothing says why.
 	var unscored := run_mode.unscored_note(mover, placed, result["awarded"])
 	if unscored != "":
@@ -985,7 +993,9 @@ func _show_round_result(winner: int) -> void:
 	else:
 		var pname := player_name(winner)
 		var text := "You win!" if pname == "You" else "%s wins!" % pname
-		if last_score_note != "":
+		if win_mode == WinMode.POINTS and not paid_shapes.is_empty():
+			text = "%s %d–%d%s" % [text.trim_suffix("!"), round_points[winner], round_points[3 - winner], _tally(winner)]
+		elif last_score_note != "":
 			text = "%s — %s" % [last_score_note, text]
 		status_label.text = text
 		var col := CellScript.color_x if winner == 1 else CellScript.color_o
@@ -1050,6 +1060,9 @@ func slide_board(direction: String, quake: bool = false, only_cell: int = -1) ->
 # goes with them.
 func carry_claims(moved: Dictionary) -> void:
 	claimed_patterns = GameLogic.carry_claims(claimed_patterns, moved)
+	for paid in paid_shapes:
+		var now: Array = paid["cells"].map(func(idx): return int(moved.get(idx, idx)))
+		paid["cells"] = [] if now.has(-1) else now
 	fires = GameLogic.carry_fires(fires, moved)
 
 # ---------------------------------------------------------------------------
@@ -1311,6 +1324,7 @@ func _position() -> Dictionary:
 		"shifts": shifts_left,
 		"points": round_points,
 		"claimed": claimed_patterns,
+		"paid": paid_shapes,
 		"scores": scores,
 		"next_first": _next_first,
 		"powers": run_mode.power_state(),
@@ -1342,6 +1356,7 @@ func _restore_position(at: Dictionary) -> void:
 	# This starts the claims afresh, so they come after it.
 	_rebuild_patterns()
 	claimed_patterns = at["claimed"]
+	paid_shapes = at.get("paid", [])
 	_apply_tile_visuals()
 	_refresh_cells()
 	_refresh_bonus_icons()
@@ -1503,14 +1518,50 @@ func dead_lines() -> Array:
 		lines.append_array(_dead_boards[at])
 	return lines
 
-# Highlight every cell of every win condition the winner currently holds.
-# In classic mode that's the one line they just completed; in points mode it
-# shows the whole set of shapes they banked and still hold. On a
-# points-on-a-full-board win the winner may hold nothing right now, in which
-# case nothing highlights.
+# Where `player`'s points came from: ": L shape +2 ×2, 2x2 square +2". What
+# didn't come from shapes (a trap, a head start) is a bonus.
+func _tally(player: int) -> String:
+	var parts: Dictionary = {}
+	var rest := int(round_points[player])
+	for paid in paid_shapes:
+		if int(paid["player"]) == player:
+			var line := "%s +%d" % [paid["name"], paid["points"]]
+			parts[line] = int(parts.get(line, 0)) + 1
+			rest -= int(paid["points"])
+	if rest > 0:
+		parts["bonus +%d" % rest] = 1
+	if parts.is_empty():
+		return ""
+	return ": " + ", ".join(parts.keys().map(func(line): return line if parts[line] == 1 else "%s ×%d" % [line, parts[line]]))
+
+# The shapes that have paid and are still on the board in one piece.
+func standing_shapes() -> Array:
+	return paid_shapes.filter(func(paid):
+		return not paid["cells"].is_empty() and paid["cells"].all(func(idx): return int(board[idx]) == int(paid["player"])))
+
+# Paid shapes that came over the network, without anything that isn't one.
+func _clean_paid(raw: Variant) -> Array:
+	var out: Array = []
+	for paid in raw if raw is Array else []:
+		if not paid is Dictionary:
+			continue
+		var clean := {"player": 2 if int(paid.get("player", 1)) == 2 else 1, "name": str(paid.get("name", "")).left(30),
+			"points": int(paid.get("points", 0))}
+		for field in ["cells", "at"]:
+			clean[field] = _ints(paid.get(field)).filter(func(idx): return idx >= 0 and idx < board.size())
+		out.append(clean)
+	return out
+
+# Show what won. When it was played for points the board goes through the shapes
+# that paid, one at a time (BoardFX.play_recap), since they can overlap. In
+# classic mode:
+# highlight every cell of every win condition the winner currently holds.
 func _highlight_winner(winner: int) -> void:
 	# Notakto's lines are the loser's, and already struck through.
 	if is_notakto():
+		return
+	if win_mode == WinMode.POINTS:
+		board_fx.play_recap(standing_shapes())
 		return
 	for entry in GameLogic.completed_patterns(board, win_patterns):
 		if int(entry["player"]) != winner:
@@ -2742,6 +2793,7 @@ func _snapshot() -> Dictionary:
 		"scores": [scores[1], scores[2], scores["draw"]],
 		# JSON would turn its number keys into text.
 		"claimed": Marshalls.variant_to_base64(claimed_patterns),
+		"paid": paid_shapes,
 		"power_state": run_mode.power_state(),
 	}
 
@@ -2792,6 +2844,7 @@ func _apply_snapshot(data: Dictionary) -> bool:
 	var claimed: Variant = Marshalls.base64_to_variant(str(data.get("claimed", "")))
 	if typeof(claimed) == TYPE_DICTIONARY and claimed.has_all([1, 2]):
 		claimed_patterns = claimed
+	paid_shapes = _clean_paid(data.get("paid"))
 	run_mode.restore_power_state(data.get("power_state"))
 	last_score_note = str(data.get("note", ""))
 	current_player = 2 if int(data.get("player", 1)) == 2 else 1

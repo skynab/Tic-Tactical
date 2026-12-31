@@ -43,6 +43,8 @@ const ROTATE_TIME := 0.45
 const SWAP_TIME := 0.42       # the Swap item's two marks trading places
 const PIN_TIME := 0.2         # a bolt going down under a mark (Pin, Anchor)
 const SCORE_TIME := 1.5       # a scored shape staying lit
+const SCORE_EACH := 0.9       # ...or this long each, when several score together
+const RECAP_EACH := 1.5       # each scored shape's turn, once the round is over
 const SCORE_HOLD := 0.6       # ...and holding up the next move, so it's seen in place
 const COLOR_BOLT := Color(0.72, 0.76, 0.82)
 # Queued animation past this many seconds plays faster to catch up, and the
@@ -117,6 +119,11 @@ var _sounds_due: Array = []
 # floating "+1"), each {"kind", "t", "dur", ...}; "t" starts below 0 for one
 # that waits.
 var _effects: Array = []
+# The shapes being gone through now the round is over (see play_recap), which
+# one is lit, and for how long it has been.
+var _recap: Array = []
+var _recap_at := 0
+var _recap_t := 0.0
 # The arrow preview while one is up, else {} (see show_preview).
 var _preview: Dictionary = {}
 # Cells this layer has covered, by index.
@@ -163,6 +170,7 @@ func clear() -> void:
 	_effects.clear()
 	_sounds_due.clear()
 	_preview = {}
+	_recap = []
 	_beat_t = 0.0
 	_sync_covers()
 	_covered.clear()
@@ -315,20 +323,34 @@ func play_trap(index: int, gainer: int) -> void:
 # `piece` scored a shape on `shape_cells` for `points`: its cells light up and
 # the points float off the middle of it. The next move waits SCORE_HOLD to be
 # drawn, or the board could slide out from under the lit cells right away;
-# shapes scored together light up together.
-func play_score(shape_cells: Array, piece: int, points: int) -> void:
+# shapes scored together take turns, so it's clear which cells made which.
+func play_score(shape_cells: Array, piece: int, points: int, title: String = "") -> void:
 	var color: Color = CellScript.color_x if piece == 1 else CellScript.color_o
 	var beat := _beat("score", main.board.duplicate(), main.board.duplicate())
 	beat["piece"] = piece
 	for index in shape_cells:
 		beat["effects"].append({"kind": "score", "cell": int(index), "color": color, "dur": SCORE_TIME})
 	beat["effects"].append({"kind": "float", "cell": int(shape_cells[shape_cells.size() / 2]),
-		"text": "+%d" % points, "color": Color.WHITE, "size": 34, "dur": SCORE_TIME})
+		"text": ("%s +%d" % [title, points]).strip_edges(), "color": Color.WHITE, "size": 34 if title == "" else 26, "dur": SCORE_TIME})
 	beat["sounds"].append([0.0, "score", 1.0])
 	beat["dur"] = SCORE_HOLD
 	if not _queue.is_empty() and String(_queue[-1]["kind"]) == "score":
-		_queue[-1]["dur"] = 0.0
+		_queue[-1]["dur"] = SCORE_EACH
+		for e in _queue[-1]["effects"]:
+			e["dur"] = minf(float(e["dur"]), SCORE_EACH)
 	_queue_beat(beat)
+
+# The round is over: light up the shapes that paid, one after another, over and
+# over until the board is cleared. `shapes` is Main.standing_shapes.
+func play_recap(shapes: Array) -> void:
+	_recap = shapes
+	_recap_at = 0
+	_recap_t = 0.0
+	set_process(not shapes.is_empty() or is_processing())
+	queue_redraw()
+
+func recap_shape() -> Dictionary:
+	return _recap[_recap_at] if not _recap.is_empty() else {}
 
 # The mark on `index` was rubbed out (the Eraser). `before` still has it.
 func play_erase(before: Array, index: int) -> void:
@@ -575,6 +597,14 @@ func _process(delta: float) -> void:
 	if main == null:
 		set_process(false)
 		return
+	if _queue.is_empty() and _effects.is_empty() and _preview.is_empty() and not _recap.is_empty():
+		# Nothing changes between one shape and the next.
+		_recap_t += delta
+		if _recap_t >= RECAP_EACH:
+			_recap_t = 0.0
+			_recap_at = (_recap_at + 1) % _recap.size()
+			queue_redraw()
+		return
 	var dt := delta * _speed()
 	if not _queue.is_empty():
 		_beat_t += dt
@@ -592,7 +622,7 @@ func _process(delta: float) -> void:
 	_effects = _effects.filter(func(e): return float(e["t"]) < float(e["dur"]))
 	_sync_covers()
 	queue_redraw()
-	if _queue.is_empty() and _effects.is_empty() and _preview.is_empty():
+	if _queue.is_empty() and _effects.is_empty() and _preview.is_empty() and _recap.is_empty():
 		set_process(false)
 
 # How much faster than real time to play: the chosen pace, and more when the queue has
@@ -644,6 +674,8 @@ func _draw() -> void:
 	if not _is_placing():
 		for line in main.dead_lines():
 			_draw_strike(geo, line)
+	if _queue.is_empty() and _effects.is_empty() and _preview.is_empty() and not _recap.is_empty():
+		_draw_recap(geo)
 	for e in _effects:
 		if float(e["t"]) >= 0.0:
 			_draw_effect(e, geo)
@@ -654,6 +686,30 @@ func _is_placing() -> bool:
 # True for a cell on a dead Notakto board, which shows its own mark throughout.
 func _is_still(index: int) -> bool:
 	return main.is_dead_cell(index) and not _is_placing()
+
+# The shape whose turn it is: its cells lit, and what it is and paid above them.
+func _draw_recap(geo: Dictionary) -> void:
+	var shape: Dictionary = _recap[_recap_at]
+	var color: Color = main.mark_color(int(shape["player"]))
+	var around := Rect2()
+	for index in shape["cells"]:
+		var rect := _cell_rect(geo, int(index))
+		around = rect if around.size == Vector2.ZERO else around.merge(rect)
+		var box := _box(Color(color, 0.38), color.lightened(0.35))
+		box.set_border_width_all(4)
+		draw_style_box(box, rect)
+	_draw_caption(geo, "%s +%d" % [shape["name"], shape["points"]], Vector2(around.get_center().x, around.position.y), color)
+
+# `text` in a small dark box centered on `at`, kept over the board.
+func _draw_caption(geo: Dictionary, text: String, at: Vector2, color: Color) -> void:
+	var font: Font = geo["font"]
+	var fs := 22
+	var size := Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 20.0, font.get_height(fs) + 6.0)
+	var board := _cell_rect(geo, 0).merge(_cell_rect(geo, main.cells.size() - 1))
+	var corner := at - size / 2
+	corner.x = clampf(corner.x, board.position.x, maxf(board.position.x, board.end.x - size.x))
+	draw_style_box(_box(Color(0.1, 0.1, 0.14, 0.94), color), Rect2(corner, size))
+	draw_string(font, corner + Vector2(10.0, 3.0 + font.get_ascent(fs)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 # A bar through a line of three, end to end.
 func _draw_strike(geo: Dictionary, line: Array) -> void:
@@ -993,8 +1049,12 @@ func _draw_effect(e: Dictionary, geo: Dictionary) -> void:
 			var font: Font = geo["font"]
 			var text := String(e["text"])
 			var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			draw_string(font, center + Vector2(-width * 0.5, -u * cell_size.y * 0.6), text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+			# A long one stays over the board, and readable over the marks.
+			var board := _cell_rect(geo, 0).merge(_cell_rect(geo, main.cells.size() - 1))
+			var left := clampf(center.x - width * 0.5, board.position.x, maxf(board.position.x, board.end.x - width))
+			var spot := Vector2(left, center.y - u * cell_size.y * 0.6)
+			draw_string_outline(font, spot, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.08, 0.08, 0.12, c.a))
+			draw_string(font, spot, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
 		"dust":
 			var c := COLOR_DUST
 			c.a = 0.7 * (1.0 - u)

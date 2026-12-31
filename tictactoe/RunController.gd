@@ -526,10 +526,10 @@ func unscored_note(mover: int, placed: int, awarded: Array) -> String:
 		if run == null:
 			# Both sides score everything here; only an overlap goes unpaid.
 			if pattern.get("separate", false):
-				return "%s: touches one already paid" % shape
+				return "%s: no points, it overlaps one already paid" % shape
 			continue
 		if GameLogic.pattern_player(pattern) == mover:
-			return "%s: touches one already paid" % shape
+			return "%s: no points, it overlaps one already paid" % shape
 		if not mine.has(kind):
 			return "%s: not one of your shapes this round" % shape
 		if run.has_curse("crooked") and GameLogic.is_diagonal_line(pattern, main.grid_cols):
@@ -992,7 +992,7 @@ const SAVED_ROUND := [
 # And of Main's.
 const SAVED_BOARD := [
 	"board", "tiles", "fires", "bonus_armed", "current_player", "shifts_left", "round_points",
-	"claimed_patterns", "last_score_note",
+	"claimed_patterns", "last_score_note", "paid_shapes",
 ]
 # True while a saved run is being put back, when nothing should be saved.
 var _resuming := false
@@ -1066,7 +1066,7 @@ func _restore_board(data: Dictionary) -> void:
 		if data["round"].has(field):
 			set(field, data["round"][field])
 	for field in SAVED_BOARD:
-		if field != "claimed_patterns" and data["board"].has(field):
+		if field not in ["claimed_patterns", "paid_shapes"] and data["board"].has(field):
 			main.set(field, data["board"][field])
 	var dice: Array = data["dice"]
 	main.rng.state = dice[0]
@@ -1079,6 +1079,7 @@ func _restore_board(data: Dictionary) -> void:
 	# The tiles may have changed since the round began (a wall, a bolt).
 	main._rebuild_patterns()
 	main.claimed_patterns = data["board"]["claimed_patterns"]
+	main.paid_shapes = data["board"].get("paid_shapes", [])
 	main._apply_tile_visuals()
 	main._refresh_cells()
 	main._refresh_bonus_icons()
@@ -2252,6 +2253,7 @@ func _show_rules() -> void:
 		flow.add_theme_constant_override("v_separation", 8)
 		rules_box.add_child(flow)
 		_fill_shapes(flow, _shape_points(side[1]), 36, 17, side[2])
+	_add_paid_shapes()
 	for entry in rule_entries():
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 12)
@@ -2286,6 +2288,7 @@ func _show_free_rules() -> void:
 	var points := _free_points()
 	_fill_shapes(flow, points, 36, 17, false)
 	_name_free_shapes(flow, points, scored, true)
+	_add_paid_shapes()
 	var entries := _tile_entries()
 	for id in main.powers:
 		if RunState.RELICS.has(id):
@@ -2297,6 +2300,36 @@ func _show_free_rules() -> void:
 		_add_rules_text(entry["name"], 18, RULE_COLORS[entry["group"]], pair)
 		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
 	main.layout.popup(rules_dialog)
+
+# In Rules: each shape that has paid this round, on a little board where it was
+# made.
+func _add_paid_shapes() -> void:
+	if main.win_mode != Main.WinMode.POINTS:
+		return
+	for player in [1, 2]:
+		var paid: Array = main.paid_shapes.filter(func(shape): return int(shape["player"]) == player)
+		if paid.is_empty():
+			continue
+		_add_rules_text("%s: %d points so far, from" % [main.player_name(player), main.round_points[player]], 18,
+			Main.CellScript.color_x if player == 1 else Main.CellScript.color_o)
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 18)
+		flow.add_theme_constant_override("v_separation", 8)
+		rules_box.add_child(flow)
+		for shape in paid:
+			var entry := HBoxContainer.new()
+			entry.add_theme_constant_override("separation", 8)
+			var board := Control.new()
+			board.set_script(PatternIconScript)
+			board.custom_minimum_size = Vector2(60, 60)
+			board.for_cpu = player == 2
+			entry.add_child(board)
+			board.setup(main.grid_cols, main.grid_rows, shape["at"])
+			var label := Label.new()
+			label.text = "%s\n+%d" % [shape["name"], shape["points"]]
+			label.add_theme_font_size_override("font_size", main.layout.text_px(16))
+			entry.add_child(label)
+			flow.add_child(entry)
 
 const HELP := [
 	["The goal", "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target. Against the computer you can play either side, and you choose who goes first."],

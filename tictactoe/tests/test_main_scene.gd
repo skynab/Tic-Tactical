@@ -32,6 +32,7 @@ func run_all(root: Window) -> Array:
 	test_square_rebuilt_after_a_shift_pays(root)
 	test_shapes_built_off_a_four_in_a_row(root)
 	test_unscored_shapes_say_why(root)
+	test_what_scored_is_shown(root)
 	test_quake_keeps_the_score_note(root)
 	test_full_board_waits_for_arrows(root)
 	test_computer_plays_on_after_a_full_board(root)
@@ -457,6 +458,59 @@ func test_shapes_built_off_a_four_in_a_row(root: Window) -> void:
 		_expect_true(main.last_score_note.contains("2x2 square"), "a square off the four at %d should score: %s" % [foot, main.last_score_note])
 		_free_main(root, main)
 
+# A 2x3 block of X: two squares and an L pay, and the other L's in it don't.
+func test_what_scored_is_shown(root: Window) -> void:
+	var main := _make_main(root)
+	_select_mnk(main, 4, 4, 4)
+	for kind in main.pattern_controls:
+		main.pattern_controls[kind]["check"].button_pressed = kind in ["square", "l_shape"]
+	main.win_mode_option.select(main.win_mode_option.get_item_index(main.WinMode.POINTS))
+	main.points_target_spin.value = 6
+	main._on_restart_pressed()
+	for index in [2, 5, 3, 13, 6, 14, 7, 15, 10, 12, 11]:
+		main._on_cell_pressed(index)
+	_expect_true(main.game_over, "two squares and an L make 6")
+	_expect_eq(main.paid_shapes.map(func(paid): return paid["name"]).count("2x2 square"), 2, "two squares paid")
+	_expect_eq(main.paid_shapes.map(func(paid): return paid["name"]).count("L shape"), 1, "and one L")
+	_expect_true(main.status_label.text.begins_with("X wins 6–0: ") and main.status_label.text.contains("2x2 square +2 ×2")
+		and main.status_label.text.contains("L shape +2"), "the result says what paid: %s" % main.status_label.text)
+	# The board goes through them one at a time, once the last has been shown.
+	for n in range(200):
+		if main.board_fx._queue.is_empty() and main.board_fx._effects.is_empty():
+			break
+		main.board_fx._process(0.05)
+	var seen: Array = []
+	for n in range(4):
+		seen.append(main.board_fx.recap_shape()["cells"])
+		main.board_fx._process(BoardFX.RECAP_EACH)
+	_expect_eq(seen.slice(0, 3), main.paid_shapes.map(func(paid): return paid["cells"]), "each gets its turn")
+	_expect_eq(seen[3], seen[0], "and round again")
+	main.run_mode._show_rules()
+	_expect_true(_rules_text(main).contains("6 points so far"), "Rules says where they came from: %s" % _rules_text(main))
+	main.run_mode.rules_dialog.hide()
+	# Somebody joining, or coming back, is told as well.
+	var guest := _make_main(root)
+	_connect_as(guest, Multiplayer.GUEST)
+	guest._on_mp_message(_by_wire(main._snapshot()), true)
+	_expect_eq(guest.paid_shapes.map(func(paid): return paid["cells"]), seen.slice(0, 3), "an online guest sees the same shapes")
+	_expect_eq(guest._clean_paid([4, {"cells": [99, 1], "player": 7}]).size(), 1, "but not nonsense")
+	_disconnect(guest)
+	_free_main(root, guest)
+	# They move with their marks, and are gone from the board when one is lost.
+	main._on_undo_pressed()
+	_expect_eq(main.paid_shapes.size(), 2 if main.round_points[1] == 4 else 1, "undo takes the last ones back")
+	_expect_true(main.board_fx.recap_shape().is_empty(), "and stops the showing")
+	var made: Array = main.paid_shapes[0]["at"].duplicate()
+	var before: int = main.standing_shapes().size()
+	_expect_true(before > 0, "they're still standing")
+	main.shifts_left[main.current_player] = 3
+	main._on_shift("left")
+	_expect_eq(main.paid_shapes[0]["cells"], made.map(func(idx): return idx - 1), "a shape moves with its marks")
+	_expect_eq(main.paid_shapes[0]["at"], made, "but was made where it was")
+	main.carry_claims({main.paid_shapes[0]["cells"][0]: -1})
+	_expect_eq(main.paid_shapes[0]["cells"], [], "and one that loses a mark is gone")
+	_free_main(root, main)
+
 func test_unscored_shapes_say_why(root: Window) -> void:
 	# The Donut: squares are the computer's only, unless you've picked them up.
 	var main := _shape_round(root, 3)
@@ -476,7 +530,7 @@ func test_unscored_shapes_say_why(root: Window) -> void:
 	_expect_true(main.last_score_note.contains("L shape"), "the first L should pay: %s" % main.last_score_note)
 	main.current_player = 1
 	main._on_cell_pressed(1)
-	_expect_true(main.last_score_note.contains("L shape: touches one already paid"), "the second should say why not: %s" % main.last_score_note)
+	_expect_true(main.last_score_note.contains("L shape: no points, it overlaps one already paid"), "the second should say why not: %s" % main.last_score_note)
 	_free_main(root, main)
 
 # A Quake right after a move that scored adds to the note about it.
@@ -3756,7 +3810,7 @@ func test_reward_shapes_in_free_play(root: Window) -> void:
 	_expect_eq(main.round_points[1], 2, "an L should pay in free play")
 	_play(main, [24, 1])
 	_expect_eq(main.round_points[1], 2, "an overlapping one shouldn't")
-	_expect_true(main.status_label.text.contains("touches one already paid"),
+	_expect_true(main.status_label.text.contains("overlaps one already paid"),
 		"and the status should say why, got: %s" % main.status_label.text)
 	_free_main(root, main)
 
