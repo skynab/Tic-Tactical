@@ -29,6 +29,7 @@ func run_all(root: Window) -> Array:
 	test_points_mode_wins_on_target(root)
 	test_points_mode_claim_blocks_refarming(root)
 	test_rebuilt_pays_option(root)
+	test_dialogs_let_the_window_close(root)
 	test_paid_marks_stay_paid_however_they_move(root)
 	test_square_rebuilt_after_a_shift_pays(root)
 	test_shapes_built_off_a_four_in_a_row(root)
@@ -378,6 +379,32 @@ func test_points_mode_wins_on_target(root: Window) -> void:
 	_free_main(root, main)
 
 # O holds a square on a full board, X's arrow pushes half of it off, and O fills
+# Godot ignores the window's X while an exclusive dialog is open. Ours aren't,
+# and still keep clicks off the game behind them.
+func test_dialogs_let_the_window_close(root: Window) -> void:
+	var main := _make_main(root)
+	var dialogs: Array = main.find_children("*", "AcceptDialog", true, false)
+	dialogs.append_array(main.find_children("*", "AcceptDialog", true, true).filter(func(d): return not dialogs.has(d)))
+	_expect_true(dialogs.size() >= 10, "the game's dialogs should all be found")
+	var shade: Control = main.layout._shade
+	for dialog in dialogs:
+		_expect_false(shade.visible, "nothing should be in the way before %s opens" % dialog.name)
+		main.layout.popup(dialog)
+		_expect_false(dialog.exclusive, "%s shouldn't stop the window closing" % dialog.name)
+		_expect_true(shade.visible, "%s should keep clicks off the game" % dialog.name)
+		dialog.hide()
+	_expect_false(shade.visible, "the game should take clicks again after")
+	# One on top of another: only the newer takes input, till it goes.
+	main.layout.popup(main.config_dialog)
+	main.layout.popup(main.settings_dialog)
+	_expect_true(main.config_dialog.gui_disable_input, "the dialog underneath should wait")
+	_expect_false(main.settings_dialog.gui_disable_input, "the one on top shouldn't")
+	main.settings_dialog.hide()
+	_expect_false(main.config_dialog.gui_disable_input, "and then it's the first one's turn")
+	_expect_true(shade.visible, "with the game still behind it")
+	main.config_dialog.hide()
+	_free_main(root, main)
+
 # it in again. Whether that pays is an option.
 func test_rebuilt_pays_option(root: Window) -> void:
 	for pays in [true, false]:

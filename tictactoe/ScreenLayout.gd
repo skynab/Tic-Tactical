@@ -69,6 +69,10 @@ var _side_scroll: ScrollContainer
 # The column's rows in their scene order, to put back for the compact layout.
 var _rows: Array[Node] = []
 var _applied := false
+# Dialogs on screen, the newest last, and what keeps the mouse off the game
+# behind them.
+var _open_dialogs: Array = []
+var _shade: Control
 
 func setup(owner_main: Main) -> void:
 	main = owner_main
@@ -91,6 +95,7 @@ func setup(owner_main: Main) -> void:
 	get_window().size_changed.connect(update)
 	_vbox().minimum_size_changed.connect(_on_content_grew)
 	main.points_row.visibility_changed.connect(_sync_points)
+	_add_shade()
 	update()
 
 func _vbox() -> VBoxContainer:
@@ -462,12 +467,50 @@ static func cell_size(room: Vector2, cols: int, rows: int, narrow: int = 0, gap:
 # ---------------------------------------------------------------------------
 
 # Open `dialog` centered, no wider than the screen and as tall as it needs.
+#
+# Godot drops the window's close request (its X, Alt+F4) while an exclusive
+# dialog is open, so ours aren't. What that would have done, holding the rest of
+# the game off until the dialog is dealt with, is up to _on_dialog_toggled.
 func popup(dialog: AcceptDialog) -> void:
 	if not dialog.has_meta("wide_size"):
 		dialog.set_meta("wide_size", dialog.size)
+	# Its first time.
+	if dialog.exclusive:
+		dialog.exclusive = false
+		dialog.visibility_changed.connect(_on_dialog_toggled.bind(dialog))
+		dialog.focus_entered.connect(_focus_top_dialog)
 	_size_dialog(dialog)
 	dialog.popup_centered()
 	refit(dialog)
+
+func _add_shade() -> void:
+	# Above everything in the game; the dialogs are windows, above any layer.
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	main.add_child(layer)
+	_shade = Control.new()
+	_shade.name = "DialogShade"
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.visible = false
+	_shade.gui_input.connect(func(event: InputEvent):
+		# A click beside the dialog mustn't take the keyboard away from it.
+		if event is InputEventMouseButton:
+			_focus_top_dialog())
+	layer.add_child(_shade)
+
+# Only the newest dialog takes input, and the game takes none while there's one.
+func _on_dialog_toggled(dialog: AcceptDialog) -> void:
+	_open_dialogs.erase(dialog)
+	dialog.gui_disable_input = false
+	if dialog.visible:
+		_open_dialogs.append(dialog)
+	for open in _open_dialogs:
+		open.gui_disable_input = open != _open_dialogs.back()
+	_shade.visible = not _open_dialogs.is_empty()
+
+func _focus_top_dialog() -> void:
+	if not _open_dialogs.is_empty() and not _open_dialogs.back().has_focus():
+		_open_dialogs.back().grab_focus()
 
 # Size an open dialog to its contents again, after they've changed.
 func refit(dialog: AcceptDialog) -> void:
