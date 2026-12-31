@@ -37,6 +37,8 @@ func setup(board_owner: Main) -> void:
 	clip_contents = true
 	visible = false
 	size = Vector2(VIEW, VIEW)
+	# The gaps between squares are the grid's own; a hold can start there too.
+	main.grid_container.gui_input.connect(_on_gap_input)
 
 func is_open() -> bool:
 	return _state == OPEN
@@ -53,12 +55,19 @@ func takes_click() -> bool:
 
 # What a square has been sent. It only gets a press that nothing covers.
 func on_cell_input(event: InputEvent, cell: Control) -> void:
+	_on_press(event, cell, cell.size.y)
+
+func _on_press(event: InputEvent, on: Control, cell_px: float) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
 			and event.device == InputEvent.DEVICE_ID_EMULATION and main.run_mode.profile.hold_zoom \
-			and cell.size.y < BIG_ENOUGH:
+			and cell_px < BIG_ENOUGH:
 		_state = WAITING
 		_held = 0.0
-		_finger = cell.get_global_transform() * event.position
+		_finger = on.get_global_transform() * event.position
+
+func _on_gap_input(event: InputEvent) -> void:
+	if not main.cells.is_empty():
+		_on_press(event, main.grid_container, main.cells[0].size.y)
 
 func _process(delta: float) -> void:
 	# A dialog that opens meanwhile takes the lift for itself.

@@ -1449,6 +1449,8 @@ func test_holding_zooms_in(root: Window) -> void:
 	_pick_preset(main, "Five in a Row")
 	main._on_restart_pressed()
 	# Laid out by hand: nothing else is until the next frame.
+	main.grid_container.global_position = Vector2(500, 100)
+	main.grid_container.size = Vector2(524, 524)
 	for i in range(main.cells.size()):
 		main.cells[i].global_position = Vector2(500 + 44 * (i % 12), 100 + 44 * (i / 12))
 		main.cells[i].size = Vector2(40, 40)
@@ -1458,6 +1460,10 @@ func test_holding_zooms_in(root: Window) -> void:
 	zoom._play(31)
 	_expect_eq([main.board[30], main.board[31]], [0, 1], "it plays where the finger lifts, not where it landed")
 	_expect_false(zoom.visible, "and the view closes")
+	# From the gap between two squares as well.
+	_hold_finger(main, at + Vector2(22, 0), Vector2(66, 0))
+	zoom._play(32)
+	_expect_eq(main.board[32], 2, "a hold can start between two squares")
 	var held: Array = main.board.duplicate()
 	zoom._finger = at
 	_expect_eq(zoom._cell_at(at + Vector2(22, 0)), 30, "a gap belongs to the square beside it")
