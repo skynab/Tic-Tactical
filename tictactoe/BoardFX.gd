@@ -135,6 +135,7 @@ static var _sound_cache: Dictionary = {}
 func setup(board_owner: Main) -> void:
 	main = board_owner
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_can_play = DisplayServer.get_name() != "headless"
 	set_process(false)
@@ -921,7 +922,7 @@ func _box(bg: Color, border: Color) -> StyleBoxFlat:
 
 # The arrow preview: every piece where it would end up (from shift_board), in
 # its own color. Where each came from and the way it goes are only a faint
-# grey, so the board to come stands out; a red cross is a piece lost.
+# grey, so the board to come stands out; a red skull is a piece lost.
 func _draw_preview(geo: Dictionary) -> void:
 	var cols := int(geo["cols"])
 	var after: Array = _preview["after"]
@@ -940,16 +941,14 @@ func _draw_preview(geo: Dictionary) -> void:
 			BoardMotion.FATE_MOVE:
 				_draw_trail(geo, from, _cell_vec(int(trip["to"]), cols), true)
 			BoardMotion.FATE_FELL:
-				# Lost: a small faded copy where it goes, crossed out.
+				# Lost: a skull where it goes.
 				var hole := _cell_vec(int(trip["path"][-1]), cols)
 				_draw_trail(geo, from, hole, false)
-				_draw_mark(geo, piece, _px(geo, hole), GONE_ALPHA, Vector2.ONE * 0.55, 0.0, COLOR_GONE)
-				_draw_cross(_px(geo, hole), cell_size.y * 0.2)
+				_draw_skull(_px(geo, hole), cell_size.y * 0.27)
 			BoardMotion.FATE_OFF:
 				var edge := _cell_vec(int(trip["exit"]), cols) + step * 0.62
 				_draw_trail(geo, from, edge, false)
-				_draw_mark(geo, piece, _px(geo, edge), GONE_ALPHA, Vector2.ONE * 0.45, 0.0, COLOR_GONE)
-				_draw_cross(_px(geo, edge), cell_size.y * 0.16)
+				_draw_skull(_px(geo, edge), cell_size.y * 0.2)
 			BoardMotion.FATE_WRAP:
 				var far := _cell_vec(int(trip["to"]), cols)
 				_draw_trail(geo, from, _cell_vec(int(trip["exit"]), cols) + step * 0.6, false)
@@ -981,9 +980,12 @@ func _draw_trail(geo: Dictionary, a: Vector2, b: Vector2, head: bool, entering: 
 		draw_line(end, end - dir * 9.0 + side, c, 3.0, true)
 		draw_line(end, end - dir * 9.0 - side, c, 3.0, true)
 
-func _draw_cross(center: Vector2, half: float) -> void:
-	draw_line(center + Vector2(-half, -half), center + Vector2(half, half), COLOR_LOST, 3.0, true)
-	draw_line(center + Vector2(-half, half), center + Vector2(half, -half), COLOR_LOST, 3.0, true)
+# A piece is lost here. (Not a cross: that looks like one of the marks.)
+func _draw_skull(center: Vector2, half: float) -> void:
+	half = clampf(half, 10.0, 24.0)
+	draw_circle(center, half * 1.3, Color(0.1, 0.1, 0.14, 0.85), true, -1.0, true)
+	draw_texture_rect(RunIcon.texture_of("sudden_death"), Rect2(center - Vector2(half, half), Vector2(half, half) * 2.0),
+		false, COLOR_LOST)
 
 # ---------------------------------------------------------------------------
 # Effects
