@@ -45,6 +45,7 @@ func run_all(root: Window) -> Array:
 	test_warning_when_nothing_is_ticked(root)
 	test_four_by_four_preset_reseeds_squares_and_diamonds(root)
 	test_config_dialog_fits_its_contents(root)
+	test_new_game_opens_on_the_preset(root)
 	test_layout_fits_the_design_viewport(root)
 	test_online_play_folds_away(root)
 	test_stretch_settings_scale_the_ui(root)
@@ -655,13 +656,43 @@ func test_four_by_four_preset_reseeds_squares_and_diamonds(root: Window) -> void
 # The New Game dialog's window size is hand-set in the scene, so it needs a
 # guard: big enough for the controls it holds (the win-condition grid made it
 # considerably taller), and still small enough to fit the game's viewport.
+func test_new_game_opens_on_the_preset(root: Window) -> void:
+	for size in [Vector2i(_design_viewport()), ScreenLayout.COMPACT_SIZE]:
+		var main := _make_main(root)
+		root.size = size
+		main.layout.update()
+		var box: Node = main.config_dialog.get_node("ConfigScroll/ConfigBox")
+		main._on_new_game_pressed()
+		_expect_true(main.preset_option.is_visible_in_tree() and main.more_button.is_visible_in_tree(), "the preset should show")
+		_expect_true(main.opponent_option.is_visible_in_tree(), "and so should the opponent")
+		for hidden in [box.get_node("Columns"), box.get_node("Powers"), main.powers_button]:
+			_expect_false(hidden.visible, "%s should wait for More options" % hidden.name)
+		var small: Vector2i = main.config_dialog.size
+		main.more_button.button_pressed = true
+		_expect_true(box.get_node("Columns").visible, "More options should show the settings")
+		_expect_eq(box.get_node("Powers").visible, main.layout.compact, "with the powers at the end on a phone")
+		_expect_true(main.config_dialog.size.y > small.y, "and the dialog should grow")
+		main.more_button.button_pressed = false
+		_expect_false(box.get_node("Columns").visible, "Fewer options should put them away")
+		# A preset is all it takes, and the next time it's back to just that.
+		main.more_button.button_pressed = true
+		_pick_preset(main, "Ice Rink")
+		main.config_dialog.hide()
+		main.config_dialog.confirmed.emit()
+		_expect_true(main.tiles.has("ice"), "Start Game plays the preset")
+		main._on_new_game_pressed()
+		_expect_false(box.get_node("Columns").visible, "it should open on the preset every time")
+		_free_main(root, main)
+	root.size = Vector2i(_design_viewport())
+
 func test_config_dialog_fits_its_contents(root: Window) -> void:
 	var main := _make_main(root)
 	var dialog: Window = main.config_dialog
 	# Measure it as the user sees it. popup_centered grows the window to its
 	# contents minimum, so checking beforehand would test the scene's stored
 	# size rather than the size actually shown.
-	main.layout.popup(dialog)
+	main._on_new_game_pressed()
+	main.more_button.button_pressed = true
 	# It scrolls when it has to, but on the design viewport it shouldn't.
 	var scroll: ScrollContainer = dialog.get_node("ConfigScroll")
 	var box: Control = scroll.get_node("ConfigBox")
@@ -3029,7 +3060,8 @@ func test_power_controls(root: Window) -> void:
 	_expect_false(main.run_mode.items_row.visible, "no item bar without powers")
 	_expect_eq(main.preset_option.get_item_text(main.preset_option.selected), "Classic", "a plain game is a preset")
 	var box: Node = main.config_dialog.get_node("ConfigScroll/ConfigBox")
-	_expect_false(box.get_node("Powers").visible, "the dialog opens on the rules")
+	main.more_button.button_pressed = true
+	_expect_false(box.get_node("Powers").visible, "More options opens on the rules")
 	var room: float = box.get_node("Columns").get_combined_minimum_size().y
 	main.powers_button.button_pressed = true
 	_expect_true(box.get_node("Powers").visible and not box.get_node("Columns").visible, "the button turns to the powers")

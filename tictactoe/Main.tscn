@@ -484,26 +484,41 @@ horizontal_scroll_mode = 0
 layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(560, 0)
-theme_override_constants/separation = 7
+theme_override_constants/separation = 4
 
-[node name="PresetRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+[node name="TopRow" type="HFlowContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 6
+
+[node name="PresetRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/TopRow"]
 layout_mode = 2
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="PresetLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/PresetRow"]
+[node name="PresetLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/TopRow/PresetRow"]
 layout_mode = 2
 text = "Preset:"
 theme_override_font_sizes/font_size = 17
 
-[node name="PresetOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/PresetRow"]
+[node name="PresetOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/TopRow/PresetRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
 
-[node name="PowersButton" type="Button" parent="ConfigDialog/ConfigScroll/ConfigBox/PresetRow"]
+[node name="OpponentRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/TopRow"]
 layout_mode = 2
-toggle_mode = true
-text = "Bonus powers"
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="OpponentLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/TopRow/OpponentRow"]
+layout_mode = 2
+text = "Opponent:"
+theme_override_font_sizes/font_size = 17
+
+[node name="OpponentOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/TopRow/OpponentRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(190, 0)
 
 [node name="PresetText" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
@@ -514,6 +529,21 @@ autowrap_mode = 3
 theme_override_font_sizes/font_size = 16
 theme_override_colors/font_color = Color(0.8, 0.8, 0.88, 1)
 
+[node name="MoreRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="MoreButton" type="Button" parent="ConfigDialog/ConfigScroll/ConfigBox/MoreRow"]
+layout_mode = 2
+toggle_mode = true
+text = "More options"
+
+[node name="PowersButton" type="Button" parent="ConfigDialog/ConfigScroll/ConfigBox/MoreRow"]
+layout_mode = 2
+toggle_mode = true
+text = "Bonus powers"
+
 [node name="Columns" type="BoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox"]
 layout_mode = 2
 theme_override_constants/separation = 24
@@ -521,26 +551,12 @@ theme_override_constants/separation = 24
 [node name="Left" type="VBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="Right" type="VBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
-
-[node name="OpponentRow" type="HBoxContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 10
-
-[node name="OpponentLabel" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow"]
-layout_mode = 2
-text = "Opponent:"
-theme_override_font_sizes/font_size = 17
-
-[node name="OpponentOption" type="OptionButton" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow"]
-layout_mode = 2
-custom_minimum_size = Vector2(190, 0)
 
 [node name="SideRow" type="HFlowContainer" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Left"]
 layout_mode = 2
@@ -735,7 +751,7 @@ layout_mode = 2
 size_flags_horizontal = 4
 columns = 4
 theme_override_constants/h_separation = 12
-theme_override_constants/v_separation = 6
+theme_override_constants/v_separation = 5
 
 [node name="HeaderIcon" type="Label" parent="ConfigDialog/ConfigScroll/ConfigBox/Columns/Right/PatternGrid"]
 layout_mode = 2

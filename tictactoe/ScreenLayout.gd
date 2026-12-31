@@ -392,16 +392,23 @@ func popup(dialog: AcceptDialog) -> void:
 	else:
 		dialog.remove_theme_constant_override("buttons_min_height")
 		dialog.remove_theme_constant_override("buttons_min_width")
-	var wide: Vector2i = dialog.get_meta("wide_size")
-	_fit_scroll(dialog)
-	dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else wide
+	_size_dialog(dialog)
 	dialog.popup_centered()
-	# Wrapped text has its real height now; close up around it.
+	refit(dialog)
+
+# Size an open dialog to its contents again, after they've changed.
+func refit(dialog: AcceptDialog) -> void:
+	_size_dialog(dialog)
+	dialog.move_to_center()
+	# Wrapped text has its real height a frame later; close up around it.
 	await get_tree().process_frame
 	if is_instance_valid(dialog) and dialog.visible:
-		_fit_scroll(dialog)
-		dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else wide
+		_size_dialog(dialog)
 		dialog.move_to_center()
+
+func _size_dialog(dialog: AcceptDialog) -> void:
+	_fit_scroll(dialog)
+	dialog.size = Vector2i(COMPACT_SIZE.x - 16, 0) if compact else dialog.get_meta("wide_size")
 
 # Contents in a scroll box are shown whole if the screen has the room, and
 # scroll if it doesn't (the New Game dialog on a phone).

@@ -311,6 +311,11 @@ var turn_o_label: Label
 # the New Game button; its OK button ("Start Game") confirms the settings
 # and starts a fresh game via _on_restart_pressed.
 var config_dialog: ConfirmationDialog
+# How big the New Game dialog is on a wide screen: with every option showing,
+# and with just the preset (which is as tall as it needs).
+const CONFIG_SIZE := Vector2i(1160, 660)
+const CONFIG_SIZE_PRESET := Vector2i(600, 0)
+var more_button: Button
 
 # ---- Multiplayer (WebSocket relay) ----
 # When `multiplayer_enabled` is true, input is gated by whose turn it is,
@@ -432,7 +437,7 @@ func _ready() -> void:
 	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
 	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
 
-	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/OpponentRow/OpponentOption
+	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/TopRow/OpponentRow/OpponentOption
 	opponent_option.clear()
 	opponent_option.add_item("Human (hot-seat)", Opponent.HUMAN)
 	opponent_option.add_item("Computer: Easy", Opponent.EASY)
@@ -1993,8 +1998,10 @@ func _build_power_controls() -> void:
 			grid.add_child(part)
 		power_controls[id] = control
 		power_hints[id] = hint
-	powers_button = $ConfigDialog/ConfigScroll/ConfigBox/PresetRow/PowersButton
+	powers_button = $ConfigDialog/ConfigScroll/ConfigBox/MoreRow/PowersButton
 	powers_button.toggled.connect(_show_powers_page)
+	more_button = $ConfigDialog/ConfigScroll/ConfigBox/MoreRow/MoreButton
+	more_button.toggled.connect(_on_more_toggled)
 
 # On a phone the powers are the end of one long list, with a few words on each.
 # A wide screen has no room for them under the rules, so they get a page of
@@ -2002,14 +2009,27 @@ func _build_power_controls() -> void:
 func lay_out_powers(compact: bool) -> void:
 	for id in power_hints:
 		power_hints[id].text = POWER_HINTS[id] if compact else RunController.power_text(id)
-	powers_button.visible = not compact
+	more_button.custom_minimum_size.y = ScreenLayout.TOUCH_HEIGHT if compact else 0
 	_show_powers_page(false)
+
+# The dialog opens on just the preset and opponent. More options brings out every setting.
+func _show_more_options(on: bool) -> void:
+	more_button.set_pressed_no_signal(on)
+	more_button.text = "Fewer options" if on else "More options"
+	_show_powers_page(false)
+
+func _on_more_toggled(on: bool) -> void:
+	_show_more_options(on)
+	layout.refit(config_dialog)
 
 func _show_powers_page(on: bool) -> void:
 	powers_button.set_pressed_no_signal(on)
+	var more := more_button.button_pressed
+	powers_button.visible = more and not layout.compact
 	var box := $ConfigDialog/ConfigScroll/ConfigBox
-	box.get_node("Columns").visible = layout.compact or not on
-	box.get_node("Powers").visible = layout.compact or on
+	box.get_node("Columns").visible = more and (layout.compact or not on)
+	box.get_node("Powers").visible = more and (layout.compact or on)
+	config_dialog.set_meta("wide_size", CONFIG_SIZE if more else CONFIG_SIZE_PRESET)
 	_label_powers_button()
 
 # Says how many powers are on, since they're out of sight on the rules page.
@@ -2058,7 +2078,7 @@ func _power_warning(cols: int, rows: int) -> String:
 const STAR_MODES := {"off": BonusMode.OFF, "corners": BonusMode.CORNERS, "random": BonusMode.RANDOM}
 
 func _setup_presets() -> void:
-	preset_option = $ConfigDialog/ConfigScroll/ConfigBox/PresetRow/PresetOption
+	preset_option = $ConfigDialog/ConfigScroll/ConfigBox/TopRow/PresetRow/PresetOption
 	preset_text = $ConfigDialog/ConfigScroll/ConfigBox/PresetText
 	preset_option.clear()
 	preset_option.add_item("Custom")
@@ -2131,7 +2151,7 @@ func _refresh_preset() -> void:
 
 func _show_preset_text() -> void:
 	var at := preset_option.selected
-	preset_text.text = GamePresets.LIST[at - 1]["text"] if at > 0 else "Your own mix of the settings below."
+	preset_text.text = GamePresets.LIST[at - 1]["text"] if at > 0 else "Your own mix of settings."
 
 # True when starting from the dialog would play the game `settings` describes.
 # Settings that make no difference to it (the target, or what shapes are
@@ -2177,7 +2197,7 @@ func _on_new_game_pressed() -> void:
 	if run_mode.is_active():
 		return
 	_sync_ui_to_applied_state()
-	_show_powers_page(false)
+	_show_more_options(false)
 	layout.popup(config_dialog)
 
 # Reset every dialog control so it shows the game's currently-applied state.
