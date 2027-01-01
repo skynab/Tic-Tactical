@@ -44,7 +44,7 @@ separate small Node.js service used only for online play.
   | *or* 5. Boss: The Frost Queen | 5x5, 4 in a row | 9 ice, 1 wall | In a row 4, Diamond 2, Four corners 3, X cross 3, L shape 2 | 9 | Hard | 2 / 4 |
   | *or* 5. Boss: The Dragon | 5x5, 4 in a row | 4 gold and 4 fire around the middle | In a row 4, 2x2 square 2, Diamond 2, Four corners 3, T shape 2, Ring 4 | 9 | Hard | 1 / 4 |
 
-  Each run is dealt one of the two bosses from its seed, and the map names it from the start.
+  Each run is dealt one of the four bosses from its seed, and the map names it from the start.
 
     The 4x4 rounds use free play's 4x4 rules: 4 in a row, 2x2 squares and diamonds, and **you score the squares and diamonds there too**, even if they aren't in your build. If one is, it pays you 1 more on those boards. A completed line is worth the whole target, so it takes the round.
 
@@ -275,11 +275,13 @@ separate small Node.js service used only for online play.
   | **Wildfire** | 5x5, 4 in a row | 8 fire tiles and 4 arrows each; first to 10. |
   | **Swiss Cheese** | 6x6, 4 in a row | 4 gaps and 4 pits to push pieces into; first to 8. |
   | **Shape Hunt** | 5x5 | Lines don't count, only the L, T, X cross, ring and knight's move; first to 10. |
+  | **Chaos** | 5x5, 4 in a row | Pieces wrap round the edges; 5 arrows, a Swap, a Rotate and 2 Nudges each; first to 10. |
+  | **Heist** | 4x4, 4 in a row | An Eraser, a Convert, a Pin and the Anchor relic each, but only 1 arrow; first to 7. |
   | **Five in a Row** | 12x12, 5 in a row | Gomoku: no arrows, first line wins. |
   | **Notakto** | 3x3 | Both sides play X, and three in a row loses. |
   | **Notakto x3** | Three 3x3 boards | The same, but only killing the last board loses. |
 - **Bonus powers** *(their own page under **More options** in the New Game dialog, or the end of the list on a phone)*: play with a run's powers outside a run. Set how many of each item everyone starts with (Eraser, Double Move, Rotate, Convert, Pin, Swap, Nudge), and switch on any of five relics that work all game (Anchor, First Strike, Momentum, Star Seeker, Wraparound). Both sides get the same, online too, and the item bar shows what's left on your turn. The computer gets the same and uses its items when one would block a threat, win, or clearly pay; the harder it plays, the less it misses. The **Chaos** and **Heist** presets are built around them. The rest of a run's relics only make sense in a run.
-- **Special tiles** *(in the New Game dialog)*: set how many of each of the run's terrain tiles (wall, pit, gap, ice, gold, trap, bolt; see **Terrain** above) to scatter over the board. They land somewhere new every game, and online the host's roll is shared with everyone. Walls, pits and gaps together stop at a third of the board, and the scatter always leaves at least one win condition possible; the dialog's amber note says when some won't fit. Gold and traps only change points, so they need a **Points target** round.
+- **Special tiles** *(in the New Game dialog)*: set how many of each of the run's terrain tiles (wall, pit, gap, ice, gold, trap, bolt, fire; see **Terrain** above) to scatter over the board. They land somewhere new every game, and online the host's roll is shared with everyone. Walls, pits and gaps together stop at a third of the board, and the scatter always leaves at least one win condition possible; the dialog's amber note says when some won't fit. Gold and traps only change points, so they need a **Points target** round.
 - **Selectable grid size** *(in the New Game dialog)*: an OptionButton lets you choose between **3x3**, **4x4**, and **MNK (custom)**.
   - 3x3 wins: rows, columns, and the two main diagonals (classic).
   - 4x4 wins: rows (4-in-a-row), columns, the two main diagonals, **any 2x2 square** of four matching marks, and **diamonds** — four matching marks in the cells directly above, below, left, and right of any single center cell. (The center cell itself is not part of the diamond — only the four surrounding cells must match.)
@@ -397,7 +399,7 @@ godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ```
 
 ## Making a Release
-`.github/workflows/release.yml` publishes a [GitHub release](https://github.com/skynab/Tic-Tactical/releases) when a version tag is pushed. It runs the tests, builds the game, and attaches `Tic-Tactical-<version>-windows.zip` and `Tic-Tactical-<version>-linux.tar.gz`. If a test or a build fails, nothing is published.
+`.github/workflows/release.yml` publishes a [GitHub release](https://github.com/skynab/Tic-Tactical/releases) when a version tag is pushed. It runs the tests, builds the game, and attaches `Tic-Tactical-<version>-windows.zip` and `Tic-Tactical-<version>-linux.tar.gz`. If a test or a build fails, it publishes nothing.
 
 1. Set the new version in `config/version` in `tictactoe/project.godot`, and get that onto `dev`.
 2. Tag that commit with the same version and push the tag:
@@ -408,7 +410,8 @@ git push origin v1.0.0
 ```
 
 - The tag has to match `config/version`, or the workflow stops before building: that's the version stamped into the `.exe`.
-- The release notes say how to run each download, then list the pull requests since the last release. Edit them on GitHub afterwards if you like.
+- If you make the release on GitHub instead, that creates the tag and starts the same workflow. It adds the downloads to your release and puts how to run them below your notes.
+- Otherwise, the release notes say how to run each download, then list the pull requests since the last release. Edit them on GitHub afterwards if you like.
 - The Windows build isn't code-signed, so Windows may warn people the first time they run it.
 - The `.exe` takes its icon from `icon.svg`. Godot ignores `<text>` in an SVG, so draw letters as shapes.
 

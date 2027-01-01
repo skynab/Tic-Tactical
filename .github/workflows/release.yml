@@ -10,6 +10,9 @@ name: Release
 # version stamped into the Windows .exe. The tests and the builds are the same
 # ones every push gets (tests.yml and build.yml), and nothing is published
 # unless both pass.
+#
+# If the tag already has a release (making one on GitHub creates the tag, which
+# starts this), the downloads are added to it and its own title and notes stay.
 
 on:
   push:
@@ -89,8 +92,19 @@ jobs:
 
           Or [play in the browser](https://skynab.github.io/Tic-Tactical/).
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --verify-tag \
-            --title "Tic-Tactical ${GITHUB_REF_NAME#v}" \
-            --notes-file notes.md \
-            --generate-notes
+          if gh release view "$GITHUB_REF_NAME" --json body --jq .body > body.md; then
+            echo "${GITHUB_REF_NAME} already has a release, so adding the downloads to it."
+            # --clobber so that running this again replaces them.
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            # How to run them goes below the notes, unless it's there already.
+            if ! grep -qF "$(head -n 1 notes.md)" body.md; then
+              { cat body.md; echo; cat notes.md; } > combined.md
+              gh release edit "$GITHUB_REF_NAME" --notes-file combined.md
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --verify-tag \
+              --title "Tic-Tactical ${GITHUB_REF_NAME#v}" \
+              --notes-file notes.md \
+              --generate-notes
+          fi
