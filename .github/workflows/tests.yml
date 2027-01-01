@@ -1,0 +1,81 @@
+name: Tests
+
+on:
+  # The repo's default branch is `dev`, so PRs target `dev` and pushes land
+  # on `dev`. If you rename the default branch later (Settings → Branches),
+  # update the names below too.
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  # Adds a "Run workflow" button in the Actions tab for manual debugging —
+  # handy for smoke-testing the workflow itself without opening a PR.
+  workflow_dispatch:
+  # release.yml runs these before it publishes anything.
+  workflow_call:
+
+jobs:
+  relay-tests:
+    name: Run relay server tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay_server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: npm install --no-package-lock
+
+      - name: Run tests
+        run: npm test
+
+  unit-tests:
+    name: Run GDScript unit tests
+    runs-on: ubuntu-latest
+    env:
+      # Pin the Godot version so we get reproducible results. This has to match
+      # the engine the project targets (config/features in project.godot) and
+      # the version in build.yml — bump all three together, along with the
+      # minimum version documented in README.md. Running an older engine than
+      # the project targets is not a safe "close enough": 4.2 predates the
+      # .uid resource files in tests/, and it refuses a project saved by a
+      # newer editor rather than falling back gracefully.
+      GODOT_VERSION: 4.6.2
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Download Godot headless binary
+        run: |
+          set -euo pipefail
+          url="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          echo "Fetching ${url}"
+          curl -L -o godot.zip "${url}"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          chmod +x godot
+
+      - name: Import project (populates .godot cache)
+        # The first run builds the import cache; --quit exits as soon as it's
+        # done so the step finishes cleanly. We silence stderr chatter from
+        # optional features the headless binary doesn't carry (audio, etc.).
+        # --path points at tictactoe/ because project.godot lives in that
+        # subfolder, not at the repo root.
+        run: |
+          ./godot --headless --path tictactoe --import --quit || true
+
+      - name: Run unit tests
+        # Godot exits 0 when a --script file fails to *parse* — it never gets
+        # as far as running anything, so a syntax error in the runner would
+        # sail through as a green build. Guard against that by also requiring
+        # the runner's success line in the output, not just the exit code.
+        run: |
+          set -euo pipefail
+          ./godot --headless --path tictactoe --script res://tests/run_tests.gd 2>&1 | tee test-output.log
+          if ! grep -q "^All tests passed\.$" test-output.log; then
+            echo "::error::Test runner did not report success — see the log above." \
+              "This usually means the runner or a test script failed to load."
+            exit 1
+          fi
