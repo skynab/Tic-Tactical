@@ -1093,9 +1093,6 @@ msgstr "押している間、拡大する"
 msgid "On boards with small squares: hold, slide to the square you want, and lift to play there."
 msgstr "マスが小さい盤では、長押しして目当てのマスまで指をすべらせ、離すとそこに置けます。"
 
-msgid "X and O colors"
-msgstr "XとOの色"
-
 msgid "High contrast"
 msgstr "はっきりした配色"
 
@@ -1695,9 +1692,6 @@ msgstr "鍛える: {0} +1点"
 
 msgid "You rest and recover (♥ %d/%d)."
 msgstr "休んで回復しました（♥ {0}/{1}）。"
-
-msgid "Your %s pays 1 more from now on."
-msgstr "これから「{0}」は1点高くなります。"
 
 # ---- Relics ----
 
@@ -2411,3 +2405,256 @@ msgstr "Oが防げたのは片方だけです。もう片方をそろえて勝�
 
 msgid "You win! That's the heart of the game. New Game has more boards and shapes, Start Run is a climb with upgrades, and the ? button explains the rest."
 msgstr "あなたの勝ちです！ これがこのゲームの基本です。「新しいゲーム」にはほかの盤や形があり、「ラン開始」では強化しながら連戦に挑めます。残りは?ボタンで確かめられます。"
+
+# ---- Achievements and mark colors ----
+
+msgid "New mark colors in Settings: %s"
+msgstr "設定に新しいマークの色: {0}"
+
+msgid "New mark colors at %d: %s"
+msgstr "{0}個で新しいマークの色: {1}"
+
+msgid "%s (%d achievements)"
+msgstr "{0}（実績{1}個）"
+
+msgid "Mark colors"
+msgstr "マークの色"
+
+msgid "Easier to see"
+msgstr "見やすさ"
+
+msgid "Meadow"
+msgstr "草原"
+
+msgid "Reef"
+msgstr "サンゴ礁"
+
+msgid "Royal"
+msgstr "ロイヤル"
+
+msgid "Moonlight"
+msgstr "月光"
+
+msgid "Daily Dose"
+msgstr "毎日の一問"
+
+msgid "Solve the daily puzzle 7 days in a row."
+msgstr "今日のパズルを7日続けて解く。"
+
+# ---- Daily puzzle and newer puzzles ----
+
+msgid "Today's puzzle ✓"
+msgstr "今日のパズル ✓"
+
+msgid "Today's puzzle"
+msgstr "今日のパズル"
+
+msgid "Daily puzzle"
+msgstr "今日のパズル"
+
+msgid " · Streak: %d day%s"
+msgstr " · 連続: {0}日"
+
+msgid "Daily puzzle: score %d points in %d moves. "
+msgstr "今日のパズル: {1}手で{0}点を取ろう。"
+
+msgid " Streak: %d day%s. There's another tomorrow."
+msgstr " 連続{0}日。明日はまた別のパズルです。"
+
+msgid "Crossfire"
+msgstr "十字砲火"
+
+msgid "Knight Shift"
+msgstr "ナイトの移動"
+
+msgid "Left Turn"
+msgstr "左折"
+
+msgid "Trapdoor"
+msgstr "落とし戸"
+
+msgid "Saddle Up"
+msgstr "出発準備"
+
+msgid "Bull's-Eye"
+msgstr "ど真ん中"
+
+msgid "Tilt"
+msgstr "傾き"
+
+msgid "Around the Corner"
+msgstr "角を曲がって"
+
+msgid "Long Jump"
+msgstr "幅跳び"
+
+msgid "Wide Open"
+msgstr "広い場所"
+
+msgid "One More Time"
+msgstr "もう一度"
+
+msgid "Chain Reaction"
+msgstr "連鎖反応"
+
+# ---- Newer unlocks ----
+
+msgid " And %d more after that."
+msgstr " そのあとにもあと{0}個あります。"
+
+msgid "Relic: Star Map"
+msgstr "レリック: 星図"
+
+msgid "Finish a daily run."
+msgstr "デイリーランを最後まで遊ぶ。"
+
+msgid "Relic: Trophy"
+msgstr "レリック: トロフィー"
+
+msgid "Win a run after beating an elite."
+msgstr "エリートを倒したランに勝つ。"
+
+msgid "Relic: Bedroll"
+msgstr "レリック: 寝袋"
+
+msgid "Win a run on Tier 1 or higher."
+msgstr "難易度1以上のランに勝つ。"
+
+msgid "Relic: Stubborn Streak"
+msgstr "レリック: 負けん気"
+
+msgid "Win a run with 3 hearts or fewer left."
+msgstr "残りハート3以下でランに勝つ。"
+
+msgid "Character: The Exile"
+msgstr "キャラクター: 追放者"
+
+# ---- Newer relics, rival, character and boards ----
+
+msgid "Star Map"
+msgstr "星図"
+
+msgid "Every round has random ★ cells."
+msgstr "すべてのラウンドで★マスがランダムに現れます。"
+
+msgid "Stubborn Streak"
+msgstr "負けん気"
+
+msgid "Whenever you play a round again, you get 2 more arrow uses for it."
+msgstr "ラウンドをやり直すとき、矢印を2回多く使えます。"
+
+msgid "Trophy"
+msgstr "トロフィー"
+
+msgid "Beating an elite gives back 3 hearts."
+msgstr "エリートを倒すとハートが3つ戻ります。"
+
+msgid "Your Trophy gives back some hearts."
+msgstr "トロフィーでハートが戻りました。"
+
+msgid "Bedroll"
+msgstr "寝袋"
+
+msgid "Rests give back 2 more hearts, and training a shape there adds 2 points."
+msgstr "休憩で戻るハートが2つ増え、そこで鍛えた形は2点高くなります。"
+
+msgid "Train: %s +2 points"
+msgstr "鍛える: {0} +2点"
+
+msgid "Your %s pays %d more from now on."
+msgstr "これから「{0}」は{1}点高くなります。"
+
+msgid "The Riveter"
+msgstr "鋲打ち師"
+
+msgid "Bolts down its first 2 marks on plain ground each round, so arrows can't move them. Carries 1 fewer arrow."
+msgstr "毎ラウンド、何もない床に置いた最初の2つのマークをボルトで固定し、矢印で動かせなくします。矢印は1本少なくなります。"
+
+msgid "The Exile"
+msgstr "追放者"
+
+msgid "Starts with 2 random relics, and a random curse."
+msgstr "ランダムなレリック2つと、ランダムな呪い1つを持って始めます。"
+
+msgid "The Workshop"
+msgstr "作業場"
+
+msgid "The Orchard"
+msgstr "果樹園"
+
+msgid "Hot Coals"
+msgstr "熱い炭"
+
+msgid "Tripwire"
+msgstr "仕掛け線"
+
+msgid "The Hourglass"
+msgstr "砂時計"
+
+msgid "The Frozen Pond"
+msgstr "凍った池"
+
+msgid "Elite: The Workshop"
+msgstr "エリート: 作業場"
+
+msgid "Elite: The Orchard"
+msgstr "エリート: 果樹園"
+
+msgid "Elite: Hot Coals"
+msgstr "エリート: 熱い炭"
+
+msgid "Elite: Tripwire"
+msgstr "エリート: 仕掛け線"
+
+# ---- Newer events ----
+
+msgid "The Herbalist"
+msgstr "薬草師"
+
+msgid "Jars from floor to ceiling, and a smell of mint. \"Something for the road?\""
+msgstr "床から天井まで並ぶ瓶と、ミントの香り。「旅のお供に何かいかが？」"
+
+msgid "Pay 5 coins: +2 maximum hearts"
+msgstr "5コイン払う: 最大ハート+2"
+
+msgid "Pay 2 coins: 2 hearts back"
+msgstr "2コイン払う: ハートを2つ回復"
+
+msgid "Just looking"
+msgstr "見ているだけ"
+
+msgid "Bitter, and it burns all the way down. You feel tougher (♥ %d/%d)."
+msgstr "苦くて、のどが焼けるようです。体が丈夫になった気がします（♥ {0}/{1}）。"
+
+msgid "It tastes of mint and honey (♥ %d/%d)."
+msgstr "ミントとはちみつの味がします（♥ {0}/{1}）。"
+
+msgid "The Collector"
+msgstr "収集家"
+
+msgid "Glass cases line the walls, all of them full of gadgets. Two stand empty."
+msgstr "壁に並ぶガラスケースは、どれも珍しい道具でいっぱいです。空いているのは2つ。"
+
+msgid "Give 2 items: get a relic"
+msgstr "アイテムを2つ渡す: レリックをもらう"
+
+msgid "The cases click shut, and you're handed something from the back room: %s. %s"
+msgstr "ケースが閉まり、奥の部屋から何かを渡されました: {0}。{1}"
+
+msgid "The Old Library"
+msgstr "古い図書館"
+
+msgid "Dust, silence, and a whole shelf on the geometry of noughts and crosses."
+msgstr "ほこりと静けさ、そして〇×の幾何学についての本が棚いっぱいに並んでいます。"
+
+msgid "Read all night (lose 2 hearts): learn a new shape"
+msgstr "一晩中読む（ハートを2つ失う）: 新しい形を覚える"
+
+msgid "Skim a page: +1 point on your newest shape"
+msgstr "1ページだけ読む: いちばん新しい形が+1点"
+
+msgid "By dawn your eyes sting, but you've got it: you've learned %s (♥ %d/%d)."
+msgstr "夜明けには目が痛みますが、ついに「{0}」を覚えました（♥ {1}/{2}）。"
+
+msgid "A note in the margin sets you thinking. %s pays 1 more from now on."
+msgstr "余白の書き込みにひらめきました。これから「{0}」は1点高くなります。"

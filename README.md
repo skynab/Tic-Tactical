@@ -44,9 +44,18 @@ separate small Node.js service used only for online play.
   | *or* 5. Boss: The Frost Queen | 5x5, 4 in a row | 9 ice, 1 wall | In a row 4, Diamond 2, Four corners 3, X cross 3, L shape 2 | 9 | Hard | 2 / 4 |
   | *or* 5. Boss: The Dragon | 5x5, 4 in a row | 4 gold and 4 fire around the middle | In a row 4, 2x2 square 2, Diamond 2, Four corners 3, T shape 2, Ring 4 | 9 | Hard | 1 / 4 |
 
-  Each run is dealt one of the four bosses from its seed, and the map names it from the start.
+  Each run is dealt one of the four bosses from its seed, and the map names it from the start. Rounds 2 to 4 are dealt the same way, each from the board above and two others with the same target, arrows and computer level:
 
-    The 4x4 rounds use free play's 4x4 rules: 4 in a row, 2x2 squares and diamonds, and **you score the squares and diamonds there too**, even if they aren't in your build. If one is, it pays you 1 more on those boards. A completed line is worth the whole target, so it takes the round.
+  | Instead of | Board | Terrain | Computer scores |
+  | --- | --- | --- | --- |
+  | 2. The Workshop | 4x4, 4 in a row | 1 bolt, 1 gold | line 4, 2x2 square 2, L shape 2 |
+  | 2. The Orchard | 4x4, 4 in a row | 1 gold, 1 wall | line 4, diamond 2, T shape 2 |
+  | 3. Hot Coals | 4x4, 4 in a row | 3 fire | line 4, square 2, diamond 2 |
+  | 3. Tripwire | 4x4, 4 in a row | 2 traps, 1 bolt | line 4, square 2, T shape 2 |
+  | 4. The Hourglass | 5x5, 4 in a row | a gap at each end of the middle row, 2 gold | as The Donut |
+  | 4. The Frozen Pond | 5x5, 4 in a row | no corners, 3 ice, 1 gold | line 4, square 2, diamond 2, X cross 3 |
+
+    The 4x4 rounds use free play's 4x4 rules: 4 in a row and two smaller shapes (2x2 squares and diamonds, unless the table says otherwise), and **you score the smaller shapes there too**, even if they aren't in your build. If one is, it pays you 1 more on those boards. A completed line is worth the whole target, so it takes the round.
 
   - **Terrain**: run boards carry tiles that change how a cell plays. Scattered tiles land on fresh cells every attempt (rolled from the seed); fixed ones, like the Donut's hole, come from a map. The run bar names each kind of tile on the board, and hovering a cell shows what it does.
 
@@ -80,6 +89,7 @@ separate small Node.js service used only for online play.
     | The Banker | Each time it scores, it takes 2 of your coins. The round plays as usual; the cost is to your purse. |
     | The Arsonist | Every 6 turns it sets fire to the ground under one of your marks, which burns up 4 turns later unless you move it off. The run bar counts down to the next one. |
     | The Mason | Each time you score, it walls up a random empty square. |
+    | The Riveter | Bolts down its first 2 marks on plain ground each round, so arrows can't move them. Carries 1 fewer arrow. |
 
     | Boss rule | Effect |
     | --- | --- |
@@ -118,6 +128,10 @@ separate small Node.js service used only for online play.
        | Second Wind | The first time the computer scores each round, you place two marks on your next turn. |
        | Piggy Bank | Every win pays 1 more coin for each 5 you're holding, up to 3 more. |
        | Phoenix Feather | When you lose your last heart, get 3 back. Used up when it saves you. |
+       | Star Map | Every round has random ★ cells. |
+       | Stubborn Streak | Whenever you play a round again, you get 2 more arrow uses for it. |
+       | Trophy | Beating an elite gives back 3 hearts. |
+       | Bedroll | Rests give back 2 more hearts, and training a shape there adds 2 points. |
 
     3. **An item**, or (half the time, when you've lost some) **3 hearts back**, or, from the third reward screen on, sometimes a **cursed bargain**: two rewards at once (a shape and a relic) for a curse that sticks for the rest of the run. Items stack, carry between rounds, and sit in an **item bar** above the board; using one doesn't end your turn, and they only work on your turn:
 
@@ -155,7 +169,7 @@ separate small Node.js service used only for online play.
 
     - **Elite**: an optional, harder rematch of the fight you just won (Hard computer, you need 2 more points while the computer's target stays as it was, +1 computer arrow, 2 fire tiles, and a rival of its own). Win it for double coins and **two** reward picks; lose it and you take the hearts, but it isn't replayed: you move on either way.
     - **Shop**: spend coins on a shape (6), an upgrade (4), relics (8 each), items (3 each), 3 hearts back (4, when you're hurt) and lifting a curse (6, when you're cursed). Each slot sells once.
-    - **Event**: a short story with a choice, dealt from the seed without repeats. *The Dealer* (a relic for a curse), *Dice Game* (stake 4 coins, double or nothing), *Forgotten Cache* (6 coins or an item), *Blood Shrine* (3 hearts for +1 on every shape), *Golden Idol* (12 coins and a curse), *The Smith* (coins for points on your shapes), *Wishing Fountain* (all your coins to heal fully, 3 to lift a curse, or a free sip), *The Pawnbroker* (sell your newest relic or an item), *The Shapeshifter* (your newest shape for a different one worth 2 more), *Lost Wanderer* (an item for a new shape) and *The Trial* (even odds of a relic or losing 2 hearts). Choices you can't afford are greyed out; leaving without choosing changes nothing.
+    - **Event**: a short story with a choice, dealt from the seed without repeats. *The Dealer* (a relic for a curse), *Dice Game* (stake 4 coins, double or nothing), *Forgotten Cache* (6 coins or an item), *Blood Shrine* (3 hearts for +1 on every shape), *Golden Idol* (12 coins and a curse), *The Smith* (coins for points on your shapes), *Wishing Fountain* (all your coins to heal fully, 3 to lift a curse, or a free sip), *The Pawnbroker* (sell your newest relic or an item), *The Shapeshifter* (your newest shape for a different one worth 2 more), *Lost Wanderer* (an item for a new shape), *The Trial* (even odds of a relic or losing 2 hearts), *The Herbalist* (coins for 2 more maximum hearts, or 2 hearts back), *The Collector* (2 items for a relic) and *The Old Library* (2 hearts for a new shape, or a free point on your newest). Choices you can't afford are greyed out; leaving without choosing changes nothing.
     - **Rest**: get 4 hearts back, or train one of your shapes (+1 point for the rest of the run).
   - **Coins**: you start with 4. Every win pays 1, plus 1 for each 2 points you won by (up to 2 more), and an elite pays double. The reward screen says what a win paid, and shows the next fight in pictures, with a **Details** button for the rest; the run bar shows your total.
   - **Progress between runs**: a saved profile remembers your record (runs, wins, best score, furthest round), what you've unlocked, the difficulty tiers open to you, and your daily-run bests. The **Start Run** screen shows it all, with what's still to unlock and how. It's a `ConfigFile` saved as `user://profile.cfg` (on Windows, `%APPDATA%\Godot\app_userdata\Tic Tac Toe\profile.cfg`); delete that file to start your progress over. The folder still has the game's old name: `project.godot` pins it there (`custom_user_dir_name`) so that renaming the game didn't lose anyone's progress.
@@ -171,6 +185,13 @@ separate small Node.js service used only for online play.
       | Character: The Gambler | Win a run. |
       | Character: The Archer | Beat 2 elites in one run. |
       | Character: The Tinker | Finish a run holding 4 relics. |
+      | Relic: Star Map | Finish a daily run. |
+      | Relic: Trophy | Win a run after beating an elite. |
+      | Relic: Bedroll | Win a run on Tier 1 or higher. |
+      | Relic: Stubborn Streak | Win a run with 3 hearts or fewer left. |
+      | Character: The Exile | Win a run while cursed. |
+
+      The Start Run screen lists the next five. Apart from Trophy, the last ones also count runs already in your history.
 
     - **Characters** (picked on the Start Run screen):
 
@@ -181,6 +202,7 @@ separate small Node.js service used only for online play.
       | The Gambler | 12 coins, ★ cells every round, +1 coin a win, but 8 hearts. |
       | The Archer | 1 more arrow every round and the Momentum relic, but 8 hearts. |
       | The Tinker | The Tinkerer relic and an Eraser, but 8 hearts. |
+      | The Exile | 2 random relics and a random curse. |
 
     - **Difficulty tiers**, climbed one at a time: winning at your highest tier opens the next, and each adds its rule on top of the ones below. The Start Run screen offers every tier you've opened, starting on the highest.
 
@@ -213,6 +235,7 @@ separate small Node.js service used only for online play.
     - **Runs won as the Novice** (60 each): a careless player (Easy AI) wins 15% at Standard and none at tier 5, a casual one (Easy or Medium at random each turn) 57% and 3%, a reasonable one (Medium AI) 92% and 47%, and a strong one (Hard AI) 95% and 73%.
     - **Fights won against each rival** (a reasonable player, over 1,800 runs with every character at every tier): the Arsonist 52%, the Twins 55%, the Thief 55%, the Copycat 57%, the Shifter 58%, the Hoarder 61%, the Banker 68%, the Mason 76% and the Mirror 78%. Before the latest retune the Shifter was at 40% and the Mirror at 91%.
     - **Fights won under each boss rule** (the same runs): Gravity 46%, Wildfire 52%, Sudden Death 54%, Fog 58%, Double Time 61%, Closing In 66% and Quake 67%. Those runs share 60 seeds, so each rule came up on only 4 to 10 different maps: treat these as rough.
+    - **Measured since**: the figures above, and the table under **Score**, are from before rounds 2 to 4 had other boards and before the Riveter, the Exile and the newest relics and events. With those in, a reasonable Novice who also takes on elites won 84% of 150 Standard runs. Fights won: Open Ground 84%, the Workshop 84%, the Orchard 88%; Ice Rink 92%, Hot Coals 64%, Tripwire 75%; the Donut 61%, the Hourglass 51%, the Frozen Pond 67%; and 59% against the Riveter, the lowest of the rivals in those runs. Each is good to about 10 points.
 
     Expect to retune it once real people play it. The rivals, boss rules, curses, map forks, prices and events are all tables near the top of `RunState.gd`, next to the ladder. The reward pools (`SHAPE_REWARDS`, `RELICS`, `ITEMS`) sit just above the ladder. A round's terrain is its `map` (one string per row; see `MAP_LEGEND`) and/or its `terrain` (tile kind → how many to scatter). `tests/test_run_state.gd` checks that every round can actually be set up.
 - **What scored**: a shape that pays lights up with its name and points, one after another when a move makes several. When a game played for points ends, the board goes through the shapes that paid, one at a time, and the result says how the points add up. Press the shapes panel at any time for **Rules**, which shows each shape that has paid so far on a little board. In a classic game the winning line lights up.
@@ -250,10 +273,11 @@ separate small Node.js service used only for online play.
 - **Tutorial** *(offered the first time you play, and at the top of **How to play**)*: a four-step guided game covering shapes, ★ squares and arrows. Your own game comes back when you leave it.
 - **Bigger board** *(the two arrows: above the gear on a wide screen, in the bottom right corner on a phone, or **B**)*: hides the score and gives the board all the room there is, with the shapes still showing and every button in reach. The left and right arrows move under the board. Press it again to go back. Your choice is remembered.
 - **Forgiving taps**: a tap in the gap between two squares plays the nearer one, and so does a finger that lands on a square and rolls off into the gap beside it.
-- **Puzzles** *(the **Puzzles** button in the New Game dialog)*: 24 positions where you're X, O never moves, and you have 2 to 4 moves to score a set number of points. Each asks for the most that can be scored, and can't be done without an arrow. **Undo** takes a move back, **Hint** points out the next move, and solved ones get a tick. Your own game comes back when you leave.
-- **Achievements** *(in Settings, and on the run history screen)*: 20 badges for things like scoring three shapes in one move, beating each boss, winning a run as every character, a week of daily runs, and solving every puzzle. They unlock nothing; runs already in your history count.
+- **Puzzles** *(the **Puzzles** button in the New Game dialog)*: 36 positions where you're X, O never moves, and you have 2 to 4 moves to score a set number of points. Each asks for the most that can be scored, and can't be done without an arrow. **Undo** takes a move back, **Hint** points out the next move, and solved ones get a tick. Your own game comes back when you leave.
+- **Daily puzzle** *(**Today's puzzle**, at the top of the puzzle list)*: a new one each day, the same for everyone, with a count of how many days in a row you've solved it. There are 120, turned or mirrored another way each time round, so it's 960 days before one comes back just as it was.
+- **Achievements** *(in Settings, and on the run history screen)*: 21 badges for things like scoring three shapes in one move, beating each boss, winning a run as every character, a week of daily runs, and solving every puzzle. Runs already in your history count. Earning 3, 7, 12 and 17 of them opens new colors for the X and O marks: Meadow, Reef, Royal and Moonlight.
 - **Touch and hold**: on a touch screen, holding a finger on a board with small squares shows them enlarged, clear of your hand. Slide to the square you want and lift to play there, or slide off the board to play nothing. A quick tap works as usual. You can turn it off in Settings.
-- **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the language, the sound effects and the music, each with its own on/off switch and volume, vibration (on phones that can buzz), how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, high-contrast X and O colors, and the tutorial. Changes take effect right away and are remembered.
+- **Settings** *(the gear: above the **?** on a wide screen, beside the speaker on a phone)*: the language, the sound effects and the music, each with its own on/off switch and volume, vibration (on phones that can buzz), how fast the animations play (or **Off**, which leaves out the movement), how long the computer pauses before it moves, touch and hold, the colors of the X and O marks (see **Achievements**), a high-contrast pair that goes over them, and the tutorial. Changes take effect right away and are remembered.
 - **Languages**: English and Japanese. The game follows the device's language unless you pick one in Settings, which takes effect at once. In an online game, a few notes about the last move come in the language of whoever's hosting.
 - **Music**: a calm track in free play and between fights, a faster one in a run's rounds, and another for the boss. The speaker button silences it along with the sounds, and it stops while a phone or browser tab is put away.
 - **Vibration**: phones buzz for your own marks, scoring, traps, quakes and pieces lost. In a browser that's Android only: iPhones don't let web pages vibrate.
@@ -341,6 +365,7 @@ Inside `tictactoe/`:
 - `RunIcon.gd` — The pictures of relics, items, curses, characters, rivals, bosses and boss rules, each a small SVG. Anything new in those tables needs one (a test checks).
 - `RunState.gd` — Roguelike-run bookkeeping (including the starting character, difficulty tier, locked content and score): the round ladder (`ROUNDS`), hearts, progress, per-round seeds, each round's terrain (`round_tiles`), the rivals and boss rules dealt to each round, your build (shapes, relics, items, curses), the reward offers, and the map: forks, elites, shop stock and prices, events, rests, and coins. No nodes or UI; `RunController.gd` owns one while a run is in progress and applies the relics and items in play.
 - `Puzzles.gd` — The puzzles: each one's position, tiles, shapes, moves, goal and solution.
+- `DailyPuzzles.gd` — The daily puzzles, and which day gets which.
 - `PuzzleMode.gd` — Plays them on the real board: the list, the panel, hints and counting moves.
 - `Achievements.gd` — What each achievement asks for and how to tell it's been earned. `AchievementsDialog.gd` lists them and announces new ones.
 - `HoldZoom.gd` — The enlarged view while you hold a finger on the board.
@@ -444,6 +469,15 @@ The runner exits with status 0 on success and 1 on any failure. Every pull reque
 One wrinkle worth knowing if you edit the tests: Godot exits **0** when a `--script` file fails to *parse*, because it never gets as far as running anything. The runner checks each suite script with `can_instantiate()` before using it, and the CI step additionally requires the `All tests passed.` line in the output — so a syntax error in a test file fails the build instead of sailing through green. The runner also checks that every one of the **game's** scripts compiles before running any suite: a game script with a parse error still loads (broken), and the scene tests would then hit runtime errors that abort each test without recording a failure, so a broken `Main.gd` could otherwise end in "All tests passed."
 
 The tests finish runs, and the game saves finished runs to your profile, so the runner points the profile at a throwaway `user://test_profile.cfg` (cleared before and after) instead of your real one. The scene suite refuses to run at all if that redirect is missing, rather than write to your progress.
+
+## Finding Puzzles
+`tests/find_puzzles.gd` deals random positions and plays out every line of moves from each, by the game's own rules. It prints the ones whose best score takes an arrow and every move, and comes from only one set of moves, ready to paste into `DailyPuzzles.gd` (or, with a name, `Puzzles.gd`). From the repo root:
+
+```
+godot --headless --path tictactoe --script res://tests/find_puzzles.gd -- --count=10 --seed=1
+```
+
+The options are at the top of the script.
 
 ## Checking the Balance
 `tests/simulate_runs.gd` plays whole runs through the real game and reports how often they're won, with a table each for rounds, bosses, boss rules, rivals and elites. It only measures; the numbers to tune are in `RunState.gd`. From the repo root:

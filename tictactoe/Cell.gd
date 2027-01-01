@@ -5,22 +5,26 @@ extends Button
 var mark: int = 0  # 0=empty, 1=X, 2=O
 
 # The two sides' colors, and their winning cells': one of PALETTES, set by
-# Main.show_palette.
+# Main.show_palette. Profile.MARKS says what it takes to get each.
 const PALETTES := {
-	false: [Color(0.4, 0.8, 1.0), Color(1.0, 0.6, 0.4), Color(0.2, 0.5, 0.8), Color(0.7, 0.35, 0.15)],
+	"classic": [Color(0.4, 0.8, 1.0), Color(1.0, 0.6, 0.4), Color(0.2, 0.5, 0.8), Color(0.7, 0.35, 0.15)],
 	# High contrast: one light and one dark, so they differ by more than hue.
-	true: [Color(0.68, 0.91, 1.0), Color(0.93, 0.43, 0.04), Color(0.13, 0.4, 0.62), Color(0.42, 0.17, 0.0)],
+	"contrast": [Color(0.68, 0.91, 1.0), Color(0.93, 0.43, 0.04), Color(0.13, 0.4, 0.62), Color(0.42, 0.17, 0.0)],
+	"meadow": [Color(0.56, 0.9, 0.47), Color(1.0, 0.56, 0.8), Color(0.22, 0.5, 0.2), Color(0.62, 0.24, 0.45)],
+	"reef": [Color(0.28, 0.9, 0.82), Color(1.0, 0.5, 0.47), Color(0.1, 0.48, 0.45), Color(0.65, 0.23, 0.23)],
+	"royal": [Color(0.74, 0.62, 1.0), Color(1.0, 0.77, 0.38), Color(0.4, 0.3, 0.7), Color(0.6, 0.42, 0.1)],
+	"moonlight": [Color(0.91, 0.94, 0.99), Color(0.64, 0.56, 0.95), Color(0.43, 0.47, 0.56), Color(0.33, 0.25, 0.6)],
 }
-static var color_x: Color = PALETTES[false][0]
-static var color_o: Color = PALETTES[false][1]
-static var color_win_x: Color = PALETTES[false][2]
-static var color_win_o: Color = PALETTES[false][3]
+static var color_x: Color = PALETTES["classic"][0]
+static var color_o: Color = PALETTES["classic"][1]
+static var color_win_x: Color = PALETTES["classic"][2]
+static var color_win_o: Color = PALETTES["classic"][3]
 
-static func use_palette(high_contrast: bool) -> void:
-	color_x = PALETTES[high_contrast][0]
-	color_o = PALETTES[high_contrast][1]
-	color_win_x = PALETTES[high_contrast][2]
-	color_win_o = PALETTES[high_contrast][3]
+static func use_palette(id: String) -> void:
+	color_x = PALETTES[id][0]
+	color_o = PALETTES[id][1]
+	color_win_x = PALETTES[id][2]
+	color_win_o = PALETTES[id][3]
 
 const COLOR_BG := Color(0.18, 0.18, 0.24)
 const COLOR_HOVER := Color(0.22, 0.22, 0.30)

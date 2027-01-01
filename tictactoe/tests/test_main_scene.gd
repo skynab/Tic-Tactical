@@ -96,6 +96,9 @@ func run_all(root: Window) -> Array:
 	test_taps_between_squares(root)
 	test_every_puzzle_can_be_solved(root)
 	test_puzzle_mode(root)
+	test_daily_puzzle(root)
+	test_mark_colors_are_earned(root)
+	test_riveter_and_star_map(root)
 	test_achievements_are_earned(root)
 	test_new_screens_fit(root)
 	test_daily_result_can_be_copied(root)
@@ -1595,7 +1598,7 @@ func test_rules_and_items_animate(root: Window) -> void:
 # Put the profile's settings back as they start out, for the tests that follow.
 func _reset_settings(main: Node) -> void:
 	var fresh := Profile.new()
-	for key in ["language", "sound", "muted", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "hold_zoom", "big_board"]:
+	for key in ["language", "sound", "muted", "volume", "music", "music_volume", "vibration", "animations", "ai_pause", "high_contrast", "marks", "hold_zoom", "big_board"]:
 		main.run_mode.profile.set(key, fresh.get(key))
 	main.run_mode.profile.save()
 	main.settings_dialog.apply()
@@ -1852,6 +1855,101 @@ func test_puzzle_mode(root: Window) -> void:
 	main.run_mode.profile.save()
 	_free_main(root, main)
 
+func _solve(main: Node, puzzle: Dictionary) -> void:
+	for move in puzzle["solution"]:
+		if move is String:
+			main._on_shift(move)
+		else:
+			main._on_cell_pressed(int(move))
+
+func test_daily_puzzle(root: Window) -> void:
+	var main := _make_main(root)
+	var profile: Profile = main.run_mode.profile
+	profile.daily_puzzles = {}
+	profile.puzzles = []
+	main.puzzle.open_list()
+	_expect_eq(main.puzzle.daily_button.text, "Today's puzzle", "the list offers today's")
+	main.puzzle.daily_button.pressed.emit()
+	var today := RunState.today_key()
+	_expect_true(main.puzzle.active and main.board == Puzzles.board_of(DailyPuzzles.for_day(today)), "which comes up")
+	_expect_true(main.puzzle.text_label.text.begins_with("Daily puzzle: "), "and says what it is: %s" % main.puzzle.text_label.text)
+	main.puzzle.show_hint()
+	_solve(main, DailyPuzzles.for_day(today))
+	_expect_true(main.puzzle.is_solved() and profile.daily_puzzles.has(today), "solving it counts")
+	_expect_eq(profile.puzzles, [], "but not toward the others")
+	_expect_true(main.puzzle.text_label.text.contains("Streak: 1 day."), "the streak shows: %s" % main.puzzle.text_label.text)
+	main.puzzle.next_button.pressed.emit()
+	_expect_eq(main.puzzle._at, 0, "the first of the others is next")
+	main.puzzle.open_list()
+	_expect_true(main.puzzle.daily_button.text.contains("✓"), "the list ticks it off")
+	main.puzzle.dialog.hide()
+	# A week of them, with the days turned all sorts of ways.
+	var day := today
+	for n in range(6):
+		day = Profile.day_before(day)
+		main.puzzle.start_daily(day)
+		_solve(main, DailyPuzzles.for_day(day))
+		_expect_true(main.puzzle.is_solved(), "%s can be solved" % day)
+	_expect_false(profile.achievements.has("puzzle_week"), "days filled in backwards make no streak of their own")
+	main.puzzle.start_daily(today)
+	_solve(main, DailyPuzzles.for_day(today))
+	_expect_true(profile.achievements.has("puzzle_week"), "7 in a row earns the achievement")
+	main.puzzle.stop()
+	profile.daily_puzzles = {}
+	profile.achievements = {}
+	profile.save()
+	_free_main(root, main)
+
+func test_mark_colors_are_earned(root: Window) -> void:
+	var main := _make_main(root)
+	var profile: Profile = main.run_mode.profile
+	profile.achievements = {}
+	var dialog: SettingsDialog = main.settings_dialog
+	dialog.open()
+	_expect_true(dialog.marks_option.is_item_disabled(1) and not dialog.marks_option.is_item_disabled(0), "other colors start locked")
+	_expect_true(dialog.marks_option.get_item_text(1).contains("3 achievements"), "and say what they take")
+	dialog.hide()
+	main.achievements.earn(["first_win", "triple"])
+	_expect_eq(main.achievements._waiting, ["first_win", "triple"], "two achievements open nothing")
+	main.achievements.earn(["arrow_win"])
+	_expect_eq(main.achievements._waiting, ["first_win", "triple", "arrow_win", "meadow"], "the third does")
+	main.achievements._show_note("meadow")
+	_expect_true(main.achievements.note.text.contains("Meadow"), "and it's announced")
+	dialog.open()
+	_expect_false(dialog.marks_option.is_item_disabled(1), "then you can pick them")
+	dialog.marks_option.select(1)
+	dialog.marks_option.item_selected.emit(1)
+	var cell: Button = main.cells[0]
+	_expect_eq([profile.marks, cell.color_x], ["meadow", cell.PALETTES["meadow"][0]], "which changes the marks")
+	dialog.contrast_check.button_pressed = true
+	_expect_eq(cell.color_x, cell.PALETTES["contrast"][0], "high contrast goes over them")
+	_expect_true(dialog.marks_option.disabled, "so there's nothing to pick")
+	dialog.contrast_check.button_pressed = false
+	_expect_eq(cell.color_x, cell.PALETTES["meadow"][0], "and they come back after")
+	dialog.hide()
+	profile.achievements = {}
+	_reset_settings(main)
+	_free_main(root, main)
+
+func test_riveter_and_star_map(root: Window) -> void:
+	var main := _with_twist(root, "riveter")
+	_expect_eq(main.shifts_left[2], int(RunState.ROUNDS[0]["enemy_arrows"]) - 1, "the Riveter should carry an arrow fewer")
+	main._on_cell_pressed(4)
+	var theirs: int = main.board.find(2)
+	_expect_eq(GameLogic.tile_at(main.tiles, theirs), "bolt", "the Riveter bolts its marks down")
+	_expect_eq(GameLogic.tile_at(main.tiles, 4), "", "but not yours")
+	main._on_shift("left")
+	_expect_eq(main.board[theirs], 2, "so an arrow leaves it where it is")
+	_replay_round(main)
+	_expect_eq(main.run_mode._rivets_left, RunState.RIVETS, "a new round, a new lot of bolts")
+	main.run_mode._rivets_left = 0
+	main._on_cell_pressed(4)
+	_expect_eq(main.tiles.count("bolt"), 0, "and once they're gone it bolts nothing")
+	main.run_mode.run.relics = ["star_map"]
+	_replay_round(main)
+	_expect_eq(main.bonus_mode, main.BonusMode.RANDOM, "a Star Map puts ★ cells everywhere")
+	_free_main(root, main)
+
 func test_achievements_are_earned(root: Window) -> void:
 	var main := _make_main(root)
 	var profile: Profile = main.run_mode.profile
@@ -1903,6 +2001,11 @@ func test_new_screens_fit(root: Window) -> void:
 			main.layout.fit()
 			var column: Vector2 = main.get_node("VBox").get_combined_minimum_size()
 			_expect_true(column.y + 16 <= size.y and column.x + 16 <= size.x, "puzzle %d needs %s of %s" % [i + 1, column, size])
+		for day in ["2027-01-01", "2027-01-02", "2027-01-03"]:
+			main.puzzle.start_daily(day)
+			main.layout.fit()
+			var column: Vector2 = main.get_node("VBox").get_combined_minimum_size()
+			_expect_true(column.y + 16 <= size.y and column.x + 16 <= size.x, "a daily puzzle needs %s of %s" % [column, size])
 		main.puzzle.stop()
 	root.size = Vector2i(_design_viewport())
 	main.layout.update()
@@ -2035,14 +2138,14 @@ func test_high_contrast_recolors_the_board(root: Window) -> void:
 	var main := _make_main(root)
 	_play(main, [0, 4])
 	var usual: Color = main.cells[0].color_x
-	main.show_palette(true)
+	main.show_palette("contrast")
 	_expect_false(main.cells[0].color_x == usual, "the color should change")
 	_expect_eq(main.cells[0].get_theme_color("font_disabled_color"), main.cells[0].color_x, "for marks already down")
 	_expect_eq(main.cells[4].get_theme_color("font_disabled_color"), main.cells[4].color_o, "of both sides")
 	_expect_eq(main.score_x.get_theme_color("font_color"), main.cells[0].color_x, "and for the scores")
 	main._on_cell_pressed(1)
 	_expect_eq(main.cells[1].get_theme_color("font_disabled_color"), main.cells[1].color_x, "and for new marks")
-	main.show_palette(false)
+	main.show_palette("classic")
 	_expect_eq(main.cells[0].get_theme_color("font_disabled_color"), usual, "and it goes back")
 	_free_main(root, main)
 
@@ -2241,7 +2344,7 @@ func _gather_phrases(from: Variant, into: Dictionary) -> void:
 		for key in from:
 			if from[key] is String and (key in ["name", "text", "title", "label", "goal", "ask", "done"]):
 				into[from[key]] = "a table"
-			elif key == "choices":
+			elif str(key) == "choices":
 				for choice in from[key]:
 					into[choice] = "a table"
 			elif key in ["TILE_NAMES", "TILE_TEXT", "KIND_NAMES"]:
@@ -5485,6 +5588,8 @@ func _make_run_main(root: Window, seed_value: int) -> Node:
 	var main := _make_main(root)
 	main.run_mode.run_result_delay = 0.0
 	main.run_mode.start_run(seed_value)
+	# On the boards in ROUNDS, whatever the seed would have dealt.
+	main.run_mode.run.boards = {}
 	main.run_mode.threat_dialog.hide()
 	return main
 

@@ -59,9 +59,14 @@ func earn(ids: Array, quietly := false) -> void:
 	var profile: Profile = main.run_mode.profile
 	var fresh: Array = ids.filter(func(id): return Achievements.LIST.has(id) and not profile.achievements.has(id))
 	for id in fresh:
+		var had := Profile.MARKS.keys().filter(profile.has_marks)
 		profile.achievements[id] = RunState.today_key()
-		if not quietly:
-			_waiting.append(id)
+		if quietly:
+			continue
+		_waiting.append(id)
+		for marks in Profile.MARKS:
+			if profile.has_marks(marks) and not had.has(marks):
+				_waiting.append(marks)
 	if not fresh.is_empty():
 		profile.save()
 
@@ -84,9 +89,12 @@ func _process(delta: float) -> void:
 		_show_note(_waiting.pop_front())
 
 func _show_note(id: String) -> void:
-	var info: Dictionary = Achievements.LIST[id]
-	RunIcon.put_on(note, info["icon"], 40)
-	note.text = Lang.t("Achievement: %s", info["name"])
+	if Achievements.LIST.has(id):
+		RunIcon.put_on(note, Achievements.LIST[id]["icon"], 40)
+		note.text = Lang.t("Achievement: %s", Achievements.LIST[id]["name"])
+	else:
+		RunIcon.put_on(note, "star_seeker", 40)
+		note.text = Lang.t("New mark colors in Settings: %s", Profile.MARKS[id]["name"])
 	note.modulate.a = 1.0
 	note.reset_size()
 	note.position = Vector2((main.size.x - note.get_combined_minimum_size().x) / 2, 8)
@@ -110,6 +118,12 @@ func open(back := Callable()) -> void:
 	var count := _label(Lang.t("%d of %d earned", [profile.achievements.size(), Achievements.LIST.size()]), 18, COLOR_GOLD)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(count)
+	for id in Profile.MARKS:
+		if not profile.has_marks(id):
+			var next := _label(Lang.t("New mark colors at %d: %s", [Profile.MARKS[id]["needs"], Profile.MARKS[id]["name"]]), 16, COLOR_DIM)
+			next.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(next)
+			break
 	for id in Achievements.LIST:
 		box.add_child(_row(id, profile))
 	main.layout.popup(self)

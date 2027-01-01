@@ -1,7 +1,7 @@
 class_name PuzzleMode
 extends Node
 
-# Plays the puzzles (Puzzles.LIST) on the real board through the real handlers:
+# Plays the puzzles (Puzzles.LIST and the daily one) on the real board through the real handlers:
 # you're X, it's always your turn, and you've a few moves to reach the points.
 # Undo works as usual. The game you were in the middle of comes back when you
 # leave.
@@ -9,7 +9,7 @@ extends Node
 # Main owns one, asks it which moves are allowed (`blocks`), and tells it when
 # one has been made (`on_moved`) or taken back (`on_undone`).
 
-const COLUMNS := 4
+const COLUMNS := 6
 
 var main: Main
 var active := false
@@ -21,6 +21,10 @@ var next_button: Button
 var dialog: AcceptDialog
 var dialog_text: Label
 var dialog_grid: GridContainer
+var daily_button: Button
+# The puzzle being played, and where it is in Puzzles.LIST: -1 for a daily one,
+# which has a "day".
+var _puzzle: Dictionary = {}
 var _at := 0
 # The moves made so far: cells and arrows, as in a puzzle's solution.
 var _line: Array = []
@@ -78,13 +82,21 @@ func setup(board_owner: Main) -> void:
 	dialog_text.custom_minimum_size.x = 440
 	dialog_text.add_theme_font_size_override("font_size", 17)
 	list.add_child(dialog_text)
+	daily_button = Button.new()
+	daily_button.name = "DailyPuzzleButton"
+	daily_button.custom_minimum_size.y = 52
+	daily_button.add_theme_font_size_override("font_size", 20)
+	daily_button.pressed.connect(func():
+		dialog.hide()
+		start_daily())
+	list.add_child(daily_button)
 	dialog_grid = GridContainer.new()
 	dialog_grid.columns = COLUMNS
 	dialog_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	list.add_child(dialog_grid)
 	for i in range(Puzzles.LIST.size()):
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(108, 60)
+		button.custom_minimum_size = Vector2(74, 56)
 		button.tooltip_text = Puzzles.LIST[i]["name"]
 		button.pressed.connect(_on_picked.bind(i))
 		dialog_grid.add_child(button)
@@ -107,20 +119,37 @@ func open_list() -> void:
 	var solved: Array = main.run_mode.profile.puzzles
 	dialog_text.text = Lang.t("Reach the points in the moves you're given. You're X, and O never moves.\nSolved %d of %d.", [
 		Puzzles.LIST.filter(func(p): return solved.has(p["name"])).size(), Puzzles.LIST.size()])
+	var today := RunState.today_key()
+	var days: int = main.run_mode.profile.puzzle_streak(today)
+	var daily_done: bool = main.run_mode.profile.daily_puzzles.has(today)
+	daily_button.text = Lang.t("Today's puzzle ✓") if daily_done else Lang.t("Today's puzzle")
+	if days > 0:
+		daily_button.text += Lang.t(" · Streak: %d day%s", [days, "" if days == 1 else "s"])
+	_color_done(daily_button, daily_done)
 	for i in range(dialog_grid.get_child_count()):
 		var button: Button = dialog_grid.get_child(i)
 		var done := solved.has(Puzzles.LIST[i]["name"])
 		button.text = "%d ✓" % (i + 1) if done else str(i + 1)
 		button.add_theme_font_size_override("font_size", 22)
-		for state in ["font_color", "font_hover_color"]:
-			button.add_theme_color_override(state, Color(1.0, 0.85, 0.35) if done else Color.WHITE)
+		_color_done(button, done)
 	main.layout.popup(dialog)
+
+func _color_done(button: Button, done: bool) -> void:
+	for state in ["font_color", "font_hover_color"]:
+		button.add_theme_color_override(state, Color(1.0, 0.85, 0.35) if done else Color.WHITE)
 
 func _on_picked(at: int) -> void:
 	dialog.hide()
 	start(at)
 
 func start(at: int) -> void:
+	_start(Puzzles.LIST[at], at)
+
+# The puzzle for `day`, or today's.
+func start_daily(day := RunState.today_key()) -> void:
+	_start(DailyPuzzles.for_day(day), -1)
+
+func _start(puzzle: Dictionary, at: int) -> void:
 	if not can_start():
 		return
 	if not active:
@@ -128,8 +157,8 @@ func start(at: int) -> void:
 			"first": main.first_player, "before_notakto": main._before_notakto}
 	active = true
 	_at = at
+	_puzzle = puzzle
 	_line = []
-	var puzzle: Dictionary = Puzzles.LIST[at]
 	# Only your shapes count.
 	main.run_mode.round_shape_configs = {1: Puzzles.config_of(puzzle), 2: {}}
 	var settings: Dictionary = main._preset_settings({"rows": puzzle["board"].size(), "cols": Puzzles.cols(puzzle),
@@ -177,10 +206,10 @@ func _show_o(on: bool) -> void:
 		stats.visible = on
 
 func moves_left() -> int:
-	return int(Puzzles.LIST[_at]["moves"]) - _line.size()
+	return int(_puzzle["moves"]) - _line.size()
 
 func is_solved() -> bool:
-	return active and int(main.round_points.get(1, 0)) >= int(Puzzles.LIST[_at]["goal"])
+	return active and int(main.round_points.get(1, 0)) >= int(_puzzle["goal"])
 
 # Out of moves: nothing more to play, but Undo and Restart.
 func blocks() -> bool:
@@ -194,10 +223,15 @@ func on_moved(move: Variant) -> void:
 	_clear_hint()
 	if is_solved():
 		var profile: Profile = main.run_mode.profile
-		if not profile.puzzles.has(Puzzles.LIST[_at]["name"]):
-			profile.puzzles.append(Puzzles.LIST[_at]["name"])
-			profile.save()
 		var won := ["first_puzzle"]
+		if _at < 0:
+			profile.daily_puzzles[_puzzle["day"]] = true
+			profile.save()
+			if profile.puzzle_streak(_puzzle["day"]) >= 7:
+				won.append("puzzle_week")
+		elif not profile.puzzles.has(_puzzle["name"]):
+			profile.puzzles.append(_puzzle["name"])
+			profile.save()
 		if Puzzles.LIST.all(func(p): return profile.puzzles.has(p["name"])):
 			won.append("all_puzzles")
 		main.achievements.earn(won)
@@ -213,9 +247,9 @@ func on_undone() -> void:
 func show_hint() -> void:
 	if not active or is_solved():
 		return
-	var solution: Array = Puzzles.LIST[_at]["solution"]
+	var solution: Array = _puzzle["solution"]
 	if _line.size() >= solution.size() or _line != solution.slice(0, _line.size()):
-		start(_at)
+		_start(_puzzle, _at)
 	_clear_hint()
 	var move: Variant = solution[_line.size()]
 	if move is String:
@@ -232,11 +266,11 @@ func _clear_hint() -> void:
 
 func _on_next_pressed() -> void:
 	if not is_solved():
-		start(_at)
+		_start(_puzzle, _at)
 		return
 	# The next one you haven't solved, or the list once you have them all.
 	var solved: Array = main.run_mode.profile.puzzles
-	for step in range(1, Puzzles.LIST.size()):
+	for step in range(1, Puzzles.LIST.size() + 1):
 		var at := (_at + step) % Puzzles.LIST.size()
 		if not solved.has(Puzzles.LIST[at]["name"]):
 			start(at)
@@ -244,13 +278,17 @@ func _on_next_pressed() -> void:
 	open_list()
 
 func _show() -> void:
-	var puzzle: Dictionary = Puzzles.LIST[_at]
+	var puzzle := _puzzle
 	var left := moves_left()
 	var solved := is_solved()
-	var goal := Lang.t("%d. %s: score %d points in %d moves. ", [_at + 1, puzzle["name"], puzzle["goal"], puzzle["moves"]])
+	var goal := Lang.t("%d. %s: score %d points in %d moves. ", [_at + 1, puzzle["name"], puzzle["goal"], puzzle["moves"]]) if _at >= 0 \
+		else Lang.t("Daily puzzle: score %d points in %d moves. ", [puzzle["goal"], puzzle["moves"]])
 	goal += Lang.t("One can be an arrow.") if puzzle["arrows"] == 1 else Lang.t("Up to %d can be arrows.", puzzle["arrows"])
 	if solved:
 		text_label.text = Lang.t("Solved! That's all %d points.", main.round_points[1])
+		if _at < 0:
+			var days: int = main.run_mode.profile.puzzle_streak(puzzle["day"])
+			text_label.text += Lang.t(" Streak: %d day%s. There's another tomorrow.", [days, "" if days == 1 else "s"])
 	elif left <= 0 or main.game_over:
 		text_label.text = Lang.t("Out of moves, with %d of the %d points. Undo, or start again.", [main.round_points[1], puzzle["goal"]])
 	else:

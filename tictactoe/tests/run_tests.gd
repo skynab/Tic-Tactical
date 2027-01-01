@@ -42,6 +42,7 @@ const GAME_SCRIPTS := [
 	"res://GamePresets.gd",
 	"res://Tutorial.gd",
 	"res://Puzzles.gd",
+	"res://DailyPuzzles.gd",
 	"res://PuzzleMode.gd",
 	"res://Achievements.gd",
 	"res://AchievementsDialog.gd",

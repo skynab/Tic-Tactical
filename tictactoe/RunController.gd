@@ -103,6 +103,8 @@ var _compass_used := false
 # Second Wind: 0 until the computer scores, 1 when your next turn is a double
 # one, 2 once it's been.
 var _second_wind := 0
+# Bolts the Riveter has left this round.
+var _rivets_left := 0
 # The cell a Nudge has picked, waiting for an arrow to slide its row or
 # column, or -1.
 var _nudge_cell := -1
@@ -380,6 +382,7 @@ func reset_round_state() -> void:
 	_extra_placements = 1 if _strike_due else 0
 	_last_placement = -1
 	steals_left = 0
+	_rivets_left = 0
 	_ai_extra = 0
 	_twins_second = false
 	_twins_turns = 0
@@ -454,6 +457,12 @@ func take_shift(direction: String) -> bool:
 # A mark has just gone down on `index` (and any trap there has gone off).
 # The Anchor relic bolts a side's first one on plain ground each round.
 func after_placement(index: int, player: int) -> void:
+	# The Riveter bolts its first few.
+	if rival == "riveter" and player == Main.AI_SIDE:
+		if _rivets_left > 0 and GameLogic.tile_at(main.tiles, index) == "":
+			_rivets_left -= 1
+			_bolt(index)
+		return
 	if _anchored.has(player) or not _player_relic(player, "anchor"):
 		return
 	if GameLogic.tile_at(main.tiles, index) != "":
@@ -926,6 +935,8 @@ func _on_history_closed() -> void:
 
 # Fill the Start Run screen from the profile: the characters and tiers you've
 # unlocked, your record, and what's still to unlock.
+const UNLOCKS_SHOWN := 5
+
 func _fill_start_dialog() -> void:
 	run_intro_label.text = _run_intro_text()
 	run_character_option.clear()
@@ -951,9 +962,12 @@ func _fill_start_dialog() -> void:
 	if streak > 0:
 		run_profile_label.text += Lang.t(" · Daily streak: %d day%s", [streak, "" if streak == 1 else "s"])
 	var pending: Array = []
-	for m in profile.pending_milestones():
+	for m in profile.pending_milestones().slice(0, UNLOCKS_SHOWN):
 		pending.append("%s (%s)" % [Lang.t(m["label"]), Lang.t(m["goal"]).trim_suffix(Lang.t(".")).to_lower()])
 	run_unlocks_label.text = Lang.t("Still to unlock: %s.", "; ".join(pending)) if not pending.is_empty() else "Everything's unlocked."
+	var others := profile.pending_milestones().size() - pending.size()
+	if others > 0:
+		run_unlocks_label.text += Lang.t(" And %d more after that.", others)
 	_refresh_start_texts()
 
 func _refresh_start_texts() -> void:
@@ -1023,7 +1037,7 @@ func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 const SAVED_ROUND := [
 	"_extra_placements", "_anchored", "_last_placement", "steals_left", "_ai_extra", "_twins_second",
 	"_twins_turns", "_quake_countdown", "_quake_dir", "_closing_countdown",
-	"_wildfire_countdown", "_arson_countdown", "_mason_due", "_compass_used", "_second_wind",
+	"_wildfire_countdown", "_arson_countdown", "_mason_due", "_compass_used", "_second_wind", "_rivets_left",
 ]
 # And of Main's.
 const SAVED_BOARD := [
@@ -1192,6 +1206,8 @@ func _start_run_round(announce: bool = true) -> void:
 			_place_hoard()
 		"thief":
 			steals_left = 1
+		"riveter":
+			_rivets_left = RunState.RIVETS
 		"arsonist":
 			_wildfire_rng.seed = hash("%d:arson" % round_seed)
 			_arson_countdown = RunState.ARSON_EVERY
@@ -2814,8 +2830,8 @@ func _run_round_settings(spec: Dictionary) -> Dictionary:
 			bonus = Main.BonusMode.CORNERS
 		"random":
 			bonus = Main.BonusMode.RANDOM
-	# The Gambler finds ★ cells everywhere.
-	if run != null and run.has_perk("random_stars"):
+	# The Gambler finds ★ cells everywhere, as does anyone with a Star Map.
+	if run != null and (run.has_perk("random_stars") or run.has_relic("star_map")):
 		bonus = Main.BonusMode.RANDOM
 	return {
 		# MNK covers every board size, 3x3 included.

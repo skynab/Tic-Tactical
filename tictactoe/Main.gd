@@ -386,7 +386,7 @@ var mp_toggle: Button
 
 func _ready() -> void:
 	# The scene is drawn in the standard colors; apply() changes them below.
-	CellScript.use_palette(false)
+	CellScript.use_palette("classic")
 	_add_symbol_font()
 	_fit_window_to_screen()
 	rng.randomize()
@@ -1297,9 +1297,9 @@ func _visible_board() -> Array:
 
 # Change the two sides' colors: everything on screen now, and everything drawn
 # from here on.
-func show_palette(high_contrast: bool) -> void:
+func show_palette(id: String) -> void:
 	var old := [CellScript.color_x, CellScript.color_o, CellScript.color_win_x, CellScript.color_win_o]
-	CellScript.use_palette(high_contrast)
+	CellScript.use_palette(id)
 	var now := [CellScript.color_x, CellScript.color_o, CellScript.color_win_x, CellScript.color_win_o]
 	if old == now:
 		return

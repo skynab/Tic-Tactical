@@ -29,7 +29,22 @@ const MILESTONES := [
 	{"id": "gambler", "kind": "character", "label": "Character: The Gambler", "goal": "Win a run.", "check": "won"},
 	{"id": "archer", "kind": "character", "label": "Character: The Archer", "goal": "Beat 2 elites in one run.", "check": "elites2"},
 	{"id": "tinker", "kind": "character", "label": "Character: The Tinker", "goal": "Finish a run holding 4 relics.", "check": "relics4"},
+	{"id": "star_map", "kind": "relic", "label": "Relic: Star Map", "goal": "Finish a daily run.", "check": "daily"},
+	{"id": "trophy", "kind": "relic", "label": "Relic: Trophy", "goal": "Win a run after beating an elite.", "check": "won_elite"},
+	{"id": "bedroll", "kind": "relic", "label": "Relic: Bedroll", "goal": "Win a run on Tier 1 or higher.", "check": "won_tier"},
+	{"id": "stubborn", "kind": "relic", "label": "Relic: Stubborn Streak", "goal": "Win a run with 3 hearts or fewer left.", "check": "won_close"},
+	{"id": "exile", "kind": "character", "label": "Character: The Exile", "goal": "Win a run while cursed.", "check": "won_cursed"},
 ]
+
+# The colors X and O can come in (Cell.PALETTES has them), and how many
+# achievements each takes.
+const MARKS := {
+	"classic": {"name": "Classic", "needs": 0},
+	"meadow": {"name": "Meadow", "needs": 3},
+	"reef": {"name": "Reef", "needs": 7},
+	"royal": {"name": "Royal", "needs": 12},
+	"moonlight": {"name": "Moonlight", "needs": 17},
+}
 
 # The Settings screen's choices. Each is what's saved -> [its name, its value].
 # How fast BoardFX plays; 0 leaves the movement out.
@@ -63,6 +78,8 @@ var achievements: Dictionary = {}
 var won_as: Array = []
 # The puzzles you've solved, by name (see Puzzles).
 var puzzles: Array = []
+# The days you've solved the daily puzzle: "YYYY-MM-DD" -> true.
+var daily_puzzles: Dictionary = {}
 # Whether to show a run's info on the board screen: "show", "hide", or "" to
 # show it wherever there's room.
 var run_info: String = ""
@@ -80,6 +97,8 @@ var vibration: bool = true
 var animations: String = "normal"
 var ai_pause: String = "normal"
 var high_contrast: bool = false
+# One of MARKS. High contrast goes over it.
+var marks: String = "classic"
 # Whether holding a finger on the board enlarges it (see HoldZoom).
 var hold_zoom: bool = true
 # Whether the board has the room the score and such would take (the size button).
@@ -128,6 +147,9 @@ static func open(file: String = "") -> Profile:
 		profile._note_character(entry)
 	var saved_puzzles: Variant = cfg.get_value(SECTION, "puzzles", [])
 	profile.puzzles = (saved_puzzles as Array).duplicate() if saved_puzzles is Array else []
+	var saved_days: Variant = cfg.get_value(SECTION, "daily_puzzles", {})
+	profile.daily_puzzles = (saved_days as Dictionary).duplicate() if saved_days is Dictionary else {}
+	profile._catch_up()
 	profile.run_info = String(cfg.get_value(SECTION, "run_info", ""))
 	profile.language = String(cfg.get_value(SECTION, "language", ""))
 	if not Lang.LANGUAGES.has(profile.language):
@@ -150,6 +172,9 @@ static func open(file: String = "") -> Profile:
 	if not PAUSES.has(profile.ai_pause):
 		profile.ai_pause = "normal"
 	profile.high_contrast = bool(cfg.get_value(SECTION, "high_contrast", false))
+	profile.marks = String(cfg.get_value(SECTION, "marks", "classic"))
+	if not profile.has_marks(profile.marks):
+		profile.marks = "classic"
 	profile.hold_zoom = bool(cfg.get_value(SECTION, "hold_zoom", true))
 	profile.big_board = bool(cfg.get_value(SECTION, "big_board", false))
 	profile.tutorial_seen = bool(cfg.get_value(SECTION, "tutorial_seen", false))
@@ -173,6 +198,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "achievements", achievements)
 	cfg.set_value(SECTION, "won_as", won_as)
 	cfg.set_value(SECTION, "puzzles", puzzles)
+	cfg.set_value(SECTION, "daily_puzzles", daily_puzzles)
 	cfg.set_value(SECTION, "run_info", run_info)
 	cfg.set_value(SECTION, "language", language)
 	cfg.set_value(SECTION, "sound", sound)
@@ -184,6 +210,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "animations", animations)
 	cfg.set_value(SECTION, "ai_pause", ai_pause)
 	cfg.set_value(SECTION, "high_contrast", high_contrast)
+	cfg.set_value(SECTION, "marks", marks)
 	cfg.set_value(SECTION, "hold_zoom", hold_zoom)
 	cfg.set_value(SECTION, "big_board", big_board)
 	cfg.set_value(SECTION, "free_play", free_play)
@@ -258,15 +285,26 @@ func pending_milestones() -> Array:
 			out.append(m)
 	return out
 
+# Whether you've the achievements for mark colors `id`.
+func has_marks(id: String) -> bool:
+	return MARKS.has(id) and achievements.size() >= int(MARKS[id]["needs"])
+
 func daily_best(date_key: String) -> int:
 	return int(daily.get(date_key, -1))
 
 # How many days in a row you've finished the daily run, up to `today`. Today's
 # still to be played doesn't break it.
 func daily_streak(today: String) -> int:
-	var day := today if daily.has(today) else day_before(today)
+	return _streak(daily, today)
+
+# The same for the daily puzzle.
+func puzzle_streak(today: String) -> int:
+	return _streak(daily_puzzles, today)
+
+static func _streak(done: Dictionary, today: String) -> int:
+	var day := today if done.has(today) else day_before(today)
 	var days := 0
-	while daily.has(day):
+	while done.has(day):
 		days += 1
 		day = day_before(day)
 	return days
@@ -321,6 +359,22 @@ func record_run(run: RunState) -> Dictionary:
 		daily[run.daily_key] = score
 		day_best = true
 	return {"score": score, "unlocked": unlocked, "tier_up": tier_up, "daily_best": day_best}
+
+# Reach the milestones that runs in the history would have, for someone who
+# played them before there were any for it. (It doesn't say who beat an elite.)
+func _catch_up() -> void:
+	for entry in history:
+		var done: Array = ["daily"] if entry["daily"] else []
+		if entry["won"]:
+			if entry["tier"] >= 1:
+				done.append("won_tier")
+			if entry["hearts"] <= 3:
+				done.append("won_close")
+			if not entry["curses"].is_empty():
+				done.append("won_cursed")
+		for m in MILESTONES:
+			if done.has(m["check"]) and not unlocks.has(m["id"]):
+				unlocks.append(String(m["id"]))
 
 func _note_character(entry: Dictionary) -> void:
 	if entry["won"] and not won_as.has(entry["character"]):
@@ -388,4 +442,14 @@ static func _met(check: String, run: RunState) -> bool:
 			return run.elites_beaten >= 2
 		"relics4":
 			return run.relics.size() >= 4
+		"daily":
+			return run.daily_key != ""
+		"won_elite":
+			return run.is_won() and run.elites_beaten >= 1
+		"won_tier":
+			return run.is_won() and run.tier >= 1
+		"won_close":
+			return run.is_won() and run.hearts <= 3
+		"won_cursed":
+			return run.is_won() and not run.curses.is_empty()
 	return false

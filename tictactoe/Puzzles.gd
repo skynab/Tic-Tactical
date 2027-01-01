@@ -4,7 +4,8 @@ extends RefCounted
 # The puzzles: positions where you're X, O never moves, and you have a few
 # moves to score so many points. Each asks for the most that can be scored, and
 # can't be done without an arrow or in fewer moves. PuzzleMode plays them. A name is also what the profile
-# remembers a solved one by, so don't reuse one.
+# remembers a solved one by, so don't reuse one. tests/find_puzzles.gd finds more,
+# and DailyPuzzles has the ones for the daily puzzle.
 #
 # Each entry:
 #   name, k    — what it's called, and how many in a row make a line
@@ -155,6 +156,76 @@ const LIST := [
 		"solution": [23, "right", 20],
 	},
 	{
+		"name": "Crossfire", "k": 4, "shapes": {"x_cross": 3, "diamond": 2, "square": 2},
+		"board": ["O...", "X...", "XX..", "XO.."],
+		"ground": ["....", ".b..", ".b..", "...."],
+		"arrows": 2, "moves": 3, "goal": 6,
+		"solution": [5, "up", 1],
+	},
+	{
+		"name": "Knight Shift", "k": 4, "shapes": {"knight": 2, "square": 2},
+		"board": [".XOX", "OO..", "XX.O", "...."],
+		"ground": ["...g", ".g..", "....", "...."],
+		"arrows": 2, "moves": 3, "goal": 6,
+		"solution": [7, "up", 11],
+	},
+	{
+		"name": "Left Turn", "k": 4, "shapes": {"diamond": 2, "t_shape": 3},
+		"board": ["..XX", ".OX.", ".O.X", "O..O"],
+		"ground": [".#..", "....", "....", "...."],
+		"arrows": 1, "moves": 3, "goal": 8,
+		"solution": [7, "left", 7],
+	},
+	{
+		"name": "Trapdoor", "k": 4, "shapes": {"diamond": 2, "t_shape": 3},
+		"board": ["XXXO", "....", "..OX", "OO.."],
+		"ground": ["....", "..o.", "....", "...o"],
+		"arrows": 2, "moves": 3, "goal": 6,
+		"solution": [5, "down", 1],
+	},
+	{
+		"name": "Saddle Up", "k": 4, "shapes": {"t_shape": 3, "l_shape": 2},
+		"board": [".X..", "O.X.", ".X..", "OX.X"],
+		"ground": ["....", "...g", "....", "...i"],
+		"arrows": 1, "moves": 3, "goal": 9,
+		"solution": [14, "right", 6],
+	},
+	{
+		"name": "Bull's-Eye", "k": 4, "shapes": {"x_cross": 3, "diamond": 2, "square": 2},
+		"board": ["X.XO", "OX.X", "XO..", "X..X"],
+		"ground": [".#..", "....", "....", ".#.."],
+		"arrows": 2, "moves": 3, "goal": 8,
+		"solution": [10, "left", 12],
+	},
+	{
+		"name": "Tilt", "k": 4, "shapes": {"line": 4, "l_shape": 2},
+		"board": [".X.X", "..X.", "..OX", "O..X"],
+		"ground": ["...i", "i...", "....", "...."],
+		"arrows": 2, "moves": 3, "goal": 12,
+		"solution": [7, "down", 3],
+	},
+	{
+		"name": "Around the Corner", "k": 4, "shapes": {"x_cross": 3, "diamond": 2, "square": 2},
+		"board": [".XXX", "..OX", "..XX", "..O."],
+		"ground": ["....", ".ii.", ".i..", "...."],
+		"arrows": 2, "moves": 3, "goal": 8,
+		"solution": ["left", "down", 6],
+	},
+	{
+		"name": "Long Jump", "k": 4, "shapes": {"square": 2, "t_shape": 3},
+		"board": [".X.X.", "..X.X", "...OO", ".X...", "O..O."],
+		"ground": [".....", "..bo.", ".....", ".....", "....."],
+		"arrows": 1, "moves": 3, "goal": 8,
+		"solution": [2, "left", 6],
+	},
+	{
+		"name": "Wide Open", "k": 4, "shapes": {"line": 4, "square": 2, "corners": 3},
+		"board": [".X.X.", ".....", "XXX.X", ".....", "OOXO."],
+		"ground": [".....", ".i...", "i....", ".....", "i...."],
+		"arrows": 2, "moves": 3, "goal": 16,
+		"solution": [13, "up", 6],
+	},
+	{
 		"name": "Four Beats", "k": 4, "shapes": {"square": 2, "t_shape": 3},
 		"board": ["XXX.", ".O..", "..O.", ".X.X"],
 		"ground": ["....", "....", "#...", "...b"],
@@ -167,6 +238,20 @@ const LIST := [
 		"ground": ["....", "....", "...g", "...g"],
 		"arrows": 2, "moves": 4, "goal": 13,
 		"solution": ["down", 11, "right", 15],
+	},
+	{
+		"name": "One More Time", "k": 4, "shapes": {"square": 2, "t_shape": 3},
+		"board": ["XO..", ".O.X", "..XO", ".X.."],
+		"ground": ["....", "....", ".o..", "...."],
+		"arrows": 1, "moves": 4, "goal": 6,
+		"solution": [14, 15, "up", 14],
+	},
+	{
+		"name": "Chain Reaction", "k": 4, "shapes": {"line": 4, "square": 2, "corners": 3},
+		"board": ["XX.O", "OOX.", "XX.X", "OX.."],
+		"ground": ["....", "...b", ".b..", "...."],
+		"arrows": 1, "moves": 4, "goal": 16,
+		"solution": [7, 10, "right", 10],
 	},
 	{
 		"name": "Grand Finale", "k": 4, "shapes": {"square": 2, "t_shape": 3},

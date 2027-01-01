@@ -15,6 +15,7 @@ var vibration_check: CheckBox
 var animation_option: OptionButton
 var pause_option: OptionButton
 var contrast_check: CheckBox
+var marks_option: OptionButton
 var zoom_check: CheckBox
 var tutorial_button: Button
 var _rows: Array = []
@@ -63,10 +64,12 @@ func setup(board_owner: Main) -> void:
 	zoom_check.toggled.connect(_on_choice_made.unbind(1))
 	_add_row(box, "Touch and hold", [zoom_check])
 	_add_hint(box, "On boards with small squares: hold, slide to the square you want, and lift to play there.")
+	marks_option = _make_option(Profile.MARKS)
+	_add_row(box, "Mark colors", [marks_option])
 	contrast_check = CheckBox.new()
 	contrast_check.text = "High contrast"
 	contrast_check.toggled.connect(_on_choice_made.unbind(1))
-	_add_row(box, "X and O colors", [contrast_check])
+	_add_row(box, "Easier to see", [contrast_check])
 	_add_hint(box, "A paler blue and a deeper orange, easier to tell apart if you're color-blind.")
 
 	tutorial_button = Button.new()
@@ -121,7 +124,7 @@ func _make_option(choices: Dictionary) -> OptionButton:
 	var option := OptionButton.new()
 	option.custom_minimum_size.x = 150
 	for id in choices:
-		option.add_item(choices[id][0])
+		option.add_item(choices[id]["name"] if choices[id] is Dictionary else choices[id][0])
 	option.item_selected.connect(_on_choice_made.unbind(1))
 	return option
 
@@ -139,6 +142,14 @@ func open() -> void:
 	animation_option.select(maxi(0, Profile.ANIMATIONS.keys().find(profile.animations)))
 	pause_option.select(maxi(0, Profile.PAUSES.keys().find(profile.ai_pause)))
 	contrast_check.button_pressed = profile.high_contrast
+	for i in range(marks_option.item_count):
+		var id: String = Profile.MARKS.keys()[i]
+		var locked := not profile.has_marks(id)
+		marks_option.set_item_disabled(i, locked)
+		marks_option.set_item_text(i, Lang.t("%s (%d achievements)", [Profile.MARKS[id]["name"], Profile.MARKS[id]["needs"]])
+			if locked else String(Profile.MARKS[id]["name"]))
+	marks_option.select(maxi(0, Profile.MARKS.keys().find(profile.marks)))
+	marks_option.disabled = profile.high_contrast
 	zoom_check.button_pressed = profile.hold_zoom
 	_filling = false
 	tutorial_button.visible = main.tutorial.can_start()
@@ -158,7 +169,7 @@ func apply() -> void:
 	main.music.volume = profile.music_volume
 	main.board_fx.pace = Profile.ANIMATIONS[profile.animations][1]
 	main.ai_move_delay = Profile.PAUSES[profile.ai_pause][1]
-	main.show_palette(profile.high_contrast)
+	main.show_palette("contrast" if profile.high_contrast else profile.marks)
 
 # The effects or the music switched on or off, each without the other. If the
 # speaker was off, only what's ticked here comes back.
@@ -207,6 +218,8 @@ func _on_choice_made() -> void:
 	if vibration_check != null:
 		profile.vibration = vibration_check.button_pressed
 	profile.high_contrast = contrast_check.button_pressed
+	profile.marks = Profile.MARKS.keys()[maxi(0, marks_option.selected)]
+	marks_option.disabled = profile.high_contrast
 	profile.hold_zoom = zoom_check.button_pressed
 	profile.save()
 	apply()

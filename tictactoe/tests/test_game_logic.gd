@@ -9,6 +9,7 @@ var failures: Array = []
 
 func run_all() -> Array:
 	failures = []
+	test_daily_puzzles()
 	test_uneven_targets()
 	test_win_lines_3x3()
 	test_win_lines_4x4_with_squares_and_diamonds()
@@ -109,6 +110,36 @@ func run_all() -> Array:
 # ---------------------------------------------------------------------------
 
 # Classic 3x3: 3 rows + 3 cols + 2 diagonals = 8 winning lines.
+# Each daily puzzle's solution scores its goal with the last move and not before,
+# whichever way it's turned. (That no other does better is find_puzzles.gd's job.)
+func test_daily_puzzles() -> void:
+	for at in range(DailyPuzzles.LIST.size()):
+		for way in range(DailyPuzzles.TURNS):
+			var puzzle := DailyPuzzles.turned(DailyPuzzles.LIST[at], way)
+			var size := Puzzles.cols(puzzle)
+			var tiles := Puzzles.tiles_of(puzzle)
+			var patterns := GameLogic.apply_tiles(GameLogic.build_patterns(size, size, puzzle["k"], Puzzles.config_of(puzzle), 1), tiles)
+			var board := Puzzles.board_of(puzzle)
+			var ok: bool = GameLogic.completed_patterns(board, patterns).is_empty() and puzzle["solution"].size() == puzzle["moves"]
+			var arrows := 0
+			var state := {"claimed": {1: {}, 2: {}}, "points": {1: 0, 2: 0}}
+			for move in puzzle["solution"]:
+				ok = ok and state["points"][1] < puzzle["goal"]
+				if move is String:
+					arrows += 1
+					state["claimed"] = GameLogic.carry_claims(state["claimed"], BoardMotion.moved_cells(
+						BoardMotion.shift_moves(board, size, size, move, [], tiles)))
+					board = GameLogic.shift_board(board, size, size, move, [], tiles)
+				else:
+					ok = ok and board[move] == 0 and GameLogic.is_open(tiles, move)
+					board[move] = 1
+				state = GameLogic.resolve_round(board, patterns, state["claimed"], state["points"], true, 999, 1, tiles)
+			_expect_true(ok and state["points"][1] == puzzle["goal"] and arrows > 0 and arrows <= puzzle["arrows"],
+				"daily puzzle %d, turned %d, should come to %d, not %d" % [at, way, puzzle["goal"], state["points"][1]])
+	_expect_eq(DailyPuzzles.for_day("2027-01-01"), DailyPuzzles.for_day("2027-01-01"), "a day's puzzle stays the same")
+	_expect_true(DailyPuzzles.for_day("2027-01-01")["board"] != DailyPuzzles.for_day("2027-01-02")["board"], "and the next day's is another")
+	_expect_eq(DailyPuzzles.LIST[0].get("name", ""), "", "turning one leaves the list alone")
+
 func test_win_lines_3x3() -> void:
 	var lines := GameLogic.generate_win_lines(3, 3, 3, false)
 	_expect_eq(lines.size(), 8, "3x3 should produce 8 winning lines")

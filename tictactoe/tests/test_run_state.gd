@@ -47,6 +47,10 @@ func run_all() -> Array:
 	test_curses()
 	test_bargains()
 	# The map and economy
+	test_boards_are_dealt()
+	test_newer_relics()
+	test_newer_events()
+	test_the_exile()
 	test_map_layout()
 	test_roads_branch()
 	test_wins_pay_coins()
@@ -164,10 +168,16 @@ func test_random_seed_is_six_digits() -> void:
 # Every round has to be something Main.gd can actually set up. The board goes
 # through the MNK spinboxes in the New Game dialog, which clamp to their
 # ranges, so a round outside them would silently play on a different board.
+func _every_round() -> Array:
+	var out: Array = (RunState.ROUNDS + RunState.OTHER_BOSSES).duplicate()
+	for i in RunState.OTHER_ROUNDS:
+		out.append_array(RunState.OTHER_ROUNDS[i])
+	return out
+
 func test_ladder_rounds_are_playable() -> void:
 	_expect_true(RunState.ROUNDS.size() >= 2, "a run needs more than one round")
 	var known_kinds := GameLogic.KIND_NAMES.keys()
-	for spec in RunState.ROUNDS + RunState.OTHER_BOSSES:
+	for spec in _every_round():
 		var round_name := String(spec.get("name", "?"))
 		var cols := int(spec["cols"])
 		var rows := int(spec["rows"])
@@ -681,7 +691,7 @@ func test_forks_and_stops() -> void:
 	_expect_false(run.shop.is_empty(), "entering a shop stocks it")
 	_expect_false(run.at_fork(), "once picked, the fork is behind you")
 	run.finish_node()
-	_expect_eq(String(run.current_round()["name"]), String(RunState.ROUNDS[1]["name"]), "then on to fight 2")
+	_expect_eq(String(run.current_round()["name"]), String(run.round_spec(1)["name"]), "then on to fight 2")
 	_expect_eq(run.layer, 2, "which is the map's third layer")
 
 # Elites: fork 2 (after fight 2) always has one.
@@ -710,7 +720,7 @@ func test_elites() -> void:
 	_expect_true(run.in_elite, "picking the elite starts it")
 	var spec := run.current_round()
 	_expect_true(String(spec["name"]).begins_with("Elite: "), "the round being played is the elite")
-	_expect_eq(int(spec["target"]), int(RunState.ROUNDS[1]["target"]) + RunState.ELITE_TARGET_BONUS,
+	_expect_eq(int(spec["target"]), int(run.round_spec(1)["target"]) + RunState.ELITE_TARGET_BONUS,
 		"an elite is a harder rematch of the fight before it")
 	var coins := run.coins
 	_expect_eq(run.record_result(RunState.PLAYER, 2), RunState.ELITE_WON, "beating it is an elite win")
@@ -722,7 +732,7 @@ func test_elites() -> void:
 	_expect_eq(run.offers.size(), 0, "after the second they're gone")
 	run.finish_node()
 	_expect_false(run.in_elite, "then the elite's over")
-	_expect_eq(String(run.current_round()["name"]), String(RunState.ROUNDS[2]["name"]), "and fight 3 is next")
+	_expect_eq(String(run.current_round()["name"]), String(run.round_spec(2)["name"]), "and fight 3 is next")
 
 	var lost := _at_elite_fork(2)
 	lost.choose_node(_elite_index(lost))
@@ -730,7 +740,7 @@ func test_elites() -> void:
 	_expect_true(lost.hearts < RunState.STARTING_HEARTS, "which still costs hearts")
 	_expect_eq(lost.offers.size(), 0, "and pays nothing")
 	lost.finish_node()
-	_expect_eq(String(lost.current_round()["name"]), String(RunState.ROUNDS[2]["name"]),
+	_expect_eq(String(lost.current_round()["name"]), String(lost.round_spec(2)["name"]),
 		"an elite isn't replayed: on to fight 3")
 
 func test_shops() -> void:
@@ -832,8 +842,10 @@ func test_event_choices_can_all_be_made() -> void:
 					run.coins = 20
 					run.add_curse("crooked")
 					run.apply_reward({"type": "relic", "id": "anchor"})
-					run.apply_reward({"type": "item", "id": "pin"})
+					for n in range(2):
+						run.apply_reward({"type": "item", "id": "pin"})
 					run.apply_reward({"type": "shape", "kind": "square"})
+					run.hearts -= 1
 				else:
 					run.coins = 0
 					run.hearts = 1
@@ -893,6 +905,93 @@ func test_bosses() -> void:
 	_expect_eq(RunState.from_save(old).round_spec(last)["name"], RunState.ROUNDS[last]["name"], "an older save meets the first boss")
 	var tiles := warden.round_tiles(warden.round_spec(last))
 	_expect_eq([tiles[0], tiles[12], tiles[24], tiles.count("trap")], ["bolt", "wall", "bolt", 1], "the Warden's yard is laid out")
+
+func test_boards_are_dealt() -> void:
+	var seen: Dictionary = {}
+	for s in range(1, 61):
+		var run := RunState.new(s)
+		_expect_eq(RunState.new(s).boards, run.boards, "a seed always has the same boards")
+		_expect_eq(RunState.from_save(run.to_save()).boards, run.boards, "a saved run keeps them")
+		_expect_eq(run.round_spec(0)["name"], RunState.ROUNDS[0]["name"], "every run warms up the same way")
+		for i in RunState.OTHER_ROUNDS:
+			var spec := run.round_spec(i)
+			seen[spec["name"]] = true
+			_expect_eq(RunState._index_of(spec), i, "%s is round %d" % [spec["name"], i + 1])
+		for layer in run.map:
+			for node in layer.get("nodes", []):
+				if node["type"] == "elite":
+					var k := int((run.map.find(layer) - 1) / 2)
+					_expect_eq(node["spec"]["name"], "Elite: %s" % run.round_spec(k)["name"], "an elite is a rematch")
+					_expect_true(int(node["spec"]["terrain"]["fire"]) >= RunState.ELITE_FIRES, "with fires of its own")
+	for i in RunState.OTHER_ROUNDS:
+		for spec in [RunState.ROUNDS[i]] + RunState.OTHER_ROUNDS[i]:
+			_expect_true(seen.has(spec["name"]), "%s should turn up" % spec["name"])
+	var names := _every_round().map(func(spec): return spec["name"])
+	for n in names:
+		_expect_eq(names.count(n), 1, "only one round is called %s" % n)
+	# A run from before there were any.
+	var old := RunState.new(2).to_save()
+	old.erase("boards")
+	var back := RunState.from_save(old)
+	for i in RunState.OTHER_ROUNDS:
+		_expect_eq(back.round_spec(i)["name"], RunState.ROUNDS[i]["name"], "an older save plays the boards it had")
+
+func test_newer_relics() -> void:
+	var run := RunState.new(1)
+	var spec := run.current_round()
+	var usual := run.player_arrows(spec)
+	run.relics = ["stubborn"]
+	_expect_eq(run.player_arrows(spec), usual, "nothing extra the first time")
+	run.record_result(RunState.COMPUTER, 1)
+	_expect_eq(run.player_arrows(spec), usual + RunState.STUBBORN_ARROWS, "more arrows to play it again")
+	_expect_eq(run.player_arrows(run.round_spec(1)), int(run.round_spec(1)["player_arrows"]), "but not for the next round")
+	_win(run)
+	_expect_eq(run.player_arrows(run.current_round()), int(run.current_round()["player_arrows"]), "even once you're there")
+	run = _at_elite_fork(2)
+	run.choose_node(_elite_index(run))
+	run.relics = ["trophy"]
+	run.hearts = 5
+	run.record_result(RunState.PLAYER, 2)
+	_expect_eq(run.hearts, 5 + RunState.TROPHY_HEAL, "the Trophy heals after an elite")
+	run = RunState.new(1)
+	run.relics = ["bedroll", "trophy"]
+	run.hearts = 1
+	_win(run)
+	_expect_eq(run.hearts, 1, "and only then")
+	run.take_rest(run.rest_options()[0])
+	_expect_eq(run.hearts, 1 + RunState.REST_HEAL + RunState.BEDROLL_HEAL, "the Bedroll makes for a better rest")
+	_expect_true(run.rest_options()[1]["label"].contains("+2"), "and training")
+	run.take_rest(run.rest_options()[1])
+	_expect_eq(run.shapes["line"], 2, "which adds 2")
+
+func test_newer_events() -> void:
+	var run := RunState.new(1)
+	run.coins = 7
+	run.hearts = 4
+	run.resolve_event("herbalist", 0)
+	_expect_eq([run.coins, run.max_hearts, run.hearts], [2, RunState.STARTING_HEARTS + 2, 6], "the Herbalist makes you tougher")
+	run.resolve_event("herbalist", 1)
+	_expect_eq([run.coins, run.hearts], [0, 8], "or patches you up")
+	run.items = {"pin": 1}
+	_expect_false(run.event_choice_open("collector", 0), "the Collector wants 2 items")
+	run.items = {"pin": 1, "swap": 2}
+	run.resolve_event("collector", 0)
+	_expect_eq([run.items.values().reduce(func(a, b): return a + b, 0), run.relics.size()], [1, 1], "and gives a relic for them")
+	run.resolve_event("library", 0)
+	_expect_eq([run.hearts, run.shapes.size()], [6, 2], "a night's reading teaches a shape")
+	var newest: String = run.shapes.keys()[-1]
+	run.resolve_event("library", 1)
+	_expect_eq(run.shapes[newest], 1, "and a page improves it")
+
+func test_the_exile() -> void:
+	var locked := ["lucky_charm", "star_map"]
+	for s in range(1, 30):
+		var run := RunState.new(s, {"character": "exile", "locked": locked})
+		_expect_eq([run.relics.size(), run.curses.size()], [2, 1], "the Exile starts with 2 relics and a curse")
+		_expect_true(run.relics[0] != run.relics[1], "two different ones")
+		_expect_false(run.relics.any(func(id): return locked.has(id)), "none of them locked")
+		_expect_eq(RunState.new(s, {"character": "exile", "locked": locked}).relics, run.relics, "the same for a seed")
+	_expect_eq(RunState.new(4, {"character": "exile", "tier": 5}).curses.size(), 2, "the top tier adds its own curse")
 
 func test_events() -> void:
 	var run := RunState.new(1)

@@ -116,7 +116,14 @@ const RELICS := {
 	"second_wind": {"name": "Second Wind", "text": "The first time the computer scores each round, place two marks on your next turn."},
 	"piggy_bank": {"name": "Piggy Bank", "text": "Every win pays 1 more coin for each 5 you're holding, up to 3 more."},
 	"phoenix": {"name": "Phoenix Feather", "text": "When you lose your last heart, get 3 back. Used up when it saves you."},
+	"star_map": {"name": "Star Map", "text": "Every round has random ★ cells."},
+	"stubborn": {"name": "Stubborn Streak", "text": "Whenever you play a round again, you get 2 more arrow uses for it."},
+	"trophy": {"name": "Trophy", "text": "Beating an elite gives back 3 hearts."},
+	"bedroll": {"name": "Bedroll", "text": "Rests give back 2 more hearts, and training a shape there adds 2 points."},
 }
+const STUBBORN_ARROWS := 2
+const TROPHY_HEAL := 3
+const BEDROLL_HEAL := 2
 const PURSE_COINS := 1
 const TINKER_EVERY := 2
 const PIGGY_EVERY := 5
@@ -154,6 +161,7 @@ const RIVALS := {
 	"banker": {"name": "The Banker", "text": "Each time it scores, it takes 2 of your coins."},
 	"arsonist": {"name": "The Arsonist", "text": "Every 6 turns it sets fire to the ground under one of your marks. Move the mark off, or it burns up 4 turns later."},
 	"mason": {"name": "The Mason", "text": "Each time you score, it walls up an empty square."},
+	"riveter": {"name": "The Riveter", "text": "Bolts down its first 2 marks on plain ground each round, so arrows can't move them. Carries 1 fewer arrow."},
 }
 const SHIFTER_ARROWS := 4
 const SHIFTER_SHIFT_COST := 1.5
@@ -162,6 +170,8 @@ const HOARDER_MARKS := 1
 const TWINS_EVERY := 5
 const BANKER_TAKE := 2
 const ARSON_EVERY := 6
+const RIVETS := 2
+const RIVETER_ARROWS := -1
 
 # Boss rules: a rule that changes the whole round. A round with
 # "boss_rule": "random" gets one, drawn per run.
@@ -277,6 +287,21 @@ const EVENTS := {
 		"text": "A stone door, and a warning carved over it: the worthy leave richer, the rest just leave.",
 		"choices": ["Go in: a relic, or lose 2 hearts (even odds)", "Walk on"],
 	},
+	"herbalist": {
+		"title": "The Herbalist",
+		"text": "Jars from floor to ceiling, and a smell of mint. \"Something for the road?\"",
+		"choices": ["Pay 5 coins: +2 maximum hearts", "Pay 2 coins: 2 hearts back", "Just looking"],
+	},
+	"collector": {
+		"title": "The Collector",
+		"text": "Glass cases line the walls, all of them full of gadgets. Two stand empty.",
+		"choices": ["Give 2 items: get a relic", "Keep your things"],
+	},
+	"library": {
+		"title": "The Old Library",
+		"text": "Dust, silence, and a whole shelf on the geometry of noughts and crosses.",
+		"choices": ["Read all night (lose 2 hearts): learn a new shape", "Skim a page: +1 point on your newest shape"],
+	},
 }
 
 # Curses: the price of a cursed bargain. Each sticks for the rest of the run.
@@ -308,7 +333,8 @@ const MAP_LEGEND := {
 
 # Starting loadouts. Optional keys: "shapes" (extra shapes you start
 # scoring), "relics", "items" (id -> how many), "coins" (starting coins),
-# "max_hearts", "perks":
+# "max_hearts", "random_relics" (how many to start with, dealt from the seed),
+# "random_curse" (true to start with one), "perks":
 #   extra_arrow  — 1 more arrow use every round
 #   random_stars — every round has random ★ cells (Main.gd)
 #   coin_bonus   — wins pay COIN_BONUS more
@@ -343,6 +369,12 @@ const CHARACTERS := {
 		"relics": ["tinkerer"],
 		"items": {"eraser": 1},
 		"max_hearts": 8,
+	},
+	"exile": {
+		"name": "The Exile",
+		"text": "Starts with 2 random relics, and a random curse.",
+		"random_relics": 2,
+		"random_curse": true,
 	},
 }
 const COIN_BONUS := 1
@@ -483,6 +515,104 @@ const ROUNDS := [
 	},
 ]
 
+# Boards that can stand in for a middle round: index into ROUNDS -> rounds in the
+# same shape, each about as hard as the one it replaces. Each run is dealt one
+# for each from its seed: see `boards` and `round_spec`. Names must be unique.
+const OTHER_ROUNDS := {
+	1: [
+		{
+			"name": "The Workshop",
+			"cols": 4, "rows": 4, "k": 4,
+			"shapes": {"line": 4, "square": 2, "l_shape": 2},
+			"shared": ["square", "l_shape"],
+			"target": 4,
+			"ai": AIPlayer.EASY,
+			"player_arrows": 3, "enemy_arrows": 2,
+			"bonus": "random",
+			"terrain": {"bolt": 1, "gold": 1},
+			"rival": "random",
+		},
+		{
+			"name": "The Orchard",
+			"cols": 4, "rows": 4, "k": 4,
+			"shapes": {"line": 4, "diamond": 2, "t_shape": 2},
+			"shared": ["diamond", "t_shape"],
+			"target": 4,
+			"ai": AIPlayer.EASY,
+			"player_arrows": 3, "enemy_arrows": 2,
+			"bonus": "corners",
+			"terrain": {"gold": 1, "wall": 1},
+			"rival": "random",
+		},
+	],
+	2: [
+		{
+			"name": "Hot Coals",
+			"cols": 4, "rows": 4, "k": 4,
+			"shapes": {"line": 4, "square": 2, "diamond": 2},
+			"shared": ["square", "diamond"],
+			"target": 4,
+			"ai": AIPlayer.MEDIUM,
+			"player_arrows": 3, "enemy_arrows": 2,
+			"bonus": "random",
+			"terrain": {"fire": 3},
+			"rival": "random",
+		},
+		{
+			"name": "Tripwire",
+			"cols": 4, "rows": 4, "k": 4,
+			"shapes": {"line": 4, "square": 2, "t_shape": 2},
+			"shared": ["square", "t_shape"],
+			"target": 4,
+			"ai": AIPlayer.MEDIUM,
+			"player_arrows": 3, "enemy_arrows": 2,
+			"bonus": "random",
+			"terrain": {"trap": 2, "bolt": 1},
+			"rival": "random",
+		},
+	],
+	3: [
+		# Pinched at the waist: the middle row is three squares wide.
+		{
+			"name": "The Hourglass",
+			"cols": 5, "rows": 5, "k": 4,
+			"shapes": {"line": 4, "square": 2, "diamond": 2, "corners": 3},
+			"target": 9,
+			"ai": AIPlayer.HARD,
+			"player_arrows": 3, "enemy_arrows": 3,
+			"bonus": "random",
+			"map": [
+				".....",
+				".....",
+				" ... ",
+				".....",
+				".....",
+			],
+			"terrain": {"gold": 2},
+			"rival": "random",
+		},
+		# No corners, so nothing to hold there, and ice to slide on.
+		{
+			"name": "The Frozen Pond",
+			"cols": 5, "rows": 5, "k": 4,
+			"shapes": {"line": 4, "square": 2, "diamond": 2, "x_cross": 3},
+			"target": 9,
+			"ai": AIPlayer.HARD,
+			"player_arrows": 3, "enemy_arrows": 3,
+			"bonus": "random",
+			"map": [
+				" ... ",
+				".....",
+				".....",
+				".....",
+				" ... ",
+			],
+			"terrain": {"ice": 3, "gold": 1},
+			"rival": "random",
+		},
+	],
+}
+
 # Bosses that can stand in for the last of ROUNDS, in the same shape. Each run
 # is dealt one from its seed: see `boss` and `round_spec`.
 #
@@ -558,6 +688,9 @@ var run_seed: int = 0
 # Which boss waits at the end: 0 for the one in ROUNDS, or 1 + an index into
 # OTHER_BOSSES.
 var boss: int = 0
+# The same for the rounds before it: round index -> 0 for the one in ROUNDS, or
+# 1 + an index into its OTHER_ROUNDS.
+var boards: Dictionary = {}
 var hearts: int = STARTING_HEARTS
 # Index into ROUNDS of the round being played. Equal to ROUNDS.size() once
 # the run is won.
@@ -658,7 +791,7 @@ func _init(seed_value: int = 0, options: Dictionary = {}) -> void:
 const SAVED := [
 	"hearts", "round_index", "attempt", "last_outcome", "last_round_index", "heart_saved", "max_hearts",
 	"shapes", "relics", "items", "curses", "coins", "shapes_taken", "elites_beaten", "max_coins",
-	"last_coins", "picks_left", "boss", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers", "revived",
+	"last_coins", "picks_left", "boss", "boards", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers", "revived",
 	"tinkering",
 ]
 
@@ -680,6 +813,10 @@ static func from_save(data: Variant) -> RunState:
 		# Runs saved before there was a second boss are up against the first.
 		if field == "boss" and not data.has("boss"):
 			run.boss = 0
+			continue
+		# Or before the other rounds had alternatives.
+		if field == "boards" and not data.has("boards"):
+			run.boards = {}
 			continue
 		# Runs saved before these were kept.
 		if field in ["revived", "tinkering"] and not data.has(field):
@@ -704,6 +841,13 @@ func _apply_loadout() -> void:
 		max_hearts -= 2
 	hearts = max_hearts
 	max_coins = coins
+	var deal := RandomNumberGenerator.new()
+	deal.seed = hash("%d:loadout" % run_seed)
+	for n in range(int(loadout.get("random_relics", 0))):
+		var fresh := _new_relics()
+		relics.append(fresh[deal.randi_range(0, fresh.size() - 1)])
+	if bool(loadout.get("random_curse", false)):
+		add_curse(_random_curse(deal))
 	if tier >= 5:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash("%d:marked" % run_seed)
@@ -770,6 +914,10 @@ func score() -> int:
 # one. A "random" rival depends on the lane you take: see `_build_map`.
 func _deal_twists() -> void:
 	boss = absi(hash("%d:boss" % run_seed)) % (1 + OTHER_BOSSES.size())
+	var deal := RandomNumberGenerator.new()
+	deal.seed = hash("%d:boards" % run_seed)
+	for i in OTHER_ROUNDS:
+		boards[i] = deal.randi_range(0, OTHER_ROUNDS[i].size())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:twists" % run_seed)
 	var rule_pool: Array = BOSS_RULES.keys()
@@ -794,10 +942,14 @@ func rival_for(spec: Dictionary) -> String:
 func boss_rule_for(spec: Dictionary) -> String:
 	return String(boss_rules.get(_index_of(spec), ""))
 
-# Round `index` of this run: ROUNDS', except that the last is this run's boss.
+# Round `index` of this run: ROUNDS', or whichever of OTHER_ROUNDS or
+# OTHER_BOSSES this run was dealt instead.
 func round_spec(index: int) -> Dictionary:
 	if index == ROUNDS.size() - 1 and boss > 0 and boss <= OTHER_BOSSES.size():
 		return OTHER_BOSSES[boss - 1]
+	var board := int(boards.get(index, 0))
+	if board > 0 and board <= OTHER_ROUNDS[index].size():
+		return OTHER_ROUNDS[index][board - 1]
 	return ROUNDS[index]
 
 # The boss waiting at the end of this run, by its picture's name (RunIcon).
@@ -809,6 +961,9 @@ static func _index_of(spec: Dictionary) -> int:
 	for i in range(ROUNDS.size()):
 		if String(ROUNDS[i]["name"]) == String(spec.get("name", "")):
 			return i
+		for other in OTHER_ROUNDS.get(i, []):
+			if String(other["name"]) == String(spec.get("name", "")):
+				return i
 	for other in OTHER_BOSSES:
 		if String(other["name"]) == String(spec.get("name", "")):
 			return ROUNDS.size() - 1
@@ -915,6 +1070,9 @@ func _pay(margin: int, elite: bool) -> void:
 	if has_relic("bandage") and hearts < max_hearts:
 		hearts += 1
 		last_perks.append("Your Bandage gives back a heart.")
+	if elite and has_relic("trophy") and hearts < max_hearts:
+		hearts = mini(hearts + TROPHY_HEAL, max_hearts)
+		last_perks.append("Your Trophy gives back some hearts.")
 	if has_relic("tinkerer"):
 		tinkering += 1
 	if tinkering >= TINKER_EVERY:
@@ -1139,15 +1297,18 @@ func computer_extra_shapes(spec: Dictionary) -> Dictionary:
 		extra[copied] = base_points(spec, copied)
 	return extra
 
-# Your arrow uses in round `spec`: +1 for the Quiver, +1 for the Archer, -1 for Short Quiver.
+# Your arrow uses in round `spec`: +1 for the Quiver, +1 for the Archer, -1 for
+# Short Quiver, and the Stubborn Streak's when it's a round you're playing again.
 func player_arrows(spec: Dictionary) -> int:
 	var n := int(spec["player_arrows"]) + (1 if has_relic("quiver") else 0) + (1 if has_perk("extra_arrow") else 0)
 	if has_curse("short_quiver"):
 		n -= 1
+	if has_relic("stubborn") and attempt > 0 and _index_of(spec) == round_index:
+		n += STUBBORN_ARROWS
 	return maxi(0, n)
 
 # The computer's arrow uses in round `spec`; the Shifter carries plenty,
-# the Mirror a spare, and the Thief none (a steal is worth two moves as it is).
+# the Mirror a spare, the Riveter one fewer, and the Thief none (a steal is worth two moves as it is).
 func enemy_arrows(spec: Dictionary) -> int:
 	var n := int(spec["enemy_arrows"])
 	match rival_for(spec):
@@ -1155,6 +1316,8 @@ func enemy_arrows(spec: Dictionary) -> int:
 			n = maxi(n, SHIFTER_ARROWS)
 		"mirror":
 			n += MIRROR_ARROWS
+		"riveter":
+			n = maxi(0, n + RIVETER_ARROWS)
 		"thief":
 			n = 0
 	return n
@@ -1494,18 +1657,18 @@ func road() -> Array:
 		out.append(lanes)
 	return out
 
-# A harder rematch of ROUNDS[`k`]: the Hard computer, a higher target, an
+# A harder rematch of round `k`: the Hard computer, a higher target, an
 # extra arrow, a rival, and fire tiles on the board.
 func _elite_spec(k: int, rng: RandomNumberGenerator) -> Dictionary:
-	var spec: Dictionary = (ROUNDS[k] as Dictionary).duplicate(true)
-	spec["name"] = "Elite: %s" % ROUNDS[k]["name"]
+	var spec: Dictionary = round_spec(k).duplicate(true)
+	spec["name"] = "Elite: %s" % spec["name"]
 	spec["ai"] = AIPlayer.HARD
 	spec["cpu_target"] = int(spec["target"])
 	spec["target"] = int(spec["target"]) + ELITE_TARGET_BONUS
 	spec["enemy_arrows"] = int(spec["enemy_arrows"]) + ELITE_ARROW_BONUS
 	spec["elite"] = true
 	var terrain: Dictionary = spec.get("terrain", {})
-	terrain[GameLogic.TILE_FIRE] = ELITE_FIRES
+	terrain[GameLogic.TILE_FIRE] = int(terrain.get(GameLogic.TILE_FIRE, 0)) + ELITE_FIRES
 	spec["terrain"] = terrain
 	var pool: Array = RIVALS.keys()
 	spec["rival_id"] = pool[rng.randi_range(0, pool.size() - 1)]
@@ -1644,6 +1807,14 @@ func event_choice_open(id: String, choice: int) -> bool:
 			return not items.is_empty() and not _new_shapes().is_empty()
 		["trial", 0]:
 			return hearts > 2 and not _new_relics().is_empty()
+		["herbalist", 0]:
+			return coins >= 5
+		["herbalist", 1]:
+			return coins >= 2 and hearts < max_hearts
+		["collector", 0]:
+			return items.values().reduce(func(sum, n): return sum + n, 0) >= 2 and not _new_relics().is_empty()
+		["library", 0]:
+			return hearts > 2 and not _new_shapes().is_empty()
 	return true
 
 # Shapes and relics that could turn up and that you don't have.
@@ -1754,6 +1925,34 @@ func resolve_event(id: String, choice: int) -> String:
 			var prize := String(fresh[rng.randi_range(0, fresh.size() - 1)])
 			apply_reward({"type": "relic", "id": prize})
 			return Lang.t("At the heart of the maze, on a plinth: %s. %s", [RELICS[prize]["name"], RELICS[prize]["text"]])
+		["herbalist", 0]:
+			coins -= 5
+			max_hearts += 2
+			hearts += 2
+			return Lang.t("Bitter, and it burns all the way down. You feel tougher (♥ %d/%d).", [hearts, max_hearts])
+		["herbalist", 1]:
+			coins -= 2
+			hearts = mini(hearts + 2, max_hearts)
+			return Lang.t("It tastes of mint and honey (♥ %d/%d).", [hearts, max_hearts])
+		["collector", 0]:
+			var fresh := _new_relics()
+			_give_item(rng)
+			_give_item(rng)
+			var swapped := String(fresh[rng.randi_range(0, fresh.size() - 1)])
+			apply_reward({"type": "relic", "id": swapped})
+			return Lang.t("The cases click shut, and you're handed something from the back room: %s. %s", [
+				RELICS[swapped]["name"], RELICS[swapped]["text"]])
+		["library", 0]:
+			var fresh := _new_shapes()
+			hearts -= 2
+			var studied := String(fresh[rng.randi_range(0, fresh.size() - 1)])
+			apply_reward({"type": "shape", "kind": studied})
+			return Lang.t("By dawn your eyes sting, but you've got it: you've learned %s (♥ %d/%d).", [
+				GameLogic.KIND_NAMES[studied], hearts, max_hearts])
+		["library", 1]:
+			var newest := String(shapes.keys()[-1])
+			apply_reward({"type": "upgrade", "kind": newest})
+			return Lang.t("A note in the margin sets you thinking. %s pays 1 more from now on.", GameLogic.KIND_NAMES[newest])
 	return "You move on."
 
 # Hand over one of your items, drawn at random, and say which.
@@ -1777,24 +1976,29 @@ func _random_curse(rng: RandomNumberGenerator) -> String:
 # Rests
 # ---------------------------------------------------------------------------
 
-# What a rest offers: heal, or train one of your shapes (+1 point).
+# What a rest offers: heal, or train one of your shapes. The Bedroll makes both better.
+func rest_heal() -> int:
+	return REST_HEAL + (BEDROLL_HEAL if has_relic("bedroll") else 0)
+
 func rest_options() -> Array:
-	var options: Array = [{"action": "heal", "label": Lang.t("Rest: get back %d hearts", REST_HEAL)}]
+	var options: Array = [{"action": "heal", "label": Lang.t("Rest: get back %d hearts", rest_heal())}]
+	var train := "Train: %s +2 points" if has_relic("bedroll") else "Train: %s +1 point"
 	for kind in shapes:
 		options.append({"action": "train", "kind": kind,
-			"label": Lang.t("Train: %s +1 point", GameLogic.KIND_NAMES.get(kind, kind))})
+			"label": Lang.t(train, GameLogic.KIND_NAMES.get(kind, kind))})
 	return options
 
 func take_rest(option: Dictionary) -> String:
 	match String(option.get("action", "")):
 		"heal":
-			hearts = mini(hearts + REST_HEAL, max_hearts)
+			hearts = mini(hearts + rest_heal(), max_hearts)
 			return Lang.t("You rest and recover (♥ %d/%d).", [hearts, max_hearts])
 		"train":
 			var kind := String(option["kind"])
+			var gain := 2 if has_relic("bedroll") else 1
 			if shapes.has(kind):
-				shapes[kind] = int(shapes[kind]) + 1
-			return Lang.t("Your %s pays 1 more from now on.", GameLogic.KIND_NAMES.get(kind, kind))
+				shapes[kind] = int(shapes[kind]) + gain
+			return Lang.t("Your %s pays %d more from now on.", [GameLogic.KIND_NAMES.get(kind, kind), gain])
 	return ""
 
 # Turn what the player typed in the seed box into a seed. Blank (or 0) means

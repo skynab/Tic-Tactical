@@ -466,6 +466,12 @@ func _event_choice(run: RunState, id: String) -> int:
 			wanted = [1, 0] if _hurt(run) >= 4 else [1]
 		"shapeshifter", "wanderer":
 			wanted = [0]
+		"herbalist":
+			wanted = [0, 1]
+		"collector":
+			wanted = [0]
+		"library":
+			wanted = [0, 1] if run.hearts >= 7 and run.shapes.size() < 4 else [1]
 		"trial":
 			wanted = [0] if run.hearts >= 6 else []
 	for choice in wanted:
@@ -512,7 +518,10 @@ func _report_fights(played: Array) -> void:
 			var fight: Dictionary = r["fights"][i]
 			fight["ended"] = not r["won"] and i == r["fights"].size() - 1
 			fights.append(fight)
-	var ladder: Array = RunState.ROUNDS.slice(0, -1).map(func(spec): return spec["name"])
+	var ladder: Array = []
+	for i in range(RunState.ROUNDS.size() - 1):
+		for spec in [RunState.ROUNDS[i]] + RunState.OTHER_ROUNDS.get(i, []):
+			ladder.append(spec["name"])
 	_table("Round", fights.filter(func(f): return not f["elite"] and f["rule"] == ""), func(f): return f["name"], ladder)
 	_table("Boss", fights.filter(func(f): return f["rule"] != ""),
 		func(f): return String(f["name"]).trim_prefix("Boss: "))

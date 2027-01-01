@@ -3,7 +3,8 @@ extends RefCounted
 
 # The badges you can earn: what each asks for, and how to tell. Pure rules;
 # the Profile keeps the ones you have, and AchievementsDialog shows them and
-# announces new ones. They unlock nothing (that's Profile.MILESTONES).
+# announces new ones. Earning enough of them opens new mark colors
+# (Profile.MARKS); what a run can unlock is in Profile.MILESTONES.
 
 # id -> name, what to do, and its picture (a RunIcon id).
 const LIST := {
@@ -27,6 +28,7 @@ const LIST := {
 	"top_tier": {"name": "Top of the Ladder", "text": "Win a run on the hardest tier.", "icon": "phoenix"},
 	"daily_3": {"name": "Regular", "text": "Finish the daily run 3 days in a row.", "icon": "fog"},
 	"daily_7": {"name": "All Week Long", "text": "Finish the daily run 7 days in a row.", "icon": "wildfire"},
+	"puzzle_week": {"name": "Daily Dose", "text": "Solve the daily puzzle 7 days in a row.", "icon": "nudge"},
 }
 
 # What a finished run earns. `entry` is the run as Profile.history keeps it,
@@ -84,6 +86,8 @@ static func progress(id: String, profile: Profile) -> String:
 			return Lang.t("%d of %d", [profile.won_as.size(), RunState.CHARACTERS.size()])
 		"all_puzzles":
 			return Lang.t("%d of %d", [profile.puzzles.size(), Puzzles.LIST.size()])
+		"puzzle_week":
+			return Lang.t("%d of %d", [mini(profile.puzzle_streak(RunState.today_key()), 7), 7])
 		"three_wins":
 			return Lang.t("%d of 3", mini(profile.win_streak, 3))
 		"daily_3", "daily_7":

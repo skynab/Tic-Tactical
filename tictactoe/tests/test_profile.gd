@@ -16,6 +16,10 @@ func run_all() -> Array:
 	test_each_milestone()
 	test_tiers_climb_one_at_a_time()
 	test_a_top_tier_win_on_a_fresh_profile()
+	test_harder_milestones()
+	test_history_catches_up()
+	test_mark_colors()
+	test_puzzle_streaks()
 	test_daily_bests()
 	test_daily_streaks()
 	test_achievements()
@@ -38,7 +42,7 @@ func test_a_fresh_profile() -> void:
 	_expect_eq(p.tier_unlocked, 0, "only the standard tier to start with")
 	var locked := p.locked_ids()
 	locked.sort()
-	_expect_eq(locked, ["first_strike", "lucky_charm", "ring", "x_cross"], "two relics and two shapes start locked")
+	_expect_eq(locked, ["bedroll", "first_strike", "lucky_charm", "ring", "star_map", "stubborn", "trophy", "x_cross"], "six relics and two shapes start locked")
 	_expect_eq(p.pending_milestones().size(), Profile.MILESTONES.size(), "every milestone still to reach")
 
 func test_save_and_load() -> void:
@@ -148,6 +152,66 @@ func test_tiers_climb_one_at_a_time() -> void:
 		top.skip_offers()
 	p.record_run(top)
 	_expect_eq(p.tier_unlocked, RunState.TIERS.size() - 1, "there's nothing past the top tier")
+
+func test_harder_milestones() -> void:
+	var run := RunState.new(1, {"tier": 1, "daily": "2027-01-01"})
+	run.elites_beaten = 1
+	run.hearts = 3
+	run.curses = ["crooked"]
+	for check in ["won_elite", "won_tier", "won_close", "won_cursed"]:
+		_expect_false(Profile._met(check, run), "%s takes a win" % check)
+	_expect_true(Profile._met("daily", run), "a daily run counts either way")
+	run.round_index = run.round_count()
+	for check in ["won_elite", "won_tier", "won_close", "won_cursed"]:
+		_expect_true(Profile._met(check, run), "%s is met" % check)
+	run = _finished_run(true)
+	run.elites_beaten = 0
+	for check in ["daily", "won_elite", "won_tier", "won_close", "won_cursed"]:
+		_expect_false(Profile._met(check, run), "%s isn't met by an ordinary win" % check)
+	for m in Profile.MILESTONES:
+		var table: Dictionary = {"relic": RunState.RELICS, "character": RunState.CHARACTERS}.get(m["kind"], GameLogic.KIND_NAMES)
+		_expect_true(table.has(m["id"]), "%s should unlock something" % m["id"])
+
+# Someone who won while cursed before it unlocked anything has it unlocked.
+func test_history_catches_up() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	var run := _finished_run(true)
+	run.curses = ["crooked"]
+	p.record_run(run)
+	p.unlocks = ["lucky_charm"]
+	p.save()
+	var back := Profile.open(FILE)
+	_expect_true(back.unlocks.has("exile"), "a cursed win in the history unlocks the Exile")
+	_expect_false(back.unlocks.has("star_map") or back.unlocks.has("bedroll"), "and nothing it didn't do")
+	_expect_eq(Profile.open(FILE).unlocks.count("exile"), 1, "once")
+
+func test_mark_colors() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	_expect_true(p.has_marks("classic") and not p.has_marks("meadow"), "the usual colors to start with")
+	var most := 0
+	for id in Profile.MARKS:
+		most = maxi(most, Profile.MARKS[id]["needs"])
+		_expect_true(load("res://Cell.gd").PALETTES.has(id), "%s needs its colors" % id)
+	_expect_true(most <= Achievements.LIST.size(), "there are enough achievements for them all")
+	p.marks = "meadow"
+	p.save()
+	_expect_eq(Profile.open(FILE).marks, "classic", "colors you haven't earned aren't kept")
+	for id in Achievements.LIST.keys().slice(0, Profile.MARKS["meadow"]["needs"]):
+		p.achievements[id] = "2027-01-01"
+	p.save()
+	_expect_eq(Profile.open(FILE).marks, "meadow", "ones you have are")
+
+func test_puzzle_streaks() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	for day in ["2026-12-30", "2026-12-31", "2027-01-01"]:
+		p.daily_puzzles[day] = true
+	p.save()
+	p = Profile.open(FILE)
+	_expect_eq([p.puzzle_streak("2027-01-01"), p.puzzle_streak("2027-01-02"), p.puzzle_streak("2027-01-03")], [3, 3, 0], "daily puzzles in a row")
+	_expect_eq(p.daily_streak("2027-01-01"), 0, "which aren't daily runs")
 
 func test_daily_bests() -> void:
 	var p := Profile.new()
