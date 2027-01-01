@@ -161,7 +161,7 @@ func _start(puzzle: Dictionary, at: int) -> void:
 	_line = []
 	# Only your shapes count.
 	main.run_mode.round_shape_configs = {1: Puzzles.config_of(puzzle), 2: {}}
-	var settings: Dictionary = main._preset_settings({"rows": puzzle["board"].size(), "cols": Puzzles.cols(puzzle),
+	var settings: Dictionary = main.new_game._preset_settings({"rows": puzzle["board"].size(), "cols": Puzzles.cols(puzzle),
 		"k": puzzle["k"], "arrows": puzzle["arrows"], "stars": "off", "target": puzzle["goal"], "shapes": puzzle["shapes"]})
 	settings.merge({"ai_level": Main.Opponent.HUMAN, "your_side": 1, "starter": 1})
 	main._apply_settings(settings)

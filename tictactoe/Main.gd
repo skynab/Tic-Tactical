@@ -101,9 +101,6 @@ var _dead_boards: Dictionary = {}
 # The last free-play game that wasn't Notakto, which clears the settings it has
 # no use for: they come back from here when another rule is picked.
 var _before_notakto: Dictionary = {}
-# The arrows the dialog had when Notakto was picked in it, or -1. Notakto starts
-# from none.
-var _arrows_aside := -1
 
 # Points banked this round, and which marks each player has already been paid
 # for. That's what stops a player from farming one shape by shifting it about
@@ -164,8 +161,6 @@ var starter := 1
 # The side that went first in this game, and that TAKE_TURNS has go first next.
 var first_player := 1
 var _next_first := 1
-var side_option: OptionButton
-var starter_option: OptionButton
 var ai_level: int = Opponent.HUMAN
 # Seconds the computer "thinks" before moving, so its move doesn't land the
 # same frame as yours. The tests set this to 0, which makes it reply
@@ -189,7 +184,6 @@ var _ai_think_from := 0
 # True while the computer's own move is being applied, which is what lets it
 # past the "not your turn" gate in _on_cell_pressed and _on_shift.
 var _ai_acting := false
-var opponent_option: OptionButton
 
 # Every random roll that sets up a board (the Random ★ layout) comes from
 # `rng`, and the computer's noise from `ai_rng`. Free play randomizes both. A
@@ -206,7 +200,7 @@ var tiles: Array = []
 var tile_counts: Dictionary = {}
 # The pieces standing on fire tiles: cell -> [turns left, whose piece].
 var fires: Dictionary = {}
-# The bonus powers picked in the New Game dialog, which RunController plays:
+# The bonus powers picked in the New Game dialog, which RunItems plays:
 # id -> how many of an item each side starts with, or 1 for a relic that's on.
 # Empty in a run, which has its own.
 var powers: Dictionary = {}
@@ -225,13 +219,17 @@ var placed_cell := -1
 var _keep_note := false
 
 # ---- Roguelike run ----
-# The run mode lives in RunController.gd, on the RunMode node: the Start Run
-# screen and profile, round setup, rewards, the map and its stops, relics,
-# items, rivals and boss rules. This script plays the board and hands over to
+# The run mode lives in RunController.gd, on the RunMode node, and the helpers it
+# has: the Start Run screen and profile, round setup, rewards, the map and its
+# stops, relics, items, rivals and boss rules. This script plays the board and hands over to
 # `run_mode` wherever a run can change how a round plays: a click, a
 # placement, a score, the turn passing, the round ending. Outside a run those
 # hooks leave the game as it is.
 var run_mode: RunController
+
+# The New Game dialog, and playing over the network.
+var new_game: NewGameDialog
+var online: OnlinePlay
 
 # ---- Board animations ----
 # BoardFX draws what the rules just did (slides, quakes, drops, marks going
@@ -275,44 +273,16 @@ var status_label: Label
 var score_x: Label
 var score_o: Label
 var score_draw: Label
-var shift_limit_spin: SpinBox
 var shift_remaining_x: Label
 var shift_remaining_o: Label
 var shift_up_button: Button
 var shift_down_button: Button
 var shift_left_button: Button
 var shift_right_button: Button
-var grid_size_option: OptionButton
 var grid_container: GridContainer
-var bonus_option: OptionButton
-var arrows_end_turn_checkbox: CheckBox
-var rebuilt_pays_checkbox: CheckBox
 var points_row: HBoxContainer
 var points_label_x: Label
 var points_label_o: Label
-var win_mode_option: OptionButton
-var points_target_spin: SpinBox
-var points_target_label: Label
-var notakto_boards_spin: SpinBox
-var notakto_boards_label: Label
-var pattern_warn_label: Label
-# Per-pattern-kind dialog controls, keyed by GameLogic.KIND_*. Each entry is
-# {"check": CheckBox, "points": SpinBox, "icon": PatternIcon} plus, for the
-# edges kind, "count".
-var pattern_controls: Dictionary = {}
-# Tile kind -> the SpinBox for how many to scatter.
-var tile_controls: Dictionary = {}
-# The bonus power controls: item id -> SpinBox, relic id -> CheckBox.
-var power_controls: Dictionary = {}
-# Item or relic id -> the Label saying what it does.
-var power_hints: Dictionary = {}
-# Turns the New Game dialog to its page of powers and back.
-var powers_button: Button
-var preset_option: OptionButton
-var preset_text: Label
-# True while code is filling in the dialog, which then checks once at the end
-# which preset it shows rather than at every control.
-var _filling_dialog := false
 
 # Cells to light up in each win condition's little diagram. All drawn on a 3x3
 # so the shapes sit side by side and compare directly — they illustrate the
@@ -330,29 +300,10 @@ const PATTERN_DIAGRAMS := {
 	GameLogic.KIND_RING: [0, 1, 2, 3, 5, 6, 7, 8],
 	GameLogic.KIND_KNIGHT: [0, 5, 6],
 }
-var mnk_row: Container
-var mnk_m_spin: SpinBox
-var mnk_n_spin: SpinBox
-var mnk_k_spin: SpinBox
 var turn_x_box: Panel
 var turn_o_box: Panel
 var turn_x_label: Label
 var turn_o_label: Label
-# "New Game Settings" popup that holds all game-config controls. Opened by
-# the New Game button; its OK button ("Start Game") confirms the settings
-# and starts a fresh game via _on_restart_pressed.
-var config_dialog: ConfirmationDialog
-# How big the New Game dialog is on a wide screen: with every option showing,
-# and with just the preset (which is as tall as it needs).
-const CONFIG_SIZE := Vector2i(1160, 660)
-const CONFIG_SIZE_PRESET := Vector2i(600, 0)
-# The text and control height while it shows only the preset, and the space
-# between the lines of its lists. The whole preset list still fits the screen.
-const MENU_TEXT := 26
-const MENU_HEIGHT := 60
-const MENU_LIST_GAP := 14
-var more_button: Button
-var puzzles_button: Button
 
 # ---- Multiplayer (WebSocket relay) ----
 # When `multiplayer_enabled` is true, input is gated by whose turn it is,
@@ -370,20 +321,9 @@ var applying_remote := false
 var mp_paused := false
 # True once our board matches the host's. Always true for the host.
 var mp_synced := false
-# (Host) True once a guest has joined and the online game is under way.
-var mp_started := false
 # Counts the games in a room and goes with every move, so that one still on
 # its way when the host starts a new game isn't played on the new board.
 var mp_game := 0
-
-var mp_host_button: Button
-var mp_join_button: Button
-var mp_lobby_edit: LineEdit
-var mp_copy_button: Button
-var mp_leave_button: Button
-var mp_status_label: Label
-# The chevron that opens and closes the online-play controls.
-var mp_toggle: Button
 
 func _ready() -> void:
 	# The scene is drawn in the standard colors; apply() changes them below.
@@ -400,10 +340,6 @@ func _ready() -> void:
 
 	grid_container = $VBox/GridRow/GridContainer
 
-	# The New Game button opens the config dialog; pressing its OK button
-	# ("Start Game") fires `confirmed`, which is what actually starts a
-	# fresh game via _on_restart_pressed.
-	$VBox/ButtonRow/RestartButton.pressed.connect(_on_new_game_pressed)
 	$VBox/ButtonRow/ResetScoresButton.pressed.connect(_on_reset_scores_pressed)
 
 	shift_up_button = $VBox/ShiftUpRow/ShiftUpButton
@@ -434,7 +370,7 @@ func _ready() -> void:
 	sound_button = $VBox/ButtonRow/SoundButton
 	sound_button.toggled.connect(_on_sound_toggled)
 	help_button = $VBox/ButtonRow/HelpButton
-	help_button.pressed.connect(func(): run_mode.show_help())
+	help_button.pressed.connect(func(): run_mode.readout.show_help())
 	undo_button = $VBox/ButtonRow/UndoButton
 	undo_button.pressed.connect(_on_undo_pressed)
 	tutorial = Tutorial.new()
@@ -468,137 +404,16 @@ func _ready() -> void:
 	hold_zoom.setup(self)
 	grid_container.gui_input.connect(_on_gap_input)
 
-	# Config-dialog controls all live under ConfigDialog/ConfigScroll/ConfigBox in the scene.
-	config_dialog = $ConfigDialog
-	$ConfigDialog/ConfigScroll.add_child(TouchScroll.new())
-	config_dialog.confirmed.connect(_on_start_game_pressed)
-	# If the user cancels (X button, Escape, or Cancel), re-sync the dialog's
-	# controls to the currently-applied state so stray edits don't leak.
-	config_dialog.canceled.connect(_sync_ui_to_applied_state)
-
-	shift_limit_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ShiftLimitRow/ShiftLimitSpinBox
+	new_game = NewGameDialog.new()
+	add_child(new_game)
+	new_game.setup(self)
 	shift_remaining_x = $VBox/ShiftRemainingRow/ShiftRemainingX
 	shift_remaining_o = $VBox/ShiftRemainingRow/ShiftRemainingO
-	max_shifts = int(shift_limit_spin.value)
+	max_shifts = int(new_game.shift_limit_spin.value)
 	shifts_left = {1: max_shifts, 2: max_shifts}
-
-	grid_size_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/GridSizeRow/GridSizeOption
-	grid_size_option.clear()
-	grid_size_option.add_item("3x3", GridMode.THREE)
-	grid_size_option.add_item("4x4", GridMode.FOUR)
-	grid_size_option.add_item("MNK (custom)", GridMode.MNK)
-	# Default selection matches current grid_mode.
-	grid_size_option.select(grid_size_option.get_item_index(grid_mode))
-	grid_size_option.item_selected.connect(_on_grid_size_selected)
-
-	mnk_row = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow
-	mnk_m_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow/MSpin
-	mnk_n_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow/NSpin
-	mnk_k_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/MNKRow/KSpin
-	_refresh_mnk_row_visibility()
-
-	bonus_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/BonusRow/BonusOption
-	bonus_option.clear()
-	bonus_option.add_item("Off", BonusMode.OFF)
-	bonus_option.add_item("Corners", BonusMode.CORNERS)
-	bonus_option.add_item("Random", BonusMode.RANDOM)
-	bonus_option.select(bonus_option.get_item_index(bonus_mode))
-
-	arrows_end_turn_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/ArrowsEndTurnRow/ArrowsEndTurnCheckBox
-	arrows_end_turn_checkbox.button_pressed = arrows_end_turn
-	rebuilt_pays_checkbox = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/RebuiltPaysRow/RebuiltPaysCheckBox
-	rebuilt_pays_checkbox.button_pressed = rebuilt_pays
-
-	opponent_option = $ConfigDialog/ConfigScroll/ConfigBox/TopRow/OpponentRow/OpponentOption
-	opponent_option.clear()
-	opponent_option.add_item("Human (hot-seat)", Opponent.HUMAN)
-	opponent_option.add_item("Computer: Easy", Opponent.EASY)
-	opponent_option.add_item("Computer: Medium", Opponent.MEDIUM)
-	opponent_option.add_item("Computer: Hard", Opponent.HARD)
-	opponent_option.select(opponent_option.get_item_index(ai_level))
-	side_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow/SideOption
-	starter_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/SideRow/StarterOption
-	for option in [side_option, starter_option]:
-		option.clear()
-		option.add_item("X", 1)
-		option.add_item("O", 2)
-	starter_option.add_item("Take turns", TAKE_TURNS)
-	side_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
-	starter_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
-
 	points_row = $VBox/PointsRow
 	points_label_x = $VBox/PointsRow/PointsX
 	points_label_o = $VBox/PointsRow/PointsO
-
-	# Win-condition / scoring controls.
-	win_mode_option = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/WinModeOption
-	win_mode_option.clear()
-	win_mode_option.add_item("First win condition", WinMode.FIRST)
-	win_mode_option.add_item("Points target", WinMode.POINTS)
-	win_mode_option.add_item("Notakto", WinMode.NOTAKTO)
-	win_mode_option.select(win_mode_option.get_item_index(win_mode))
-	win_mode_option.item_selected.connect(_on_win_mode_selected)
-	points_target_label = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/PointsTargetLabel
-	points_target_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/PointsTargetSpinBox
-	points_target_spin.value = float(points_target)
-	notakto_boards_label = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/NotaktoBoardsLabel
-	notakto_boards_spin = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/WinRuleRow/NotaktoBoardsSpinBox
-	notakto_boards_spin.max_value = GameLogic.NOTAKTO_MAX_BOARDS
-	pattern_warn_label = $ConfigDialog/ConfigScroll/ConfigBox/PatternWarnRow/PatternWarnLabel
-
-	var grid := $ConfigDialog/ConfigScroll/ConfigBox/Columns/Right/PatternGrid
-	pattern_controls = {
-		GameLogic.KIND_LINE: {
-			"check": grid.get_node("LineCheck"),
-			"points": grid.get_node("LinePointsSpin"),
-			"icon": grid.get_node("LineIcon"),
-		},
-		GameLogic.KIND_CORNERS: {
-			"check": grid.get_node("CornersCheck"),
-			"points": grid.get_node("CornersPointsSpin"),
-			"icon": grid.get_node("CornersIcon"),
-		},
-		GameLogic.KIND_EDGES: {
-			"check": grid.get_node("EdgesCheck"),
-			"points": grid.get_node("EdgesPointsSpin"),
-			"count": grid.get_node("EdgesExtra/EdgeCountSpin"),
-			"icon": grid.get_node("EdgesIcon"),
-		},
-		GameLogic.KIND_SQUARE: {
-			"check": grid.get_node("SquareCheck"),
-			"points": grid.get_node("SquarePointsSpin"),
-			"icon": grid.get_node("SquareIcon"),
-		},
-		GameLogic.KIND_DIAMOND: {
-			"check": grid.get_node("DiamondCheck"),
-			"points": grid.get_node("DiamondPointsSpin"),
-			"icon": grid.get_node("DiamondIcon"),
-		},
-	}
-	var reward_rows := {
-		GameLogic.KIND_L: "L", GameLogic.KIND_T: "T", GameLogic.KIND_X: "X",
-		GameLogic.KIND_RING: "Ring", GameLogic.KIND_KNIGHT: "Knight",
-	}
-	for kind in reward_rows:
-		pattern_controls[kind] = {
-			"check": grid.get_node(reward_rows[kind] + "Check"),
-			"points": grid.get_node(reward_rows[kind] + "PointsSpin"),
-			"icon": grid.get_node(reward_rows[kind] + "Icon"),
-		}
-	# Draw each condition's diagram once; the cells never change afterwards.
-	for kind in pattern_controls:
-		pattern_controls[kind]["icon"].setup(3, 3, PATTERN_DIAGRAMS.get(kind, []))
-	# Re-validate the dialog live so the warning line reacts as the user ticks
-	# boxes, rather than only once they press Start Game.
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
-		controls["check"].toggled.connect(_on_pattern_control_changed.unbind(1))
-		if controls.has("count"):
-			controls["count"].value_changed.connect(_on_pattern_control_changed.unbind(1))
-	_build_tile_controls()
-	_build_power_controls()
-	_setup_presets()
-	_sync_ui_to_applied_state()
 
 	turn_x_box = $VBox/TurnIndicatorRow/TurnXBox
 	turn_o_box = $VBox/TurnIndicatorRow/TurnOBox
@@ -610,27 +425,9 @@ func _ready() -> void:
 	run_mode = $RunMode
 	run_mode.setup(self)
 
-	# Multiplayer UI + autoload wiring.
-	mp_host_button = $VBox/MPRow/HostButton
-	mp_join_button = $VBox/MPRow/JoinButton
-	mp_lobby_edit = $VBox/MPRow/LobbyIdEdit
-	mp_copy_button = $VBox/MPRow/CopyButton
-	mp_leave_button = $VBox/MPRow/LeaveButton
-	mp_status_label = $VBox/MPStatusLabel
-	mp_toggle = $VBox/MPToggle
-	mp_toggle.toggled.connect(func(_open: bool): _refresh_mp_section())
-	mp_host_button.pressed.connect(_on_host_pressed)
-	mp_join_button.pressed.connect(_on_join_pressed)
-	mp_copy_button.pressed.connect(_on_copy_pressed)
-	mp_leave_button.pressed.connect(_on_leave_pressed)
-	Multiplayer.joined.connect(_on_mp_joined)
-	Multiplayer.presence_changed.connect(_on_mp_presence_changed)
-	Multiplayer.sync_requested.connect(_on_mp_sync_requested)
-	Multiplayer.message_received.connect(_on_mp_message)
-	Multiplayer.connection_lost.connect(_on_mp_connection_lost)
-	Multiplayer.ended.connect(_on_mp_disconnected)
-	if not Multiplayer.is_relay_configured():
-		mp_status_label.text = "Online play isn't set up yet: this build has no relay server."
+	online = OnlinePlay.new()
+	add_child(online)
+	online.setup(self)
 
 	layout = ScreenLayout.new()
 	add_child(layout)
@@ -643,16 +440,16 @@ func _ready() -> void:
 	_update_points_ui()
 	_refresh_turn_indicator()
 	run_mode.update_run_ui()
-	_update_mp_ui()
+	online._update_mp_ui()
 	_before_notakto = _capture_settings()
 	_restore_free_play()
 	settings_dialog.apply()
 	achievements.catch_up()
 
 	# Opened from a shared link: go straight to that game.
-	_open_page_link()
+	online._open_page_link()
 	tutorial.offer.call_deferred()
-	SessionLink.on_page_code_changed(_open_page_link)
+	SessionLink.on_page_code_changed(online._open_page_link)
 
 # Godot's built-in font has no arrows, stars, hearts or ticks. On a desktop it
 # borrows them from the system's fonts, but a browser has none to lend and
@@ -789,7 +586,7 @@ func _rebuild_patterns() -> void:
 		GameLogic.score_once(win_patterns)
 	claimed_patterns = {1: {}, 2: {}}
 	paid_shapes = []
-	run_mode.update_free_shapes()
+	run_mode.readout.update_free_shapes()
 
 # ---------------------------------------------------------------------------
 # Play & shift
@@ -864,7 +661,7 @@ func _on_cell_pressed(index: int) -> void:
 	if _is_ai_turn() and not _ai_acting:
 		return
 	# In a network game, only the local side's player can initiate a move;
-	# moves received from the opponent arrive through _on_mp_message with
+	# moves received from the opponent arrive through OnlinePlay with
 	# applying_remote=true and bypass this gate.
 	if multiplayer_enabled and not applying_remote:
 		if current_player != my_side or mp_paused:
@@ -914,7 +711,7 @@ func _on_cell_pressed(index: int) -> void:
 	# An extra placement in a run (First Strike, Double Move, the Twins'
 	# second mark) keeps the turn going.
 	_resolve_board(not run_mode.use_extra_placement(current_player))
-	_save_online_game()
+	online._save_online_game()
 	tutorial.on_moved()
 	puzzle.on_moved(clicked)
 
@@ -1127,7 +924,7 @@ func _on_shift(direction: String) -> void:
 	if _is_ai_turn() and not _ai_acting:
 		return
 	# Only the side whose turn it is may press arrows; remote shifts arrive
-	# via _on_mp_message with applying_remote=true.
+	# via OnlinePlay with applying_remote=true.
 	if multiplayer_enabled and not applying_remote:
 		if current_player != my_side or mp_paused:
 			return
@@ -1152,7 +949,7 @@ func _on_shift(direction: String) -> void:
 	# After pieces move, score the new board and check for a winner. A shift
 	# only ends the turn when the "arrows end turn" rule is on.
 	_resolve_board(arrows_end_turn and not again and not run_mode.free_shift(current_player), true)
-	_save_online_game()
+	online._save_online_game()
 	tutorial.on_moved()
 	puzzle.on_moved(direction)
 
@@ -1262,7 +1059,7 @@ func _refresh_preview() -> void:
 func _cell_forecast() -> Dictionary:
 	if _preview_cell < 0 or _preview_cell >= cells.size() or cells.size() != board.size():
 		return {}
-	if _finger_lifted or game_over or cells[_preview_cell].disabled or _is_ai_turn() or run_mode.is_aiming():
+	if _finger_lifted or game_over or cells[_preview_cell].disabled or _is_ai_turn() or run_mode.item_bar.is_aiming():
 		return {}
 	if multiplayer_enabled and (current_player != my_side or mp_paused):
 		return {}
@@ -1388,13 +1185,13 @@ func _take_ai_turn(token: int, pause := Callable()) -> void:
 	# In a run the round's rival may move in the computer's place (the
 	# Twins' random second mark) or change the move it picks (the Mirror).
 	var move: Dictionary = run_mode.rival_move()
-	if move.is_empty() and await run_mode.ai_use_item(state, pause):
+	if move.is_empty() and await run_mode.item_bar.ai_use_item(state, pause):
 		return
 	# The board may have been replaced while it thought.
 	if token != _ai_token:
 		return
 	if move.is_empty():
-		move = run_mode.ai_planned_move()
+		move = run_mode.item_bar.ai_planned_move()
 	if move.is_empty():
 		move = await AIPlayer.think_move(state, ai_rng, pause)
 	if token != _ai_token:
@@ -1453,14 +1250,14 @@ func _ai_state(armed: Array) -> Dictionary:
 # whatever was put together from parts.
 func refresh_text() -> void:
 	for i in range(GamePresets.LIST.size()):
-		preset_option.set_item_text(i + 1, GamePresets.title(GamePresets.LIST[i]))
-	_label_powers_button()
+		new_game.preset_option.set_item_text(i + 1, GamePresets.title(GamePresets.LIST[i]))
+	new_game._label_powers_button()
 	if not game_over:
 		_update_status()
 	_update_shift_ui()
 	_update_points_ui()
 	_refresh_turn_indicator()
-	_update_mp_ui()
+	online._update_mp_ui()
 	run_mode.update_run_ui()
 	run_mode.relayout()
 	if puzzle.active:
@@ -1528,7 +1325,7 @@ func _position() -> Dictionary:
 		"paid": paid_shapes,
 		"scores": scores,
 		"next_first": _next_first,
-		"powers": run_mode.power_state(),
+		"powers": run_mode.item_bar.power_state(),
 		# So that the same move gets the same answer.
 		"dice": ai_rng.state,
 	}.duplicate(true)
@@ -1537,7 +1334,7 @@ func _position() -> Dictionary:
 func _restore_position(at: Dictionary) -> void:
 	# Whatever the computer was about to do, or the board was still showing, is off.
 	_ai_token += 1
-	run_mode._cancel_targeting()
+	run_mode.item_bar._cancel_targeting()
 	board_fx.clear()
 	_pending_notes.clear()
 	tiles = at["tiles"]
@@ -1553,7 +1350,7 @@ func _restore_position(at: Dictionary) -> void:
 	scores = at["scores"]
 	_next_first = at["next_first"]
 	ai_rng.state = at["dice"]
-	run_mode.restore_power_state(at["powers"])
+	run_mode.item_bar.restore_power_state(at["powers"])
 	# This starts the claims afresh, so they come after it.
 	_rebuild_patterns()
 	claimed_patterns = at["claimed"]
@@ -1589,15 +1386,6 @@ func _refresh_undo() -> void:
 	undo_button.visible = not (run_mode.is_active() or multiplayer_enabled or tutorial.active)
 	undo_button.disabled = _undo.is_empty()
 
-# Start Game in the New Game dialog: play it, and remember it for next time.
-# An online game isn't remembered, since it's never against the computer.
-func _on_start_game_pressed() -> void:
-	_on_restart_pressed()
-	if multiplayer_enabled or run_mode.is_active():
-		return
-	run_mode.profile.free_play = _capture_settings()
-	run_mode.profile.save()
-
 # Start on the free-play game you last set up, if there is one. It comes from
 # a file, so anything missing or odd in it keeps its default.
 func _restore_free_play() -> void:
@@ -1609,9 +1397,9 @@ func _restore_free_play() -> void:
 		if typeof(saved.get(key)) == typeof(settings[key]):
 			settings[key] = saved[key]
 	settings["pattern_config"] = _sanitize_pattern_config(settings["pattern_config"])
-	var options := {"grid_mode": grid_size_option, "bonus_mode": bonus_option,
-		"win_mode": win_mode_option, "ai_level": opponent_option,
-		"your_side": side_option, "starter": starter_option}
+	var options := {"grid_mode": new_game.grid_size_option, "bonus_mode": new_game.bonus_option,
+		"win_mode": new_game.win_mode_option, "ai_level": new_game.opponent_option,
+		"your_side": new_game.side_option, "starter": new_game.starter_option}
 	for key in options:
 		if options[key].get_item_index(settings[key]) < 0:
 			settings[key] = get(key)
@@ -1622,42 +1410,8 @@ func _restore_free_play() -> void:
 # a player's Start Game click takes.
 func _apply_settings(settings: Dictionary) -> void:
 	pattern_config = (settings["pattern_config"] as Dictionary).duplicate(true)
-	_fill_dialog(settings)
+	new_game._fill_dialog(settings)
 	_on_restart_pressed()
-
-# Show `settings` on the dialog's controls, without starting anything. The
-# opponent, and who plays what, stay as they are if they don't say.
-func _fill_dialog(settings: Dictionary) -> void:
-	_filling_dialog = true
-	_arrows_aside = -1
-	grid_size_option.select(grid_size_option.get_item_index(int(settings["grid_mode"])))
-	# M = rows, N = columns, as in _dialog_dims.
-	mnk_m_spin.value = float(int(settings["rows"]))
-	mnk_n_spin.value = float(int(settings["cols"]))
-	mnk_k_spin.value = float(int(settings["k"]))
-	shift_limit_spin.value = float(int(settings["max_shifts"]))
-	bonus_option.select(bonus_option.get_item_index(int(settings["bonus_mode"])))
-	arrows_end_turn_checkbox.button_pressed = bool(settings["arrows_end_turn"])
-	# A run's rounds don't say: there, rebuilding always pays.
-	rebuilt_pays_checkbox.button_pressed = bool(settings.get("rebuilt_pays", true))
-	win_mode_option.select(win_mode_option.get_item_index(int(settings["win_mode"])))
-	points_target_spin.value = float(int(settings["points_target"]))
-	# Only free play's settings have this.
-	notakto_boards_spin.value = float(int(settings.get("notakto_boards", 1)))
-	_show_pattern_config(settings["pattern_config"])
-	# A run's rounds don't list any: their terrain comes from the round.
-	_show_tile_counts(settings.get("tiles", {}))
-	# Nor powers: in a run those are yours to find.
-	_show_powers(settings.get("powers", {}))
-	if settings.has("ai_level"):
-		opponent_option.select(opponent_option.get_item_index(int(settings["ai_level"])))
-	if settings.has("your_side"):
-		side_option.select(maxi(0, side_option.get_item_index(int(settings["your_side"]))))
-	if settings.has("starter"):
-		starter_option.select(maxi(0, starter_option.get_item_index(int(settings["starter"]))))
-	_refresh_mnk_row_visibility()
-	_filling_dialog = false
-	_refresh_win_rule_visibility()
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1753,7 +1507,7 @@ func _clean_paid(raw: Variant) -> Array:
 		var clean := {"player": 2 if int(paid.get("player", 1)) == 2 else 1, "name": str(paid.get("name", "")).left(30),
 			"points": int(paid.get("points", 0))}
 		for field in ["cells", "at"]:
-			clean[field] = _ints(paid.get(field)).filter(func(idx): return idx >= 0 and idx < board.size())
+			clean[field] = online._ints(paid.get(field)).filter(func(idx): return idx >= 0 and idx < board.size())
 		out.append(clean)
 	return out
 
@@ -1817,7 +1571,7 @@ func _on_reset_scores_pressed() -> void:
 
 func _on_restart_pressed() -> void:
 	# In a network game, only the host may start a new game. Clients reach
-	# this function only via _on_mp_message (applying_remote=true), which
+	# this function only via OnlinePlay (applying_remote=true), which
 	# means we should skip the broadcast branch and apply settings locally.
 	if multiplayer_enabled and not applying_remote and not is_net_host:
 		return
@@ -1825,15 +1579,15 @@ func _on_restart_pressed() -> void:
 	if board_fx != null:
 		board_fx.clear()
 
-	_apply_notakto_limits()
+	new_game._apply_notakto_limits()
 	# Compute pending settings for the new game. Grid dimensions have to be
 	# resolved BEFORE we compute bonus indices, because RANDOM mode rolls
 	# against the new cell count, not the previous board's.
-	var selected_mode := int(grid_size_option.get_selected_id())
-	var dims := _dialog_dims()
-	var new_cols := dims.x
-	var new_rows := dims.y
-	var new_k := dims.z
+	var selected_mode := int(new_game.grid_size_option.get_selected_id())
+	var dims: Vector3i = new_game._dialog_dims()
+	var new_cols: int = dims.x
+	var new_rows: int = dims.y
+	var new_k: int = dims.z
 	var dimensions_changed: bool = (
 		selected_mode != grid_mode
 		or new_cols != grid_cols
@@ -1850,12 +1604,12 @@ func _on_restart_pressed() -> void:
 	# Read the win-condition settings before (re)generating patterns, since
 	# both the dimensions and the enabled shapes feed into them.
 	_read_win_rule_settings()
-	rebuilt_pays = rebuilt_pays_checkbox.button_pressed
+	rebuilt_pays = new_game.rebuilt_pays_checkbox.button_pressed
 	# Terrain comes before the patterns are built: they skip closed cells and
 	# pay extra for gold.
-	tile_counts = _dialog_tile_counts()
+	tile_counts = new_game._dialog_tile_counts()
 	fires = {}
-	powers = _dialog_powers()
+	powers = new_game._dialog_powers()
 	if run_mode.is_active():
 		tiles = run_mode.terrain_for(grid_cols * grid_rows)
 	elif is_notakto():
@@ -1881,16 +1635,16 @@ func _on_restart_pressed() -> void:
 	round_points = {1: 0, 2: 0}
 	last_score_note = ""
 
-	if shift_limit_spin != null:
-		max_shifts = int(shift_limit_spin.value)
+	if new_game.shift_limit_spin != null:
+		max_shifts = int(new_game.shift_limit_spin.value)
 	shifts_left = {1: max_shifts, 2: max_shifts}
 
 	# Resolve the bonus-mode selection and roll (or inherit) the ★ indices.
 	# When we're applying an inbound "new_game" message, _remote_bonus_indices
 	# is set to the host's rolled indices and we use those verbatim — this is
 	# what keeps RANDOM in sync across host/client.
-	if bonus_option != null:
-		bonus_mode = int(bonus_option.get_selected_id())
+	if new_game.bonus_option != null:
+		bonus_mode = int(new_game.bonus_option.get_selected_id())
 	var new_bonus_indices: Array
 	if applying_remote and _remote_bonus_indices != null:
 		new_bonus_indices = _remote_bonus_indices
@@ -1904,14 +1658,14 @@ func _on_restart_pressed() -> void:
 		Multiplayer.send({
 			"t": "new_game",
 			"g": mp_game,
-			"grid_mode": int(grid_size_option.get_selected_id()),
-			"mnk_m": int(mnk_m_spin.value),
-			"mnk_n": int(mnk_n_spin.value),
-			"mnk_k": int(mnk_k_spin.value),
-			"max_shifts": int(shift_limit_spin.value),
-			"bonus_mode": int(bonus_option.get_selected_id()),
+			"grid_mode": int(new_game.grid_size_option.get_selected_id()),
+			"mnk_m": int(new_game.mnk_m_spin.value),
+			"mnk_n": int(new_game.mnk_n_spin.value),
+			"mnk_k": int(new_game.mnk_k_spin.value),
+			"max_shifts": int(new_game.shift_limit_spin.value),
+			"bonus_mode": int(new_game.bonus_option.get_selected_id()),
 			"bonus_indices": new_bonus_indices,
-			"arrows_end_turn": arrows_end_turn_checkbox.button_pressed,
+			"arrows_end_turn": new_game.arrows_end_turn_checkbox.button_pressed,
 			"rebuilt_pays": rebuilt_pays,
 			# Win conditions are deterministic given the dimensions plus this
 			# config, so the client rebuilds the same pattern set from it —
@@ -1929,15 +1683,15 @@ func _on_restart_pressed() -> void:
 	_refresh_bonus_icons()
 
 	# Apply the "arrows end turn" rule for the new game.
-	if arrows_end_turn_checkbox != null:
-		arrows_end_turn = arrows_end_turn_checkbox.button_pressed
+	if new_game.arrows_end_turn_checkbox != null:
+		arrows_end_turn = new_game.arrows_end_turn_checkbox.button_pressed
 
 	# The computer only ever plays in local games. A connected game always
 	# pits the two players against each other, whatever this machine had set.
 	if multiplayer_enabled:
 		ai_level = Opponent.HUMAN
-	elif opponent_option != null:
-		ai_level = int(opponent_option.get_selected_id())
+	elif new_game.opponent_option != null:
+		ai_level = int(new_game.opponent_option.get_selected_id())
 	# Drop any computer move still pending from the previous board, and
 	# anything a run round left over from it (an item, an extra placement,
 	# a rival's or boss rule's count).
@@ -1949,8 +1703,8 @@ func _on_restart_pressed() -> void:
 		ai_side = AI_SIDE
 		first_player = 1
 	else:
-		your_side = int(side_option.get_selected_id())
-		starter = int(starter_option.get_selected_id())
+		your_side = int(new_game.side_option.get_selected_id())
+		starter = int(new_game.starter_option.get_selected_id())
 		ai_side = 3 - your_side
 		first_player = _next_first if starter == TAKE_TURNS else starter
 	run_mode.reset_round_state()
@@ -1962,42 +1716,11 @@ func _on_restart_pressed() -> void:
 	_update_points_ui()
 	_update_status()
 	_refresh_turn_indicator()
-	_update_mp_ui()
-	_save_online_game()
+	online._update_mp_ui()
+	online._save_online_game()
 	if not is_notakto() and not run_mode.is_active():
 		_before_notakto = _capture_settings()
 	_maybe_schedule_ai()
-
-# The board the dialog is set to, as (columns, rows, in a row).
-func _dialog_dims() -> Vector3i:
-	if _dialog_is_notakto():
-		return Vector3i(GameLogic.notakto_cols(int(notakto_boards_spin.value)), 3, 3)
-	match int(grid_size_option.get_selected_id()):
-		GridMode.THREE:
-			return Vector3i(3, 3, 3)
-		GridMode.FOUR:
-			return Vector3i(4, 4, 4)
-	# M = rows, N = columns (matches the m,n,k-game convention on Wikipedia:
-	# "played on an m-by-n board").
-	var rows := int(mnk_m_spin.value)
-	var cols := int(mnk_n_spin.value)
-	# K can't exceed the longest dimension or there'd be no possible win.
-	return Vector3i(cols, rows, mini(int(mnk_k_spin.value), maxi(cols, rows)))
-
-func _dialog_is_notakto() -> bool:
-	return win_mode_option != null and win_mode_option.get_selected_id() == WinMode.NOTAKTO
-
-# Notakto is played with lines alone. Clear whatever else the dialog asks for.
-func _apply_notakto_limits() -> void:
-	if not _dialog_is_notakto():
-		return
-	_filling_dialog = true
-	bonus_option.select(bonus_option.get_item_index(BonusMode.OFF))
-	for kind in pattern_controls:
-		pattern_controls[kind]["check"].button_pressed = kind == GameLogic.KIND_LINE
-	_show_tile_counts({})
-	_show_powers({})
-	_filling_dialog = false
 
 func _apply_cell_styles() -> void:
 	for cell in cells:
@@ -2011,15 +1734,15 @@ func _apply_cell_styles() -> void:
 # controls into the applied game state. Called from _on_restart_pressed before
 # the patterns are regenerated.
 func _read_win_rule_settings() -> void:
-	if win_mode_option != null:
-		win_mode = int(win_mode_option.get_selected_id())
-	if points_target_spin != null:
-		points_target = int(points_target_spin.value)
-	if notakto_boards_spin != null:
-		notakto_boards = int(notakto_boards_spin.value)
+	if new_game.win_mode_option != null:
+		win_mode = int(new_game.win_mode_option.get_selected_id())
+	if new_game.points_target_spin != null:
+		points_target = int(new_game.points_target_spin.value)
+	if new_game.notakto_boards_spin != null:
+		notakto_boards = int(new_game.notakto_boards_spin.value)
 
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
+	for kind in new_game.pattern_controls:
+		var controls: Dictionary = new_game.pattern_controls[kind]
 		var entry: Dictionary = pattern_config.get(kind, {})
 		entry["enabled"] = bool(controls["check"].button_pressed)
 		entry["points"] = int(controls["points"].value)
@@ -2031,7 +1754,7 @@ func _read_win_rule_settings() -> void:
 	# plain k-in-a-row rather than hand the players an unwinnable board.
 	if not _any_pattern_enabled():
 		pattern_config[GameLogic.KIND_LINE]["enabled"] = true
-	_sync_pattern_controls_to_config()
+	new_game._sync_pattern_controls_to_config()
 
 # True when at least one win condition is ticked AND will actually generate
 # patterns on the current board. The side-squares condition can be ticked but
@@ -2047,101 +1770,6 @@ func _any_pattern_enabled() -> bool:
 				continue
 		return true
 	return false
-
-# Push the applied pattern config back onto the dialog controls.
-func _sync_pattern_controls_to_config() -> void:
-	_show_pattern_config(pattern_config)
-
-func _show_pattern_config(config: Dictionary) -> void:
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
-		var entry: Dictionary = config.get(kind, {})
-		controls["check"].button_pressed = bool(entry.get("enabled", false))
-		controls["points"].value = float(int(entry.get("points", 1)))
-		if controls.has("count"):
-			controls["count"].value = float(int(entry.get("count", 3)))
-	_refresh_win_rule_visibility()
-
-func _on_win_mode_selected(_index: int) -> void:
-	# Leaving Notakto brings back the arrows, shapes and so on it cleared.
-	if is_notakto() and not _dialog_is_notakto() and not _before_notakto.is_empty():
-		var settings := _before_notakto.duplicate()
-		settings["win_mode"] = win_mode_option.get_selected_id()
-		settings.erase("ai_level")
-		_fill_dialog(settings)
-	elif _dialog_is_notakto() and _arrows_aside < 0 and not is_notakto():
-		_arrows_aside = int(shift_limit_spin.value)
-		shift_limit_spin.value = 0.0
-	elif not _dialog_is_notakto() and _arrows_aside >= 0:
-		shift_limit_spin.value = _arrows_aside
-		_arrows_aside = -1
-	_refresh_mnk_row_visibility()
-	_refresh_win_rule_visibility()
-
-func _on_pattern_control_changed() -> void:
-	_refresh_win_rule_visibility()
-
-# Grey out the points target when it doesn't apply, and surface any warning
-# about the shapes the user has ticked. Runs live as the dialog is edited.
-func _refresh_win_rule_visibility() -> void:
-	if win_mode_option == null or _filling_dialog:
-		return
-	_refresh_preset()
-	var points_active: bool = int(win_mode_option.get_selected_id()) == WinMode.POINTS
-	if points_target_spin != null:
-		# Only editable when it applies, and never by a connected client —
-		# rules belong to the host.
-		points_target_spin.editable = points_active and not _is_client_locked()
-	if points_target_label != null:
-		points_target_label.modulate = Color(1, 1, 1, 1.0 if points_active else 0.45)
-	# Notakto has a number of boards where the others have a points target.
-	var notakto := _dialog_is_notakto()
-	points_target_label.visible = not notakto
-	points_target_spin.visible = not notakto
-	notakto_boards_label.visible = notakto
-	notakto_boards_spin.visible = notakto
-	# You only pick a side against the computer. In Notakto both sides play X.
-	for option in [side_option, starter_option]:
-		option.set_item_text(0, "Player 1" if notakto else "X")
-		option.set_item_text(1, "Player 2" if notakto else "O")
-	side_option.disabled = multiplayer_enabled or opponent_option.get_selected_id() == Opponent.HUMAN
-	starter_option.disabled = multiplayer_enabled
-	_refresh_rule_locks()
-	if pattern_warn_label != null:
-		pattern_warn_label.text = _win_rule_warning()
-	# Fade the diagram of any condition that isn't in play, so which shapes
-	# actually count is readable from the diagrams alone.
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
-		var on: bool = kind == GameLogic.KIND_LINE if notakto else bool(controls["check"].button_pressed)
-		controls["icon"].modulate = Color(1, 1, 1, 1.0 if on else 0.3)
-
-# Open the rule controls, or close them: all of them to a connected client,
-# and those that Notakto has no use for.
-func _refresh_rule_locks() -> void:
-	var client_locked := _is_client_locked()
-	var locked := client_locked or _dialog_is_notakto()
-	grid_size_option.disabled = locked
-	shift_limit_spin.editable = not client_locked
-	bonus_option.disabled = locked
-	arrows_end_turn_checkbox.disabled = client_locked
-	# Only a game for points can pay twice.
-	rebuilt_pays_checkbox.disabled = client_locked or int(win_mode_option.get_selected_id()) != WinMode.POINTS
-	win_mode_option.disabled = client_locked
-	notakto_boards_spin.editable = not client_locked
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
-		controls["check"].disabled = locked
-		controls["points"].editable = not locked
-		if controls.has("count"):
-			controls["count"].editable = not locked
-	for kind in tile_controls:
-		tile_controls[kind].editable = not locked
-	for id in power_controls:
-		if power_controls[id] is SpinBox:
-			power_controls[id].editable = not locked
-		else:
-			power_controls[id].disabled = locked
 
 # True while this instance is a connected non-host, in which case the host
 # owns every rule setting and our copies of those controls are read-only.
@@ -2171,113 +1799,9 @@ func _sanitize_pattern_config(raw: Dictionary) -> Dictionary:
 		out[kind] = entry
 	return out
 
-# A one-line note about a ticked shape that won't do anything on the board the
-# user is about to start. Empty string when everything checks out.
-func _win_rule_warning() -> String:
-	if pattern_controls.is_empty():
-		return ""
-	if _dialog_is_notakto():
-		# Solved, without arrows: with an even number of boards, going second wins.
-		if int(shift_limit_spin.value) == 0 and int(notakto_boards_spin.value) == 2 and opponent_option.get_selected_id() == Opponent.HARD \
-				and starter_option.get_selected_id() == side_option.get_selected_id():
-			return "On two boards whoever goes second can always win, and that's the computer. On Hard, it will."
-		return ""
-	# Warn against the dimensions the dialog will actually apply, not the
-	# board currently on screen.
-	var dims := _dialog_dims()
-	var cols := dims.x
-	var rows := dims.y
-
-	var edges: Dictionary = pattern_controls[GameLogic.KIND_EDGES]
-	if bool(edges["check"].button_pressed):
-		var count := int(edges["count"].value)
-		var available: int = GameLogic.edge_indices(cols, rows).size()
-		if available < count:
-			return Lang.t("Side squares: a %dx%d board has only %d non-corner edge cells, "
-				+ "so \"any %d\" can never happen — that condition will be skipped.", [
-					cols, rows, available, count])
-		if not GameLogic.edge_patterns_available(cols, rows, count):
-			return Lang.t("Side squares: \"any %d of %d\" edge cells is %d combinations, over the "
-				+ "%d limit — that condition will be skipped. Lower the count or the board size.", [
-					count, available, GameLogic.edge_combination_count(cols, rows, count),
-					GameLogic.MAX_EDGE_COMBINATIONS])
-
-	var any_ticked := false
-	for kind in pattern_controls:
-		if bool(pattern_controls[kind]["check"].button_pressed):
-			any_ticked = true
-			break
-	if not any_ticked:
-		return "No win condition ticked — \"K in a row\" will be turned back on so the round can be won."
-	var tile_note := _tile_warning(cols * rows)
-	return tile_note if tile_note != "" else _power_warning(cols, rows)
-
 # ---------------------------------------------------------------------------
 # Special tiles
 # ---------------------------------------------------------------------------
-
-# A few words on each tile for the dialog; TILE_TEXT has the full version, on
-# the tooltip.
-const TILE_HINTS := {
-	GameLogic.TILE_WALL: "stops slides",
-	GameLogic.TILE_PIT: "swallows pieces",
-	GameLogic.TILE_VOID: "no square",
-	GameLogic.TILE_ICE: "slides go on",
-	GameLogic.TILE_GOLD: "+1 per shape",
-	GameLogic.TILE_TRAP: "costs a point",
-	GameLogic.TILE_BOLT: "holds its piece",
-	GameLogic.TILE_FIRE: "burns in 4 turns",
-}
-const MAX_TILES_EACH := 40
-
-# One swatch, name, count and hint per kind of tile.
-func _build_tile_controls() -> void:
-	var grid: GridContainer = $ConfigDialog/ConfigScroll/ConfigBox/Columns/Left/TileGrid
-	for kind in GameLogic.TILE_NAMES:
-		var swatch := Panel.new()
-		swatch.custom_minimum_size = Vector2(22, 22)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		# Drawn like the board's cells. A gap has no look of its own.
-		var look: Dictionary = CellScript.TILE_LOOKS.get(kind, {})
-		var style := StyleBoxFlat.new()
-		style.bg_color = look.get("bg", Color.TRANSPARENT)
-		style.border_color = look.get("border", Color(0.3, 0.3, 0.36))
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(4)
-		swatch.add_theme_stylebox_override("panel", style)
-		var name_label := Label.new()
-		name_label.text = GameLogic.TILE_NAMES[kind]
-		name_label.add_theme_font_size_override("font_size", 17)
-		var spin := SpinBox.new()
-		spin.name = String(GameLogic.TILE_NAMES[kind]) + "CountSpin"
-		spin.max_value = MAX_TILES_EACH
-		spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
-		var hint := Label.new()
-		hint.text = TILE_HINTS[kind]
-		hint.custom_minimum_size.x = 118
-		hint.add_theme_font_size_override("font_size", 15)
-		hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
-		for control in [swatch, name_label, spin, hint]:
-			control.tooltip_text = GameLogic.TILE_TEXT[kind]
-			if control != spin:
-				control.mouse_filter = Control.MOUSE_FILTER_PASS
-			grid.add_child(control)
-		tile_controls[kind] = spin
-
-# The tiles the dialog asks for; kinds set to 0 are left out.
-func _dialog_tile_counts() -> Dictionary:
-	var counts: Dictionary = {}
-	for kind in tile_controls:
-		if int(tile_controls[kind].value) > 0:
-			counts[kind] = int(tile_controls[kind].value)
-	return counts
-
-# `raw` may have come over the network, so anything odd in it counts as none.
-func _show_tile_counts(raw: Variant) -> void:
-	var counts: Dictionary = raw if raw is Dictionary else {}
-	for kind in tile_controls:
-		var n: Variant = counts.get(kind, 0)
-		tile_controls[kind].value = float(n) if n is int or n is float else 0.0
 
 # Scatter the free-play tiles over the new board. Rolled again if the walls
 # and holes happen to leave no win condition possible.
@@ -2299,365 +1823,6 @@ func _clean_tiles(raw: Variant, total: int) -> Array:
 	if not raw is Array or raw.size() != total:
 		return []
 	return raw.map(func(kind): return kind if kind is String and GameLogic.TILE_NAMES.has(kind) else "")
-
-# A note about special tiles that won't all fit on `total` cells, or won't do
-# anything.
-func _tile_warning(total: int) -> String:
-	var counts := _dialog_tile_counts()
-	var closed := 0
-	var open := 0
-	for kind in counts:
-		if GameLogic.CLOSED_TILES.has(kind):
-			closed += int(counts[kind])
-		else:
-			open += int(counts[kind])
-	var room := GameLogic.max_closed_tiles(total)
-	if closed > room:
-		return Lang.t("Special tiles: this board has room for %d walls, pits and gaps, so some will be left out.", room)
-	if closed + open > total:
-		return Lang.t("Special tiles: that's more than the board's %d squares, so some will be left out.", total)
-	if (int(win_mode_option.get_selected_id()) == WinMode.FIRST
-			and (counts.has(GameLogic.TILE_GOLD) or counts.has(GameLogic.TILE_TRAP))):
-		return "Gold and traps only change points, so they need \"Ends on\" set to Points target."
-	return ""
-
-# The powers a run hands out as items and relics, offered here to both sides:
-# how many of each item everyone starts with, and which relics are on.
-const POWER_HINTS := {
-	"eraser": "remove their mark",
-	"double_move": "two marks at once",
-	"rotate": "turn the board",
-	"convert": "take their mark",
-	"pin": "bolt your mark",
-	"swap": "trade two marks",
-	"nudge": "slide one line",
-	"anchor": "bolts your 1st mark",
-	"first_strike": "2 marks on turn 1",
-	"momentum": "scoring arrows free",
-	"star_seeker": "★ gives 2 arrows",
-	"wraparound": "pieces wrap round",
-}
-const MAX_POWER_EACH := 9
-
-# One name, control and hint per power: a count for an item, a tick for a relic.
-func _build_power_controls() -> void:
-	var grid: GridContainer = $ConfigDialog/ConfigScroll/ConfigBox/Powers/PowerGrid
-	for id in POWER_HINTS:
-		var is_item: bool = RunState.ITEMS.has(id)
-		var info: Dictionary = RunState.ITEMS[id] if is_item else RunState.RELICS[id]
-		var name_label := Label.new()
-		name_label.text = info["name"]
-		name_label.add_theme_font_size_override("font_size", 17)
-		var control: Control
-		if is_item:
-			var spin := SpinBox.new()
-			spin.max_value = MAX_POWER_EACH
-			spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
-			control = spin
-		else:
-			var check := CheckBox.new()
-			check.text = "On"
-			check.toggled.connect(_on_pattern_control_changed.unbind(1))
-			control = check
-		control.name = String(info["name"]).replace(" ", "") + "Power"
-		var hint := Label.new()
-		hint.add_theme_font_size_override("font_size", 15)
-		hint.add_theme_color_override("font_color", Color(0.74, 0.74, 0.82))
-		for part in [name_label, control, hint]:
-			part.tooltip_text = RunController.power_text(id)
-			if part != control:
-				part.mouse_filter = Control.MOUSE_FILTER_PASS
-			grid.add_child(part)
-		power_controls[id] = control
-		power_hints[id] = hint
-	powers_button = $ConfigDialog/ConfigScroll/ConfigBox/MoreRow/PowersButton
-	powers_button.toggled.connect(_show_powers_page)
-	more_button = $ConfigDialog/ConfigScroll/ConfigBox/MoreRow/MoreButton
-	more_button.toggled.connect(_on_more_toggled)
-	puzzles_button = Button.new()
-	puzzles_button.name = "PuzzlesButton"
-	puzzles_button.text = "Puzzles"
-	puzzles_button.pressed.connect(func():
-		config_dialog.hide()
-		puzzle.open_list())
-	more_button.add_sibling(puzzles_button)
-
-# On a phone the powers are the end of one long list, with a few words on each.
-# A wide screen has no room for them under the rules, so they get a page of
-# their own, with the full descriptions.
-func lay_out_powers(compact: bool) -> void:
-	for id in power_hints:
-		power_hints[id].text = POWER_HINTS[id] if compact else RunController.power_text(id)
-	_show_powers_page(false)
-
-# The dialog opens on just the preset and opponent. More options brings out every setting.
-func _show_more_options(on: bool) -> void:
-	more_button.set_pressed_no_signal(on)
-	more_button.text = "Fewer options" if on else "More options"
-	puzzles_button.visible = not on
-	_show_powers_page(false)
-
-func _on_more_toggled(on: bool) -> void:
-	_show_more_options(on)
-	layout.refit(config_dialog)
-
-func _show_powers_page(on: bool) -> void:
-	powers_button.set_pressed_no_signal(on)
-	var more := more_button.button_pressed
-	powers_button.visible = more and not layout.compact
-	var box := $ConfigDialog/ConfigScroll/ConfigBox
-	box.get_node("Columns").visible = more and (layout.compact or not on)
-	box.get_node("Powers").visible = more and (layout.compact or on)
-	config_dialog.set_meta("wide_size", CONFIG_SIZE if more else CONFIG_SIZE_PRESET)
-	_size_menu(not more)
-	_label_powers_button()
-
-# With only a few controls to show, the dialog and its lists are drawn large:
-# easy to read, and to hit with a thumb. All the settings need the normal size.
-func _size_menu(big: bool) -> void:
-	var box := $ConfigDialog/ConfigScroll/ConfigBox
-	box.add_theme_constant_override("separation", 14 if big else 4)
-	box.get_node("TopRow").add_theme_constant_override("v_separation", 14 if big else 6)
-	preset_text.add_theme_font_size_override("font_size", 21 if big else layout.text_px(16))
-	for row in ["Preset", "Opponent"]:
-		var label: Label = box.get_node("TopRow/%sRow/%sLabel" % [row, row])
-		label.add_theme_font_size_override("font_size", MENU_TEXT if big else layout.text_px(17))
-		label.custom_minimum_size.x = 135 if big else 0
-	for option in [preset_option, opponent_option]:
-		option.custom_minimum_size = Vector2(315, MENU_HEIGHT) if big else Vector2(190, 0)
-		_size_button(option, big)
-		var list: PopupMenu = option.get_popup()
-		if big:
-			list.add_theme_font_size_override("font_size", MENU_TEXT)
-			list.add_theme_constant_override("v_separation", MENU_LIST_GAP)
-		else:
-			list.remove_theme_font_size_override("font_size")
-			list.remove_theme_constant_override("v_separation")
-	more_button.custom_minimum_size = Vector2(220, MENU_HEIGHT) if big else \
-		Vector2(0, ScreenLayout.TOUCH_HEIGHT if layout.compact else 0)
-	puzzles_button.custom_minimum_size = more_button.custom_minimum_size * Vector2(0.75, 1)
-	for button in [more_button, puzzles_button, config_dialog.get_ok_button(), config_dialog.get_cancel_button()]:
-		_size_button(button, big)
-	config_dialog.set_meta("buttons_height", MENU_HEIGHT if big else 0)
-
-func _size_button(button: Button, big: bool) -> void:
-	if big:
-		button.add_theme_font_size_override("font_size", MENU_TEXT)
-	else:
-		button.remove_theme_font_size_override("font_size")
-
-# Says how many powers are on, since they're out of sight on the rules page.
-func _label_powers_button() -> void:
-	var n := _dialog_powers().size()
-	powers_button.text = "Back to the rules" if powers_button.button_pressed else \
-		Lang.t("Bonus powers") + (Lang.t(" (%d on)", n) if n > 0 else "")
-
-# The powers the dialog asks for (id -> how many, 1 for a relic); those left
-# at none aren't listed.
-func _dialog_powers() -> Dictionary:
-	var out: Dictionary = {}
-	for id in power_controls:
-		var control: Control = power_controls[id]
-		var n := int(control.value) if control is SpinBox else int(control.button_pressed)
-		if n > 0:
-			out[id] = n
-	return out
-
-# `raw` may have come over the network, so anything odd in it counts as none.
-func _show_powers(raw: Variant) -> void:
-	var wanted: Dictionary = raw if raw is Dictionary else {}
-	for id in power_controls:
-		var n: Variant = wanted.get(id, 0)
-		var count := int(n) if n is int or n is float else 0
-		if power_controls[id] is SpinBox:
-			power_controls[id].value = count
-		else:
-			power_controls[id].button_pressed = count > 0
-
-# A note about powers that won't do anything in the game being set up.
-func _power_warning(cols: int, rows: int) -> String:
-	var wanted := _dialog_powers()
-	if wanted.has("rotate") and cols != rows:
-		return "Rotate only works on a square board."
-	if wanted.has("star_seeker") and bonus_option.get_selected_id() == BonusMode.OFF:
-		return "Star Seeker needs ★ cells, and they're switched off."
-	if wanted.has("momentum") and int(win_mode_option.get_selected_id()) == WinMode.FIRST:
-		return "Momentum only matters with \"Ends on\" set to Points target."
-	return ""
-
-# ---------------------------------------------------------------------------
-# Presets
-# ---------------------------------------------------------------------------
-
-const STAR_MODES := {"off": BonusMode.OFF, "corners": BonusMode.CORNERS, "random": BonusMode.RANDOM}
-
-func _setup_presets() -> void:
-	preset_option = $ConfigDialog/ConfigScroll/ConfigBox/TopRow/PresetRow/PresetOption
-	preset_text = $ConfigDialog/ConfigScroll/ConfigBox/PresetText
-	preset_option.clear()
-	preset_option.add_item("Custom")
-	for preset in GamePresets.LIST:
-		preset_option.add_item(GamePresets.title(preset))
-	preset_option.item_selected.connect(_on_preset_selected)
-	# The pattern, tile, grid size and win rule controls already report in.
-	for spin in [mnk_m_spin, mnk_n_spin, mnk_k_spin, shift_limit_spin, points_target_spin, notakto_boards_spin]:
-		spin.value_changed.connect(_on_pattern_control_changed.unbind(1))
-	for kind in pattern_controls:
-		pattern_controls[kind]["points"].value_changed.connect(_on_pattern_control_changed.unbind(1))
-	opponent_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
-	bonus_option.item_selected.connect(_on_pattern_control_changed.unbind(1))
-	arrows_end_turn_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
-	rebuilt_pays_checkbox.toggled.connect(_on_pattern_control_changed.unbind(1))
-
-# Item 0 is Custom, which leaves the controls as they are.
-func _on_preset_selected(index: int) -> void:
-	if index > 0:
-		_fill_dialog(_preset_settings(GamePresets.LIST[index - 1]))
-	else:
-		_show_preset_text()
-	# Some take two lines to describe.
-	if config_dialog.visible and not more_button.button_pressed:
-		layout.refit(config_dialog)
-
-# A preset in the shape _fill_dialog takes, without an opponent.
-func _preset_settings(preset: Dictionary) -> Dictionary:
-	var config: Dictionary = {}
-	for kind in GameLogic.KIND_NAMES:
-		config[kind] = {
-			"enabled": preset["shapes"].has(kind),
-			"points": int(preset["shapes"].get(kind, GameLogic.DEFAULT_POINTS[kind])),
-		}
-	config[GameLogic.KIND_EDGES]["count"] = 3
-	var mode := GridMode.MNK
-	match [preset["rows"], preset["cols"], preset["k"]]:
-		[3, 3, 3]:
-			mode = GridMode.THREE
-		[4, 4, 4]:
-			mode = GridMode.FOUR
-	var notakto := int(preset.get("notakto", 0))
-	if notakto > 0:
-		# Its boards set the grid's size, whatever this says.
-		mode = GridMode.THREE
-	return {
-		"grid_mode": mode,
-		"rows": preset["rows"],
-		"cols": preset["cols"],
-		"k": preset["k"],
-		"max_shifts": preset["arrows"],
-		"bonus_mode": STAR_MODES[preset["stars"]],
-		"arrows_end_turn": preset.get("arrows_end_turn", true),
-		"rebuilt_pays": true,
-		"win_mode": WinMode.NOTAKTO if notakto > 0 else WinMode.POINTS if preset["target"] > 0 else WinMode.FIRST,
-		"notakto_boards": maxi(notakto, 1),
-		"points_target": preset["target"] if preset["target"] > 0 else 5,
-		"pattern_config": config,
-		"tiles": preset.get("tiles", {}),
-		"powers": preset.get("powers", {}),
-	}
-
-# Point the dropdown at the preset the controls add up to, or Custom.
-func _refresh_preset() -> void:
-	if preset_option == null:
-		return
-	var at := 0
-	for i in range(GamePresets.LIST.size()):
-		if _dialog_matches(_preset_settings(GamePresets.LIST[i])):
-			at = i + 1
-			break
-	preset_option.select(at)
-	_label_powers_button()
-	_show_preset_text()
-
-func _show_preset_text() -> void:
-	var at := preset_option.selected
-	preset_text.text = GamePresets.LIST[at - 1]["text"] if at > 0 else "Your own mix of settings."
-
-# True when starting from the dialog would play the game `settings` describes.
-# Settings that make no difference to it (the target, or what shapes are
-# worth, when the first one wins) don't count.
-func _dialog_matches(settings: Dictionary) -> bool:
-	# Notakto's boards and arrows are all there is to set.
-	if _dialog_is_notakto() and settings["win_mode"] == WinMode.NOTAKTO:
-		return (int(notakto_boards_spin.value) == settings["notakto_boards"]
-			and int(shift_limit_spin.value) == settings["max_shifts"])
-	if _dialog_dims() != Vector3i(settings["cols"], settings["rows"], settings["k"]):
-		return false
-	if (int(shift_limit_spin.value) != settings["max_shifts"]
-			or bonus_option.get_selected_id() != settings["bonus_mode"]
-			or arrows_end_turn_checkbox.button_pressed != settings["arrows_end_turn"]
-			or win_mode_option.get_selected_id() != settings["win_mode"]):
-		return false
-	var points: bool = settings["win_mode"] == WinMode.POINTS
-	if points and (int(points_target_spin.value) != settings["points_target"]
-			or rebuilt_pays_checkbox.button_pressed != settings["rebuilt_pays"]):
-		return false
-	for kind in pattern_controls:
-		var controls: Dictionary = pattern_controls[kind]
-		var entry: Dictionary = settings["pattern_config"][kind]
-		if controls["check"].button_pressed != entry["enabled"]:
-			return false
-		if not entry["enabled"]:
-			continue
-		if points and int(controls["points"].value) != entry["points"]:
-			return false
-		if controls.has("count") and int(controls["count"].value) != entry["count"]:
-			return false
-	return _dialog_tile_counts() == settings["tiles"] and _dialog_powers() == settings["powers"]
-
-# Called when the user clicks the "New Game" button. Pre-fills the config
-# dialog's controls with the currently-applied game settings, then shows
-# the dialog. The actual reset happens when the user clicks "Start Game"
-# (the dialog's OK button), which fires `confirmed` and calls
-# `_on_start_game_pressed`.
-func _on_new_game_pressed() -> void:
-	# In a network game, only the host can change settings / start a new game.
-	if multiplayer_enabled and not is_net_host:
-		return
-	# A run picks each round's settings itself.
-	if run_mode.is_active():
-		return
-	_sync_ui_to_applied_state()
-	_show_more_options(false)
-	puzzles_button.disabled = not puzzle.can_start()
-	layout.popup(config_dialog)
-
-# Reset every dialog control so it shows the game's currently-applied state.
-# Called on dialog open (so opening always reflects reality) and on cancel
-# (so a discarded edit doesn't stick around for the next open).
-func _sync_ui_to_applied_state() -> void:
-	_fill_dialog(_capture_settings())
-
-func _on_grid_size_selected(_index: int) -> void:
-	# The M/N/K spinboxes are always visible in the dialog, but we grey them
-	# out (disabled) whenever the selected mode isn't MNK — a visual cue that
-	# the values only take effect when MNK is chosen. The actual grid rebuild
-	# happens when the user presses Start Game.
-	_refresh_mnk_row_visibility()
-	_apply_grid_mode_pattern_defaults(int(grid_size_option.get_selected_id()))
-	_refresh_win_rule_visibility()
-
-# Picking a grid size re-seeds the shape checkboxes to that preset's classic
-# rule set: the 4x4 preset has always included 2x2 squares and diamonds, while
-# 3x3 and MNK are strict k-in-a-row. The user is free to tick anything back on
-# afterwards — this only fires when the dropdown actually changes.
-func _apply_grid_mode_pattern_defaults(mode: int) -> void:
-	if pattern_controls.is_empty():
-		return
-	var extras_on: bool = mode == GridMode.FOUR
-	pattern_controls[GameLogic.KIND_SQUARE]["check"].button_pressed = extras_on
-	pattern_controls[GameLogic.KIND_DIAMOND]["check"].button_pressed = extras_on
-
-# The M/N/K row is always visible in the popup so the settings are
-# discoverable regardless of grid mode, but the spinboxes are editable only
-# when MNK is the selected mode. In non-MNK modes the values are ignored.
-func _refresh_mnk_row_visibility() -> void:
-	if mnk_row == null or grid_size_option == null:
-		return
-	var mnk_active: bool = int(grid_size_option.get_selected_id()) == GridMode.MNK and not _dialog_is_notakto()
-	if mnk_m_spin != null:
-		mnk_m_spin.editable = mnk_active
-		mnk_n_spin.editable = mnk_active
-		mnk_k_spin.editable = mnk_active
 
 # ---------------------------------------------------------------------------
 # Arrow-bonus helpers
@@ -2791,7 +1956,7 @@ func _apply_turn_chip(panel: Panel, label: Label, active: bool, player_color: Co
 func _update_points_ui() -> void:
 	if points_row == null:
 		return
-	run_mode.update_free_shapes()
+	run_mode.readout.update_free_shapes()
 	points_row.visible = win_mode == WinMode.POINTS
 	if not points_row.visible:
 		return
@@ -2829,407 +1994,9 @@ func _update_shift_ui() -> void:
 	if shift_right_button != null:
 		shift_right_button.disabled = disabled
 	# A run's item bar follows the same turn changes as the arrows.
-	run_mode.update_items_ui()
+	run_mode.item_bar.update_items_ui()
 	_refresh_undo()
 	# In the tutorial, only what it asks for is open.
 	tutorial.sync_controls()
 	# And the arrow preview follows the board.
 	_refresh_preview()
-
-# ---------------------------------------------------------------------------
-# Multiplayer button / signal handlers
-# ---------------------------------------------------------------------------
-
-func _on_host_pressed() -> void:
-	Multiplayer.host()
-	_refresh_online()
-
-func _on_join_pressed() -> void:
-	var code := SessionLink.code_in(mp_lobby_edit.text)
-	if code == "":
-		mp_status_label.text = "Paste a game link or a room code first."
-		return
-	_join_room(code)
-
-func _join_room(code: String) -> void:
-	mp_lobby_edit.text = code
-	Multiplayer.join(code)
-	_refresh_online()
-
-# Join the game in the page's address, if there's one there.
-func _open_page_link() -> void:
-	var code := SessionLink.page_code()
-	if code == "":
-		return
-	if run_mode.is_active():
-		SessionLink.set_page_code("")
-		_show_hint("Finish or abandon your run before joining an online game.")
-		return
-	tutorial.stop()
-	puzzle.stop()
-	mp_toggle.button_pressed = true
-	_join_room(code)
-
-func _on_copy_pressed() -> void:
-	if not Multiplayer.is_in_room():
-		return
-	DisplayServer.clipboard_set(SessionLink.link_to(Multiplayer.room_code))
-	mp_status_label.text = "Link copied. Send it to whoever you want to play."
-
-func _on_leave_pressed() -> void:
-	Multiplayer.leave()
-	# Local teardown; _on_mp_disconnected will handle UI refresh.
-
-# We have a place in the room, for the first time or again after our
-# connection dropped or the page was reloaded.
-func _on_mp_joined() -> void:
-	is_net_host = Multiplayer.role == Multiplayer.HOST
-	my_side = {Multiplayer.HOST: 1, Multiplayer.GUEST: 2}.get(Multiplayer.role, 0)
-	mp_lobby_edit.text = Multiplayer.room_code
-	mp_synced = is_net_host
-	if not is_net_host:
-		multiplayer_enabled = true
-		_set_opponent_human()
-	elif not mp_started:
-		# After a reload, pick the game up where the page left it.
-		var saved: Variant = Multiplayer.take_saved_game()
-		if typeof(saved) == TYPE_DICTIONARY:
-			mp_started = true
-			multiplayer_enabled = true
-			_apply_snapshot(saved)
-			_save_online_game()
-	_refresh_online()
-
-func _on_mp_presence_changed() -> void:
-	# The host will send its game again when it's back.
-	if not Multiplayer.host_here:
-		mp_synced = false
-	_refresh_online()
-
-func _on_mp_connection_lost() -> void:
-	mp_synced = is_net_host
-	_refresh_online()
-
-# (Host) Someone arrived, or came back, and needs the game as it stands. The
-# first guest to arrive starts it.
-func _on_mp_sync_requested(id: int, _role: String) -> void:
-	if not is_net_host:
-		return
-	if not mp_started:
-		mp_started = true
-		multiplayer_enabled = true
-		_set_opponent_human()
-		# Bring the board up from behind a dialog opened while waiting.
-		config_dialog.hide()
-		_sync_ui_to_applied_state()
-		_on_reset_scores_pressed()
-	Multiplayer.send_to(id, _snapshot())
-	_refresh_online()
-
-# Bring the online status, the pause and the controls up to date with the room.
-func _refresh_online() -> void:
-	var was_paused := mp_paused
-	mp_paused = multiplayer_enabled and not (
-		Multiplayer.is_in_room() and Multiplayer.host_here
-		and Multiplayer.guest_seat == "here" and mp_synced)
-	if Multiplayer.is_busy():
-		mp_status_label.text = _online_status()
-	# Don't leave a stopped game unexplained behind a closed chevron.
-	if mp_paused and not was_paused:
-		mp_toggle.button_pressed = true
-	_update_mp_ui()
-	_refresh_turn_indicator()
-	_update_shift_ui()
-
-func _online_status() -> String:
-	match Multiplayer.state:
-		Multiplayer.ConnState.CONNECTING:
-			return "Connecting… (the server can take half a minute to wake up)"
-		Multiplayer.ConnState.RECONNECTING:
-			return "Connection lost. Reconnecting…"
-		Multiplayer.ConnState.LEAVING:
-			return "Leaving…"
-	if is_net_host and not mp_started:
-		return "Copy the link and share it. The first to open it plays O; anyone after that watches."
-	var text: String
-	if not Multiplayer.host_here:
-		text = "X lost their connection. Waiting for them to come back…"
-	elif Multiplayer.guest_seat == "away":
-		text = "O lost their connection. Waiting for them to come back…"
-	elif Multiplayer.guest_seat == "empty":
-		if is_net_host:
-			text = "O left. The next to open the link takes over."
-		else:
-			text = "O left. To take over, press Leave, then open the link again."
-	elif not mp_synced:
-		text = "Waiting for X. Their game has to be open on their screen."
-	else:
-		text = {1: "You are X.", 2: "You are O."}.get(my_side, "You're watching this game.")
-	if Multiplayer.watching > 0:
-		text = Lang.t(text) + Lang.t(" (%d watching)", Multiplayer.watching)
-	return text
-
-# A connected game is always person against person, so connecting switches
-# the computer off, and leaves it off after disconnecting too: nobody gets a
-# surprise CPU taking over their opponent's side mid-game.
-func _set_opponent_human() -> void:
-	ai_level = Opponent.HUMAN
-	_ai_token += 1
-	if opponent_option != null:
-		opponent_option.select(opponent_option.get_item_index(Opponent.HUMAN))
-
-func _on_mp_disconnected(reason: String) -> void:
-	multiplayer_enabled = false
-	is_net_host = false
-	my_side = 0
-	mp_paused = false
-	mp_synced = false
-	mp_started = false
-	mp_game = 0
-	mp_status_label.text = reason
-	# Don't let a dropped game go unexplained behind a closed chevron.
-	mp_toggle.button_pressed = true
-	_update_mp_ui()
-	_refresh_turn_indicator()
-	_update_shift_ui()
-
-# ---------------------------------------------------------------------------
-# Online snapshots
-# ---------------------------------------------------------------------------
-#
-# The whole game in one message, for someone who wasn't here for the moves.
-
-func _snapshot() -> Dictionary:
-	return {
-		"t": "snapshot",
-		"g": mp_game,
-		"settings": _capture_settings(),
-		"board": board,
-		"tiles": tiles,
-		"fires": fires.keys().map(func(i): return [i, fires[i][0]]),
-		"stars": bonus_armed.keys().filter(func(i): return bonus_armed[i]),
-		"player": current_player,
-		"over": game_over,
-		"winner": round_winner,
-		"note": last_score_note,
-		"shifts": [shifts_left[1], shifts_left[2]],
-		"points": [round_points[1], round_points[2]],
-		"scores": [scores[1], scores[2], scores["draw"]],
-		# JSON would turn its number keys into text.
-		"claimed": Marshalls.variant_to_base64(claimed_patterns),
-		"paid": paid_shapes,
-		"power_state": run_mode.power_state(),
-	}
-
-# Put the game in `data`, which came from _snapshot by way of JSON, on the
-# board. False if it isn't one.
-func _apply_snapshot(data: Dictionary) -> bool:
-	var raw: Variant = data.get("settings")
-	if typeof(raw) != TYPE_DICTIONARY:
-		return false
-	var settings: Dictionary = raw.duplicate()
-	settings.merge(_capture_settings())
-	var shapes: Variant = settings["pattern_config"]
-	settings["pattern_config"] = _sanitize_pattern_config(shapes if typeof(shapes) == TYPE_DICTIONARY else {})
-	settings["ai_level"] = Opponent.HUMAN
-
-	# Start a game with those settings, then move it on to where theirs is.
-	var was_applying := applying_remote
-	applying_remote = true
-	_remote_bonus_indices = []
-	_remote_tiles = data.get("tiles")
-	_apply_settings(settings)
-	_remote_bonus_indices = null
-	_remote_tiles = null
-	applying_remote = was_applying
-
-	var marks := _ints(data.get("board"))
-	var shifts := _ints(data.get("shifts"))
-	var points := _ints(data.get("points"))
-	var tally := _ints(data.get("scores"))
-	if marks.size() != board.size() or shifts.size() != 2 or points.size() != 2 or tally.size() != 3:
-		return false
-	mp_game = int(data.get("g", 0))
-	for i in range(marks.size()):
-		board[i] = clampi(marks[i], 0, 2)
-	fires = {}
-	var burning: Variant = data.get("fires")
-	for pair in burning if burning is Array else []:
-		var fire := _ints(pair)
-		if fire.size() == 2 and GameLogic.tile_at(tiles, fire[0]) == GameLogic.TILE_FIRE and board[fire[0]] != 0:
-			fires[fire[0]] = [clampi(fire[1], 1, GameLogic.FIRE_TURNS), board[fire[0]]]
-	_refresh_cells()
-	_init_bonuses(_ints(data.get("stars")))
-	_refresh_bonus_icons()
-	shifts_left = {1: shifts[0], 2: shifts[1]}
-	round_points = {1: points[0], 2: points[1]}
-	scores = {1: tally[0], 2: tally[1], "draw": tally[2]}
-	_show_scores()
-	var claimed: Variant = Marshalls.base64_to_variant(str(data.get("claimed", "")))
-	if typeof(claimed) == TYPE_DICTIONARY and claimed.has_all([1, 2]):
-		claimed_patterns = claimed
-	paid_shapes = _clean_paid(data.get("paid"))
-	run_mode.restore_power_state(data.get("power_state"))
-	last_score_note = str(data.get("note", ""))
-	current_player = 2 if int(data.get("player", 1)) == 2 else 1
-	game_over = bool(data.get("over", false))
-	if game_over:
-		_show_round_result(int(data.get("winner", -1)))
-	else:
-		_update_status()
-		_update_shift_ui()
-		_update_points_ui()
-		_refresh_turn_indicator()
-	return true
-
-# The whole numbers in a JSON array, which has them as floats.
-func _ints(raw: Variant) -> Array:
-	return raw.map(func(v): return int(v)) if raw is Array else []
-
-# The host's game is the only one that counts, so keep it safe from a reload.
-func _save_online_game() -> void:
-	if multiplayer_enabled and is_net_host:
-		Multiplayer.save_game(_snapshot())
-
-# Whether a move from the host or the guest belongs on our board: it's for this
-# game, and it's their turn.
-func _is_their_move(data: Dictionary, from_host: bool) -> bool:
-	return mp_synced and int(data.get("g", -1)) == mp_game and current_player == (1 if from_host else 2)
-
-# Handle a message from the host or the guest. Each message describes one user
-# action; we re-apply it locally with `applying_remote=true` so the same
-# handlers run but don't echo the action back over the network.
-func _on_mp_message(data: Variant, from_host: bool) -> void:
-	if typeof(data) != TYPE_DICTIONARY:
-		return
-	applying_remote = true
-	var t := str(data.get("t", ""))
-	match t:
-		"click":
-			var i := int(data.get("i", -1))
-			if i >= 0 and i < cells.size() and _is_their_move(data, from_host):
-				_on_cell_pressed(i)
-		"shift":
-			var d := str(data.get("d", ""))
-			if d in ["up", "down", "left", "right"] and _is_their_move(data, from_host):
-				_on_shift(d)
-		"snapshot":
-			if from_host:
-				mp_synced = _apply_snapshot(data)
-				_refresh_online()
-		"new_game":
-			# Only the host starts games.
-			if from_host:
-				mp_game = int(data.get("g", 0))
-				var gm := int(data.get("grid_mode", grid_mode))
-				var idx := grid_size_option.get_item_index(gm)
-				if idx >= 0:
-					grid_size_option.select(idx)
-				mnk_m_spin.value = float(int(data.get("mnk_m", int(mnk_m_spin.value))))
-				mnk_n_spin.value = float(int(data.get("mnk_n", int(mnk_n_spin.value))))
-				mnk_k_spin.value = float(int(data.get("mnk_k", int(mnk_k_spin.value))))
-				shift_limit_spin.value = float(int(data.get("max_shifts", max_shifts)))
-				var bm := int(data.get("bonus_mode", bonus_mode))
-				var bidx := bonus_option.get_item_index(bm)
-				if bidx >= 0:
-					bonus_option.select(bidx)
-				arrows_end_turn_checkbox.button_pressed = bool(data.get("arrows_end_turn", arrows_end_turn))
-				arrows_end_turn = arrows_end_turn_checkbox.button_pressed
-				# A host on an older version doesn't say, and pays.
-				rebuilt_pays_checkbox.button_pressed = bool(data.get("rebuilt_pays", true))
-				# Win conditions: adopt the host's rule set verbatim, then push
-				# it onto our dialog controls so _read_win_rule_settings (run
-				# from _on_restart_pressed just below) reads back the same
-				# values rather than whatever this machine had selected.
-				var wm := int(data.get("win_mode", win_mode))
-				var widx := win_mode_option.get_item_index(wm)
-				if widx >= 0:
-					win_mode_option.select(widx)
-				points_target_spin.value = float(int(data.get("points_target", points_target)))
-				notakto_boards_spin.value = float(int(data.get("notakto_boards", 1)))
-				var raw_cfg: Variant = data.get("pattern_config", null)
-				if typeof(raw_cfg) == TYPE_DICTIONARY:
-					pattern_config = _sanitize_pattern_config(raw_cfg)
-				_sync_pattern_controls_to_config()
-				_refresh_mnk_row_visibility()
-				# Copy the host's rolled ★ indices so _on_restart_pressed uses
-				# them verbatim instead of rolling new ones on our end. Without
-				# this the RANDOM mode would produce different patterns on each
-				# machine.
-				var raw_indices: Variant = data.get("bonus_indices", null)
-				if raw_indices is Array:
-					var copied: Array = []
-					for v in raw_indices:
-						copied.append(int(v))
-					_remote_bonus_indices = copied
-				else:
-					_remote_bonus_indices = null
-				# The same goes for the special tiles.
-				_show_tile_counts(data.get("tile_counts"))
-				_show_powers(data.get("powers"))
-				_remote_tiles = data.get("tiles")
-				_on_restart_pressed()
-				_remote_bonus_indices = null
-				_remote_tiles = null
-		"item":
-			if _is_their_move(data, from_host):
-				run_mode.play_remote_item(data)
-		"reset_scores":
-			# Only zero the scores here — don't trigger a full New Game.
-			# The host is about to (or just did) send a separate "new_game"
-			# message with the freshly-rolled bonus indices, and we need to
-			# wait for that so the client applies the host's pattern rather
-			# than rolling its own.
-			if from_host:
-				scores = {1: 0, 2: 0, "draw": 0}
-				_show_scores()
-	applying_remote = false
-
-# Update enabled/disabled state for every multiplayer-affected control.
-# Online play stays folded away behind its chevron until it's wanted.
-func _refresh_mp_section() -> void:
-	# Nor is there room or use for it during a puzzle.
-	var run_active := run_mode.is_active() or puzzle.active
-	var open := mp_toggle.button_pressed
-	mp_toggle.visible = not run_active
-	mp_toggle.text = ("▼" if open else "▶") + Lang.t(" Online play")
-	%MPRow.visible = open and not run_active
-	mp_status_label.visible = open and not run_active
-	if layout != null:
-		layout.queue_fit()
-
-func _update_mp_ui() -> void:
-	if mp_host_button == null:
-		return
-	var plugin_ok: bool = Multiplayer.is_relay_configured()
-	var in_lobby: bool = multiplayer_enabled or Multiplayer.is_busy()
-	var teaching := tutorial.active or puzzle.active
-	var run_active := run_mode.is_active()
-	# Multiplayer is off-limits during a run, so its controls step aside and
-	# leave the room to the run bar.
-	_refresh_mp_section()
-	# A run is single-player, so hosting or joining waits until it's over.
-	mp_host_button.disabled = (not plugin_ok) or in_lobby or run_active or teaching
-	mp_join_button.disabled = (not plugin_ok) or in_lobby or run_active or teaching
-	mp_lobby_edit.editable = not in_lobby
-	mp_leave_button.disabled = not in_lobby
-	mp_copy_button.disabled = not Multiplayer.is_in_room()
-	# When connected as the non-host, lock all rule-setting controls — only
-	# the host decides grid size, arrow rules, etc.
-	var client_locked: bool = multiplayer_enabled and not is_net_host
-	_refresh_rule_locks()
-	if mnk_m_spin != null:
-		mnk_m_spin.editable = not client_locked
-		mnk_n_spin.editable = not client_locked
-		mnk_k_spin.editable = not client_locked
-	if preset_option != null:
-		preset_option.disabled = client_locked
-	# Owns the points-target spinbox's editable state (it also depends on the
-	# selected win mode), so run it after the lock flags above.
-	_refresh_win_rule_visibility()
-	# A connected game is always two people, so the opponent can't be changed.
-	if opponent_option != null:
-		opponent_option.disabled = multiplayer_enabled
-	%RestartButton.disabled = client_locked or run_active or teaching
-	%ResetScoresButton.disabled = client_locked or run_active or teaching
-	run_mode.update_run_button(in_lobby)

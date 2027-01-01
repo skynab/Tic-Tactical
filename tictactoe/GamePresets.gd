@@ -2,7 +2,7 @@ extends RefCounted
 class_name GamePresets
 
 # The ready-made games in the New Game dialog's Preset dropdown. Picking one
-# fills in the dialog's controls (see Main._on_preset_selected), and the player
+# fills in the dialog's controls (see NewGameDialog._on_preset_selected), and the player
 # can change anything from there. The opponent is never touched.
 #
 # Each entry:

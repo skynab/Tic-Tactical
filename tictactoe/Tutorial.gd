@@ -160,7 +160,7 @@ func stop() -> void:
 
 # The Classic preset against the Easy computer, with `changes`.
 func _classic(changes: Dictionary = {}) -> Dictionary:
-	var settings: Dictionary = main._preset_settings(GamePresets.LIST[0])
+	var settings: Dictionary = main.new_game._preset_settings(GamePresets.LIST[0])
 	settings.merge({"ai_level": Main.Opponent.EASY, "your_side": 1, "starter": 1})
 	settings.merge(changes, true)
 	return settings
@@ -193,8 +193,8 @@ func _on_next_pressed() -> void:
 		return
 	# Finished: straight into a real game, set up as Start Game would.
 	stop()
-	main._fill_dialog(_classic())
-	main._on_start_game_pressed()
+	main.new_game._fill_dialog(_classic())
+	main.new_game._on_start_game_pressed()
 
 # Whether a click on `index` isn't what's being asked for. O's reply always is.
 func blocks_cell(index: int) -> bool:

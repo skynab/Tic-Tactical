@@ -85,7 +85,7 @@ func _process(delta: float) -> void:
 		note.modulate.a = clampf(_left * 2.0, 0.0, 1.0)
 		if _left <= 0.0:
 			note.visible = false
-	elif not _waiting.is_empty() and not main.keyboard.is_dialog_open() and not main.run_mode.map_overlay.visible:
+	elif not _waiting.is_empty() and not main.keyboard.is_dialog_open() and not main.run_mode.between.map_overlay.visible:
 		_show_note(_waiting.pop_front())
 
 func _show_note(id: String) -> void:

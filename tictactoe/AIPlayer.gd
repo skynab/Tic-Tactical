@@ -169,7 +169,7 @@ const ITEM_PLAY_OUT_CELLS := 64
 
 # The item to use before moving, if any: `items` is id -> how many it holds.
 # Returns {} to keep them, or {"id", "index", "from", "dir"} as
-# RunController._play_item takes them. A Double Move also has "then", the
+# RunItems._play_item takes them. A Double Move also has "then", the
 # first of the two cells it had in mind.
 #
 # Each use is played out on a copy of the round, then judged by the best move

@@ -215,21 +215,21 @@ func _apply(on: bool) -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size = Vector2(0, 56 if on else 50)
 		button.add_theme_font_size_override("font_size", 17 if on else 19)
-	main.mp_lobby_edit.custom_minimum_size.x = 150 if on else 180
-	main.mp_toggle.custom_minimum_size.y = TOUCH_HEIGHT if on else 36
+	main.online.mp_lobby_edit.custom_minimum_size.x = 150 if on else 180
+	main.online.mp_toggle.custom_minimum_size.y = TOUCH_HEIGHT if on else 36
 	var box := main.get_node("ConfigDialog/ConfigScroll/ConfigBox/Columns")
 	box.vertical = on
 	# Tight enough that each number box stays on the line with its label.
-	main.mnk_row.add_theme_constant_override("h_separation", 3 if on else 8)
+	main.new_game.mnk_row.add_theme_constant_override("h_separation", 3 if on else 8)
 	box.get_node("Left/WinRuleRow").add_theme_constant_override("h_separation", 3 if on else 10)
-	main.win_mode_option.custom_minimum_size.x = 165 if on else 190
+	main.new_game.win_mode_option.custom_minimum_size.x = 165 if on else 190
 	box.get_node("Right/PatternGrid").add_theme_constant_override("h_separation", 4 if on else 12)
 	# Two tiles to a line, or one in the compact layout.
 	box.get_node("Left/TileGrid").columns = 4 if on else 8
-	main.lay_out_powers(on)
+	main.new_game.lay_out_powers(on)
 	# The map is always in the top right corner. On a phone the run bar runs
 	# along the top too, so it keeps clear of it.
-	_place_in_corner(main.run_mode.run_map_button, main, Control.PRESET_TOP_RIGHT)
+	_place_in_corner(main.run_mode.between.run_map_button, main, Control.PRESET_TOP_RIGHT)
 	var run_row: Control = main.run_mode.run_row
 	run_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if on else Control.SIZE_FILL
 	run_row.custom_minimum_size.x = COMPACT_SIZE.x - 2 * (2 * MARGIN + TOUCH_HEIGHT) if on else 0
@@ -267,16 +267,16 @@ func _place_rows() -> void:
 		_vbox().move_child(_rows[i], i)
 	if compact:
 		if big:
-			var online := [main.mp_toggle, main.get_node("%MPRow"), main.mp_status_label]
+			var online := [main.online.mp_toggle, main.get_node("%MPRow"), main.online.mp_status_label]
 			for i in range(online.size()):
 				_vbox().move_child(online[i], i)
 		return
-	run.run_build.reparent(_side_scroll, false)
-	var above := [main.get_node("%Title"), main.get_node("%ScoreContainer"), run.run_row, run.shapes_panel, run.items_row]
+	run.readout.run_build.reparent(_side_scroll, false)
+	var above := [main.get_node("%Title"), main.get_node("%ScoreContainer"), run.run_row, run.readout.shapes_panel, run.item_bar.items_row]
 	if big:
 		above.insert(3, main.get_node("%TurnIndicatorRow"))
 		above.insert(4, main.status_label)
-	var below := [main.mp_toggle, main.get_node("%MPRow"), main.mp_status_label, main.get_node("%ButtonRow")]
+	var below := [main.online.mp_toggle, main.get_node("%MPRow"), main.online.mp_status_label, main.get_node("%ButtonRow")]
 	for node in above + below:
 		node.reparent(_side, false)
 	_side.move_child(_side_scroll, above.size())
@@ -294,7 +294,7 @@ func sync_run() -> void:
 func _make_room(on: bool) -> void:
 	var row: Control = main.get_node("%ButtonRow")
 	var bar: Control = main.run_mode.run_row
-	var moved := [main.run_mode.rules_button, main.run_mode.info_button]
+	var moved := [main.run_mode.readout.rules_button, main.run_mode.readout.info_button]
 	for i in range(moved.size()):
 		var button: Button = moved[i]
 		if button.get_parent() != (row if on else bar):
@@ -441,7 +441,7 @@ func _place_side_arrows(under: bool) -> void:
 # player has said whether they want it.
 func _fold_build() -> void:
 	var run_mode: RunController = main.run_mode
-	var build: Control = run_mode.run_build
+	var build: Control = run_mode.readout.run_build
 	build_folded = false
 	if compact and run_mode.is_active() and run_mode.profile.run_info == "":
 		var vbox := _vbox()
@@ -453,7 +453,7 @@ func _fold_build() -> void:
 		var without := cell_size(room, main.grid_cols, main.grid_rows)
 		var with := cell_size(room - Vector2(0, height), main.grid_cols, main.grid_rows)
 		build_folded = with < maxf(MIN_TOUCH_CELL, without * MIN_CELL_SHARE)
-	run_mode.show_info(not build_folded)
+	run_mode.readout.show_info(not build_folded)
 
 # The largest square cell that fits a `cols` x `rows` board in `room`.
 # `narrow` of the columns are only NARROW of a cell wide.

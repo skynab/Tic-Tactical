@@ -157,7 +157,7 @@ func _hold(direction: String) -> void:
 func _press(button: JoyButton) -> bool:
 	var keyboard := main.keyboard
 	var run_mode := main.run_mode
-	var map_open: bool = run_mode.map_overlay.visible
+	var map_open: bool = run_mode.between.map_overlay.visible
 	if PAD.has(button):
 		_hold(PAD[button])
 		return true
@@ -169,11 +169,11 @@ func _press(button: JoyButton) -> bool:
 				return true
 			return false
 		JOY_BUTTON_B:
-			return keyboard.click(run_mode.map_close_button) if map_open else run_mode.put_item_away()
+			return keyboard.click(run_mode.between.map_close_button) if map_open else run_mode.item_bar.put_item_away()
 		JOY_BUTTON_BACK:
 			if map_open:
-				return keyboard.click(run_mode.map_close_button)
-			return keyboard.click(run_mode.run_map_button) or keyboard.click(main.help_button)
+				return keyboard.click(run_mode.between.map_close_button)
+			return keyboard.click(run_mode.between.run_map_button) or keyboard.click(main.help_button)
 	if map_open:
 		if button in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
 			keyboard.step("right" if button == JOY_BUTTON_RIGHT_SHOULDER else "left")
@@ -214,7 +214,7 @@ func _on_stick(event: InputEventJoypadMotion) -> bool:
 		_pushed[right] = direction
 		if not right:
 			_hold(direction)
-		elif not main.run_mode.map_overlay.visible:
+		elif not main.run_mode.between.map_overlay.visible:
 			main.keyboard.click(main._arrow_buttons()[direction])
 	return true
 

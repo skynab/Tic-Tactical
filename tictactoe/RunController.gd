@@ -4,10 +4,12 @@ extends Control
 # The roguelike run mode: everything a run adds on top of the board Main.gd
 # plays. A run is a ladder of rounds against the computer (RunState holds its
 # rules and progress). This script sets up each round on Main's board, applies
-# what the run changes while a round is played (relics, items, rivals, boss
-# rules), and runs everything between rounds: the result screen, rewards, the
-# map and its shops, events and rests, and the Start Run screen and the saved
-# profile.
+# what the run changes while a round is played (relics, rivals, boss rules), and
+# has the Start Run screen, the result screen, saving a run and the profile.
+#
+# Three helpers of its own have the rest: RunItems (`item_bar`) the items,
+# RunReadout (`readout`) what's in force and what each side scores, and
+# BetweenFights (`between`) the rewards, the map and its stops.
 #
 # It sits on the RunMode node in Main.tscn, which holds the run's dialogs and
 # the map overlay. The run bar, build readout and item bar stay in Main's
@@ -53,6 +55,12 @@ var run_abandon_dialog: ConfirmationDialog
 # On a finished daily run's result.
 var run_copy_button: Button
 
+# The rest of the run mode: what's in force and what scores, the items, and the
+# screens between fights.
+var readout: RunReadout
+var item_bar: RunItems
+var between: BetweenFights
+
 # ---- Progress between runs ----
 # Your saved profile: unlocks, difficulty tiers, bests (see Profile.gd).
 var profile: Profile
@@ -63,7 +71,6 @@ var run_tier_text: Label
 var character_portrait: RunIcon
 # The rival or boss in the run bar, and in the announcement as a round starts.
 var run_portrait: RunIcon
-var threat_portraits: HBoxContainer
 var run_daily_check: CheckBox
 var run_profile_label: Label
 var run_unlocks_label: Label
@@ -72,7 +79,7 @@ var run_unlocks_label: Label
 var _run_recorded := false
 var _run_record_text := ""
 
-# ---- Run build: per-side shapes, relics, items, rewards ----
+# ---- Run build: per-side shapes and relics ----
 # During a run each side scores its own shapes: {1: config, 2: config}, each
 # a GameLogic.build_patterns config. Empty in free play, where both sides
 # share Main's `pattern_config`. Main's _rebuild_patterns reads it.
@@ -82,16 +89,8 @@ var computer_target := 0
 # Extra placements the player still has this turn, from First Strike or the
 # Double Move item. Spent one per placement; dropped when the turn ends.
 var _extra_placements := 0
-# True once the item bar has had an item in it this round.
-var _bar_kept := false
-# The item waiting for the player to pick a mark, or "".
-var _targeting_item := ""
-# Swap's first pick (one of your marks) while it waits for the second, or -1.
-var _swap_from := -1
 # The players whose first mark the Anchor relic has bolted this round.
 var _anchored: Dictionary = {}
-# What each side has left of the items free play hands out (see Main.powers).
-var _free_items: Dictionary = {1: {}, 2: {}}
 # True until whoever goes second has had the two-mark first turn that First Strike
 # gives them.
 var _strike_due := false
@@ -105,37 +104,7 @@ var _compass_used := false
 var _second_wind := 0
 # Bolts the Riveter has left this round.
 var _rivets_left := 0
-# The cell a Nudge has picked, waiting for an arrow to slide its row or
-# column, or -1.
-var _nudge_cell := -1
-# True while the reward screen is up, so taking or skipping happens once.
-var _reward_open := false
-var run_build: VBoxContainer
-var run_chips: HFlowContainer
-var rules_button: Button
-var info_button: Button
-var rules_dialog: AcceptDialog
-var rules_box: VBoxContainer
-var items_row: HFlowContainer
-var reward_dialog: AcceptDialog
-var reward_intro_label: Label
-var reward_cards: BoxContainer
-# What's next, under the cards: icons, with the rest behind a Details button.
-var reward_next: PanelContainer
-var reward_details: Label
 const PatternIconScript = preload("res://PatternIcon.gd")
-
-# ---- What each side scores ----
-# A panel that stays up all round: a row of diagrams for you and one for the
-# computer. A warning screen also points out the computer's extra shapes (see
-# RunState.computer_extra_shapes) when the round first starts.
-var shapes_panel: PanelContainer
-var you_shapes: HFlowContainer
-var cpu_shapes: HFlowContainer
-var threat_dialog: AcceptDialog
-var threat_dialog_text: Label
-var threat_dialog_shapes: HFlowContainer
-var threat_dialog_rule: Label
 
 # ---- Terrain ----
 # The terrain the next New Game should lay down, rolled for each run round.
@@ -174,34 +143,6 @@ var _wildfire_rng := RandomNumberGenerator.new()
 var _closing_countdown := 0
 var _closing_rng := RandomNumberGenerator.new()
 const DIRECTION_ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
-# Height of an item button, and so of the item bar.
-const ITEM_BUTTON_HEIGHT := 40
-
-# ---- The map, and its shops, events and rests ----
-var map_overlay: Control
-var map_hint: Label
-var map_road: Control
-var map_legend: HFlowContainer
-var map_close_button: Button
-var run_map_button: Button
-const MapIconScript = preload("res://MapIcon.gd")
-# Height between one stop on the road and the next, and the height the map
-# screen needs besides the road (title, hint, legend, button, margins).
-const MAP_STEP_MIN := 54.0
-const MAP_STEP_MAX := 90.0
-const MAP_CHROME := 205.0
-const MAP_CHROME_COMPACT := 290.0
-# True while the map is waiting for you to pick where to go.
-var _choosing := false
-# The shop / event / rest screen, and what it's showing.
-var node_dialog: AcceptDialog
-var node_text: Label
-var node_options: VBoxContainer
-var _node_open := false
-var _node_kind := ""
-var _event_id := ""
-# True once an event or rest choice has been made, so it can't be made twice.
-var _node_done := false
 
 # Wire up the run's controls. Called from Main's _ready once Main has wired
 # its own, so the board exists before anything here touches it.
@@ -264,78 +205,14 @@ func setup(board_owner: Main) -> void:
 	run_abandon_dialog = $RunAbandonDialog
 	run_abandon_dialog.confirmed.connect(end_run)
 
-	# The run's build readout and item bar (in Main's layout), and the reward
-	# screen.
-	run_build = main.get_node("VBox/RunBuild")
-	run_chips = main.get_node("VBox/RunBuild/RunChips")
 	run_rule_label = main.get_node("VBox/RunRow/RunRuleLabel")
-	rules_button = main.get_node("VBox/RunRow/RunRulesButton")
-	rules_button.pressed.connect(_show_rules)
-	info_button = main.get_node("VBox/RunRow/RunInfoButton")
-	info_button.pressed.connect(_on_info_pressed)
-	rules_dialog = $RulesDialog
-	$RulesDialog/RulesScroll.add_child(TouchScroll.new())
-	rules_box = $RulesDialog/RulesScroll/RulesBox
-	shapes_panel = main.get_node("VBox/RunShapes")
-	you_shapes = main.get_node("VBox/RunShapes/Sides/YouRow/Shapes")
-	cpu_shapes = main.get_node("VBox/RunShapes/Sides/CpuRow/Shapes")
-	var shapes_style := StyleBoxFlat.new()
-	shapes_style.bg_color = Color(0.15, 0.15, 0.2)
-	shapes_style.border_color = Color(0.34, 0.34, 0.44)
-	shapes_style.set_border_width_all(1)
-	shapes_style.set_corner_radius_all(10)
-	shapes_panel.add_theme_stylebox_override("panel", shapes_style)
-	shapes_panel.gui_input.connect(_on_shapes_panel_input)
-	shapes_panel.tooltip_text = "Click for the names and rules"
-	threat_dialog = $ThreatDialog
-	threat_dialog_text = $ThreatDialog/ThreatDialogBox/ThreatDialogText
-	threat_dialog_shapes = $ThreatDialog/ThreatDialogBox/ThreatDialogShapes
-	threat_dialog_rule = $ThreatDialog/ThreatDialogBox/ThreatDialogRule
-	threat_portraits = HBoxContainer.new()
-	threat_portraits.alignment = BoxContainer.ALIGNMENT_CENTER
-	threat_portraits.add_theme_constant_override("separation", 16)
-	$ThreatDialog/ThreatDialogBox.add_child(threat_portraits)
-	$ThreatDialog/ThreatDialogBox.move_child(threat_portraits, 0)
-	items_row = main.get_node("VBox/ItemsRow")
-	reward_dialog = $RewardDialog
-	reward_intro_label = $RewardDialog/RewardBox/RewardIntroLabel
-	reward_cards = $RewardDialog/RewardBox/RewardCards
-	reward_intro_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	reward_intro_label.add_theme_color_override("font_color", COIN_COLOR)
-	reward_next = PanelContainer.new()
-	reward_next.name = "RewardNext"
-	$RewardDialog/RewardBox.add_child(reward_next)
-	# The dialog's own button is Skip; closing it skips too, so the run can't
-	# get stuck behind a dismissed reward screen.
-	_let_scroll(reward_dialog, $RewardDialog/RewardBox)
-	reward_dialog.confirmed.connect(_skip_reward)
-	reward_dialog.canceled.connect(_skip_reward)
 
-	# The map and its stops.
-	map_overlay = $MapOverlay
-	map_hint = $MapOverlay/MapCenter/MapPanel/MapBox/MapHint
-	map_road = $MapOverlay/MapCenter/MapPanel/MapBox/MapRoad
-	map_road.stop_pressed.connect(_on_map_node_pressed)
-	map_legend = $MapOverlay/MapCenter/MapPanel/MapBox/MapLegend
-	map_close_button = $MapOverlay/MapCenter/MapPanel/MapBox/MapCloseButton
-	map_close_button.pressed.connect(_on_map_closed)
-	# A solid panel, so the game behind doesn't show through the road.
-	var map_style := StyleBoxFlat.new()
-	map_style.bg_color = Color(0.11, 0.11, 0.15)
-	map_style.border_color = Color(0.34, 0.34, 0.44)
-	map_style.set_border_width_all(1)
-	map_style.set_corner_radius_all(12)
-	map_style.set_content_margin_all(18)
-	$MapOverlay/MapCenter/MapPanel.add_theme_stylebox_override("panel", map_style)
-	run_map_button = main.get_node("VBox/RunRow/RunMapButton")
-	run_map_button.pressed.connect(_show_map.bind(false))
-	node_dialog = $NodeDialog
-	node_text = $NodeDialog/NodeBox/NodeTextLabel
-	node_options = $NodeDialog/NodeBox/NodeOptions
-	# Leaving (the dialog's button, or closing it) moves on down the road.
-	_let_scroll(node_dialog, $NodeDialog/NodeBox)
-	node_dialog.confirmed.connect(_on_node_left)
-	node_dialog.canceled.connect(_on_node_left)
+	readout = RunReadout.new()
+	item_bar = RunItems.new()
+	between = BetweenFights.new()
+	for part in [readout, item_bar, between]:
+		add_child(part)
+		part.setup(self)
 
 # Put `box`, all there is in `dialog`, in a scroll box of its own, for when it's
 # taller than the screen (see ScreenLayout._fit_scroll).
@@ -349,7 +226,7 @@ func _let_scroll(dialog: AcceptDialog, box: Control) -> void:
 
 # True when a run is on one of the screens between its fights.
 func is_between_fights() -> bool:
-	return _reward_open or _choosing or _node_open
+	return between._reward_open or between._choosing or between._node_open
 
 func is_active() -> bool:
 	return run != null
@@ -366,18 +243,18 @@ func is_active() -> bool:
 # target, an extra placement, the rivals' and boss rules' counters). Called
 # from Main's New Game; a run round then sets up its own right after.
 func reset_round_state() -> void:
-	_bar_kept = false
-	_targeting_item = ""
-	_swap_from = -1
-	_nudge_cell = -1
-	_ai_plan = -1
+	item_bar._bar_kept = false
+	item_bar._targeting_item = ""
+	item_bar._swap_from = -1
+	item_bar._nudge_cell = -1
+	item_bar._ai_plan = -1
 	_anchored = {}
 	# Free play's powers, the same for both sides.
 	var each: Dictionary = {}
 	for id in main.powers:
 		if RunState.ITEMS.has(id):
 			each[id] = int(main.powers[id])
-	_free_items = {1: each.duplicate(), 2: each.duplicate()}
+	item_bar._free_items = {1: each.duplicate(), 2: each.duplicate()}
 	_strike_due = run == null and main.powers.has("first_strike")
 	_extra_placements = 1 if _strike_due else 0
 	_last_placement = -1
@@ -411,9 +288,9 @@ func apply_curses(patterns: Array) -> Array:
 # A click on the board, before Main treats it as a placement. Returns true
 # when the run took it instead: an item waiting for its target.
 func take_click(index: int) -> bool:
-	if _targeting_item == "":
+	if item_bar._targeting_item == "":
 		return false
-	_use_targeted_item(index)
+	item_bar._use_targeted_item(index)
 	return true
 
 # A click on a cell that already holds a mark. Under fog that mark may be
@@ -440,7 +317,7 @@ func note_placement(index: int, player: int) -> void:
 # The cell a Nudge has picked, while it waits for its arrow, or -1. Main
 # turns the arrows on for it and previews just that row or column.
 func nudge_cell() -> int:
-	return _nudge_cell if _targeting_item != "" and _aim_of(_targeting_item) == "cell" else -1
+	return item_bar._nudge_cell if item_bar._targeting_item != "" and item_bar._aim_of(item_bar._targeting_item) == "cell" else -1
 
 # An arrow press, before Main treats it as one. Returns true when the run
 # took it instead: a Nudge with its cell picked slides just that row or
@@ -450,8 +327,8 @@ func take_shift(direction: String) -> bool:
 	var cell := nudge_cell()
 	if cell < 0:
 		return false
-	if _can_use_items():
-		_play_item("nudge", cell, -1, direction)
+	if item_bar._can_use_items():
+		item_bar._play_item("nudge", cell, -1, direction)
 	return true
 
 # A mark has just gone down on `index` (and any trap there has gone off).
@@ -583,7 +460,7 @@ func _why_unpaid(mover: int, pattern: Dictionary, owned: Dictionary) -> String:
 func on_turn_passed() -> bool:
 	# Extra placements are for the turn they were granted in.
 	_extra_placements = 0
-	_cancel_targeting()
+	item_bar._cancel_targeting()
 	# First Strike in free play: the second side's first turn is a double one too.
 	if _strike_due and main.current_player != main.first_player:
 		_strike_due = false
@@ -644,12 +521,12 @@ func on_turn_passed() -> bool:
 func on_turn_skipped() -> void:
 	_extra_placements = 0
 	_ai_extra = 0
-	_cancel_targeting()
+	item_bar._cancel_targeting()
 
 # An arrow press by `player`. It cancels an item waiting for a target, and
 # leaves the Mirror no placement of yours to answer.
 func on_shift(player: int) -> void:
-	_cancel_targeting()
+	item_bar._cancel_targeting()
 	if player == RunState.PLAYER:
 		_last_placement = -1
 
@@ -699,9 +576,9 @@ func ai_steal(index: int) -> void:
 # is waiting on something: a target for an item, or more than one mark this
 # turn. "" when it's an ordinary turn.
 func turn_prompt(pname: String) -> String:
-	if _targeting_item != "":
-		var item_name: String = RunState.ITEMS[_targeting_item]["name"]
-		return Lang.t("%s: %s (press %s again to cancel)", [item_name, _aim_prompt(), item_name])
+	if item_bar._targeting_item != "":
+		var item_name: String = RunState.ITEMS[item_bar._targeting_item]["name"]
+		return Lang.t("%s: %s (press %s again to cancel)", [item_name, item_bar._aim_prompt(), item_name])
 	if _extra_placements > 0:
 		return Lang.t("%s's turn: place %d marks", [pname, _extra_placements + 1])
 	return ""
@@ -716,7 +593,7 @@ func sync_to_board() -> void:
 # item or extra placement, and lift the fog so the whole board can be seen.
 func on_round_ending() -> void:
 	_extra_placements = 0
-	_cancel_targeting()
+	item_bar._cancel_targeting()
 	_apply_fog()
 
 # The Start Run / Abandon Run button. Main calls this along with its own
@@ -788,7 +665,7 @@ func _raise_wall(cell: int, note: String) -> void:
 	main.cells[cell].set_tile(GameLogic.TILE_WALL, String(GameLogic.TILE_TEXT[GameLogic.TILE_WALL]))
 	main.board_fx.play_wall(cell, old_tile)
 	main.bonus_armed.erase(cell)
-	_fill_chips()
+	readout._fill_chips()
 	main.win_patterns = GameLogic.drop_blocked(main.win_patterns, main.tiles)
 	main._refresh_bonus_icons()
 	main._pending_notes.append(note)
@@ -811,7 +688,7 @@ func _ignite(from: Array, note: String) -> void:
 	main._refresh_cells()
 	main._refresh_bonus_icons()
 	main.board_fx.play_ignite(cell)
-	_fill_chips()
+	readout._fill_chips()
 	note = Lang.t(note)
 	main.last_score_note = note if main.last_score_note == "" else "%s, %s" % [main.last_score_note, note]
 
@@ -833,7 +710,7 @@ func _bolt(cell: int) -> void:
 	if int(main.board[cell]) != 0:
 		main.cells[cell].set_mark(int(main.board[cell]))
 	main.board_fx.play_pin(cell)
-	_fill_chips()
+	readout._fill_chips()
 
 func _roll_quake_dir() -> String:
 	return GameLogic.SHIFT_DIRECTIONS[_quake_rng.randi_range(0, GameLogic.SHIFT_DIRECTIONS.size() - 1)]
@@ -1025,7 +902,7 @@ func start_run(seed_value: int = 0, options: Dictionary = {}) -> void:
 	profile.record_start()
 	profile.save()
 	_start_run_round()
-	main._update_mp_ui()
+	main.online._update_mp_ui()
 
 # ---- Saving a run in progress ----
 #
@@ -1054,7 +931,7 @@ func _save_run(screen: String) -> void:
 		return
 	var data := {"run": run.to_save(), "screen": screen}
 	if screen == "node":
-		data["node_done"] = _node_done
+		data["node_done"] = between._node_done
 	if screen == "board":
 		data["round"] = {}
 		for field in SAVED_ROUND:
@@ -1089,20 +966,20 @@ func resume_run() -> bool:
 	if screen == "board":
 		_restore_board(data)
 	_resuming = false
-	main._update_mp_ui()
+	main.online._update_mp_ui()
 	match screen:
 		"board":
 			main._maybe_schedule_ai()
 		"rewards":
-			_show_rewards(run.in_elite and run.picks_left == 1)
+			between._show_rewards(run.in_elite and run.picks_left == 1)
 		"map":
-			_show_map(true)
+			between._show_map(true)
 		"node":
 			if bool(data.get("node_done", false)):
-				_node_open = true
-				_on_node_left()
+				between._node_open = true
+				between._on_node_left()
 			else:
-				_enter_node(run.current_node())
+				between._enter_node(run.current_node())
 		_:
 			if run.is_over() or not run.offers.is_empty():
 				_show_run_result(_run_token)
@@ -1169,7 +1046,7 @@ func _record_finished_run() -> void:
 # special about it if this is the first go at it.
 func _start_run_round(announce: bool = true) -> void:
 	_run_result_open = false
-	_reward_open = false
+	between._reward_open = false
 	var spec: Dictionary = run.current_round()
 	var round_seed: int = run.round_seed()
 	main.rng.seed = round_seed
@@ -1230,7 +1107,7 @@ func _start_run_round(announce: bool = true) -> void:
 	main.layout.queue_fit()
 	# A replay is the same fight, so it isn't announced again.
 	if announce and (run.attempt == 0 or run.in_elite):
-		_show_threats()
+		readout._show_threats()
 	_save_run("board")
 
 # Leave the run (finished or abandoned) and go back to free play with the
@@ -1242,20 +1119,20 @@ func end_run() -> void:
 	profile.clear_run()
 	_run_token += 1
 	_run_result_open = false
-	_reward_open = false
+	between._reward_open = false
 	if run_result_dialog != null and run_result_dialog.visible:
 		run_result_dialog.hide()
-	if reward_dialog != null and reward_dialog.visible:
-		reward_dialog.hide()
-	for dialog in [threat_dialog, rules_dialog]:
+	if between.reward_dialog != null and between.reward_dialog.visible:
+		between.reward_dialog.hide()
+	for dialog in [readout.threat_dialog, readout.rules_dialog]:
 		if dialog != null and dialog.visible:
 			dialog.hide()
-	_choosing = false
-	_node_open = false
-	if map_overlay != null:
-		map_overlay.visible = false
-	if node_dialog != null and node_dialog.visible:
-		node_dialog.hide()
+	between._choosing = false
+	between._node_open = false
+	if between.map_overlay != null:
+		between.map_overlay.visible = false
+	if between.node_dialog != null and between.node_dialog.visible:
+		between.node_dialog.hide()
 	# Back to both sides sharing the free-play shapes, with no twists.
 	round_shape_configs = {}
 	computer_target = 0
@@ -1270,7 +1147,7 @@ func end_run() -> void:
 	if not restore.is_empty():
 		main._apply_settings(restore)
 	update_run_ui()
-	main._update_mp_ui()
+	main.online._update_mp_ui()
 	main.layout.queue_fit()
 
 # ---- Round results ----
@@ -1303,11 +1180,11 @@ func on_round_over(winner: int) -> void:
 func _show_run_result(token: int) -> void:
 	if token != _run_token or run == null:
 		return
-	threat_dialog.hide()
-	rules_dialog.hide()
+	readout.threat_dialog.hide()
+	readout.rules_dialog.hide()
 	# A round or elite won mid-run goes straight to choosing a reward.
 	if run.last_outcome in [RunState.ROUND_WON, RunState.ELITE_WON] and not run.offers.is_empty():
-		_show_rewards()
+		between._show_rewards()
 		return
 	var played: Dictionary = run.last_round()
 	var hearts := "♥ %d/%d" % [run.hearts, run.max_hearts]
@@ -1392,470 +1269,7 @@ func _hearts_text(n: int) -> String:
 func _last_damage() -> int:
 	return run.damage_for(int(main.round_points.get(2, 0)) - int(main.round_points.get(1, 0)))
 
-# The next fight on the road (not an elite).
-func _next_fight_spec() -> Dictionary:
-	return run.round_spec(mini(run.round_index, run.round_count() - 1))
-
-# ---- Rewards ----
-
-# The "choose a reward" screen after a round won: one card per offer, each
-# with a Take button. The dialog's own button skips.
-func _show_rewards(again: bool = false) -> void:
-	var next := _next_fight_spec()
-	if again:
-		reward_dialog.title = "Choose one more"
-	elif run.in_elite:
-		reward_dialog.title = "Elite beaten! Choose two rewards"
-	else:
-		reward_dialog.title = "Round won! Choose a reward"
-	# Just what the win paid; the cards and icons say the rest.
-	var paid: Array = []
-	if run.last_coins > 0 and not again:
-		paid.append(Lang.t("+%d coin%s · you have %d", [run.last_coins, "" if run.last_coins == 1 else "s", run.coins]))
-	if not again:
-		paid.append_array(run.last_perks)
-	reward_intro_label.text = "\n".join(paid.map(func(line): return Lang.t(line)))
-	reward_intro_label.visible = not paid.is_empty()
-	for child in reward_cards.get_children():
-		reward_cards.remove_child(child)
-		child.queue_free()
-	# Side by side, or stacked on a phone.
-	reward_cards.vertical = main.layout.compact
-	for i in range(run.offers.size()):
-		reward_cards.add_child(_make_reward_card(i, run.offers[i], next))
-	_show_next(next)
-	_reward_open = true
-	_save_run("rewards")
-	main.layout.popup(reward_dialog)
-	# Enter shouldn't skip the reward by accident, so start on the first one.
-	if reward_cards.get_child_count() > 0:
-		reward_cards.get_child(0).find_children("*", "Button", true, false)[0].grab_focus()
-
-const COIN_COLOR := Color(1.0, 0.85, 0.35)
-const DIM_COLOR := Color(0.75, 0.75, 0.82)
-
-# The next fight at a glance: the board and the computer in a line, what each
-# side scores as diagrams, and a chip for each kind of tile and any twist.
-# Details has it all in words.
-func _show_next(next: Dictionary) -> void:
-	next = run._tuned(next)
-	for child in reward_next.get_children():
-		reward_next.remove_child(child)
-		child.queue_free()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.13, 0.13, 0.17)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(10)
-	reward_next.add_theme_stylebox_override("panel", style)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	reward_next.add_child(box)
-
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	if next.has("icon"):
-		head.add_child(RunIcon.make(String(next["icon"]), 32))
-	var title := _small_label(Lang.t("Next: %s (%d of %d)", [next["name"], run.round_number(), run.round_count()]), 18, Color.WHITE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head.add_child(title)
-	var more := Button.new()
-	more.name = "RewardDetails"
-	more.text = "Details"
-	more.toggle_mode = true
-	more.add_theme_font_size_override("font_size", main.layout.text_px(16))
-	more.custom_minimum_size = Vector2(84, ScreenLayout.TOUCH_HEIGHT if main.layout.compact else 34)
-	head.add_child(more)
-	var goal := Lang.t("first to %d", next["target"]) if RunState.computer_target(next) == int(next["target"]) \
-		else Lang.t("you need %d, CPU %d", [next["target"], RunState.computer_target(next)])
-	box.add_child(_small_label(Lang.t("%dx%d · %d in a row · %s · %s computer", [next["cols"], next["rows"], next["k"],
-		goal, AIPlayer.NAMES.get(int(next["ai"]), "?")]), 16, DIM_COLOR))
-
-	for side in [["You", Main.CellScript.color_x, run.player_shape_config(next), run.player_arrows(next)],
-			["CPU", Main.CellScript.color_o, run.computer_shape_config(next), run.enemy_arrows(next)]]:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		box.add_child(row)
-		var who := _small_label(side[0], 16, side[1])
-		who.custom_minimum_size.x = CAPTION_WIDTH
-		row.add_child(who)
-		var arrows := _small_label("▲ %d" % side[3], 16, side[1])
-		arrows.tooltip_text = "Arrow uses"
-		arrows.mouse_filter = Control.MOUSE_FILTER_PASS
-		row.add_child(arrows)
-		var shapes := HFlowContainer.new()
-		shapes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		shapes.add_theme_constant_override("h_separation", 10)
-		row.add_child(shapes)
-		_fill_shapes(shapes, _shape_points(side[2]), 24, 15, side[0] == "CPU", false)
-
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 6)
-	chips.add_theme_constant_override("v_separation", 6)
-	var tiles := RunState.terrain_counts(next)
-	for kind in tiles:
-		chips.add_child(_tile_chip(kind, int(tiles[kind])))
-	var twist := run.rival_for(next)
-	var rule := run.boss_rule_for(next)
-	if twist != "":
-		chips.add_child(_make_chip(_rule_entry("Rival", twist, RunState.RIVALS[twist])))
-	elif String(next.get("rival", "")) == "random":
-		chips.add_child(_make_chip({"group": "Rival", "name": "Rival: ?", "text": "Depends on the road you take."}))
-	if rule != "":
-		chips.add_child(_make_chip(_rule_entry("Boss rule", rule, RunState.BOSS_RULES[rule])))
-	if chips.get_child_count() > 0:
-		box.add_child(chips)
-
-	reward_details = _small_label(run.describe(next), 16, DIM_COLOR)
-	reward_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	reward_details.custom_minimum_size.x = 440
-	reward_details.visible = false
-	box.add_child(reward_details)
-	more.toggled.connect(func(on: bool):
-		reward_details.visible = on
-		main.layout.refit(reward_dialog))
-
-func _small_label(text: String, px: int, color: Color) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", main.layout.text_px(px))
-	label.add_theme_color_override("font_color", color)
-	return label
-
-# A tile as it looks on the board, and how many there'll be.
-func _tile_chip(kind: String, count: int) -> Control:
-	var look: Dictionary = Main.CellScript.TILE_LOOKS.get(kind, {"bg": Color(0, 0, 0, 0), "border": Color(0.34, 0.34, 0.42)})
-	var chip := HBoxContainer.new()
-	chip.tooltip_text = Lang.t("%s: %s", [GameLogic.TILE_NAMES[kind], GameLogic.TILE_TEXT[kind]])
-	var swatch := Panel.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = look["bg"]
-	style.border_color = look["border"]
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(5)
-	swatch.add_theme_stylebox_override("panel", style)
-	swatch.custom_minimum_size = Vector2(24, 24)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip.add_child(swatch)
-	var label := _small_label(Lang.t("%s ×%d", [GameLogic.TILE_NAMES[kind], count]), 16, DIM_COLOR)
-	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	chip.add_child(label)
-	return chip
-
-# One reward card: a diagram for shape rewards, the headline, what it does,
-# and a Take button. On a phone it's a row, with the button on the right.
-func _make_reward_card(index: int, reward: Dictionary, next: Dictionary) -> Control:
-	var panel := PanelContainer.new()
-	var row: bool = main.layout.compact
-	panel.custom_minimum_size = Vector2(ScreenLayout.COMPACT_CONTENT if row else 180, 0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.17, 0.17, 0.22)
-	style.border_color = Color(0.36, 0.36, 0.46)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(10)
-	panel.add_theme_stylebox_override("panel", style)
-	var box := BoxContainer.new()
-	box.vertical = not row
-	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
-
-	box.add_child(_reward_picture(reward, 52, row))
-
-	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	words.add_theme_constant_override("separation", 2 if row else 8)
-	box.add_child(words)
-
-	var title := Label.new()
-	title.text = RunState.reward_title(reward)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if row else HORIZONTAL_ALIGNMENT_CENTER
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.custom_minimum_size = Vector2(160 if row else 205, 0)
-	title.add_theme_font_size_override("font_size", main.layout.text_px(18))
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
-	words.add_child(title)
-
-	var desc := Label.new()
-	desc.text = run.reward_text(reward, next)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(160 if row else 205, 0)
-	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc.add_theme_font_size_override("font_size", main.layout.text_px(16))
-	words.add_child(desc)
-
-	var take := Button.new()
-	take.text = "Take"
-	take.add_theme_font_size_override("font_size", main.layout.text_px(18))
-	if row:
-		take.custom_minimum_size = Vector2(76, 0)
-	take.pressed.connect(_take_reward.bind(index))
-	box.add_child(take)
-	return panel
-
-# What a reward looks like: a shape's diagram, or the picture of a relic, item,
-# curse or heart. A bargain is all three of its parts, smaller, one above the
-# other if `stacked`.
-func _reward_picture(reward: Dictionary, px: int, stacked := false) -> Control:
-	var kind := String(reward.get("kind", ""))
-	if Main.PATTERN_DIAGRAMS.has(kind):
-		var icon := Control.new()
-		icon.set_script(PatternIconScript)
-		icon.custom_minimum_size = Vector2(px, px)
-		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
-		return icon
-	if String(reward["type"]) == "bargain":
-		var parts := BoxContainer.new()
-		parts.vertical = stacked
-		parts.alignment = BoxContainer.ALIGNMENT_CENTER
-		parts.custom_minimum_size.x = px if stacked else 0
-		parts.add_theme_constant_override("separation", 8)
-		for part in reward["rewards"] + [{"type": "cleanse", "curse": reward["curse"]}]:
-			parts.add_child(_reward_picture(part, int(px * 0.7)))
-		return parts
-	return RunIcon.make(String(reward.get("id", reward.get("curse", "heart"))), px)
-
-func _take_reward(index: int) -> void:
-	if not _reward_open or run == null:
-		return
-	run.take_offer(index)
-	update_run_ui()
-	# After an elite there's a second pick to make.
-	if not run.offers.is_empty():
-		_show_rewards(true)
-		return
-	_reward_open = false
-	reward_dialog.hide()
-	_after_rewards()
-
-func _skip_reward() -> void:
-	if not _reward_open or run == null:
-		return
-	_reward_open = false
-	run.skip_offers()
-	# The dialog's own button already closes it; this covers being called
-	# any other way, so it can't linger over the next screen.
-	if reward_dialog.visible:
-		reward_dialog.hide()
-	_after_rewards()
-
-# Rewards settled: after an elite, on to the next fight; after a round, to
-# the fork in the road.
-func _after_rewards() -> void:
-	if run.in_elite:
-		run.finish_node()
-		_start_run_round()
-	elif run.at_fork():
-		_show_map(true)
-	else:
-		_start_run_round()
-
-# ---- The map ----
-
-# Show the road: every fight and fork, where you've been, and (when
-# `choosing`) the stops you can pick now. Opened by the Map button just to
-# look, in which case it can be closed.
-func _show_map(choosing: bool) -> void:
-	if run == null:
-		return
-	_choosing = choosing
-	if choosing:
-		_save_run("map")
-	map_hint.text = "Where you've been, and what's ahead."
-	if choosing and run.round_number() == run.round_count():
-		map_hint.text = "One last stop before the boss."
-	elif choosing:
-		map_hint.text = Lang.t("Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after.", [
-			run.round_number(), run.current_round()["name"]])
-	map_close_button.visible = not choosing
-	_build_map()
-	map_overlay.visible = true
-
-func _on_map_closed() -> void:
-	if _choosing:
-		return
-	map_overlay.visible = false
-
-# Lay out the road (see MapRoad) as tall as the screen has room for, and the
-# legend that says what each picture means.
-func _build_map() -> void:
-	var compact: bool = main.layout.compact
-	_clear(map_legend)
-	# The fights have their rival's or boss's face on them, so the legend does too.
-	var faces := {"boss": run.boss_icon()}
-	for step_ahead in run.map:
-		if step_ahead.has("rivals"):
-			faces["rival"] = step_ahead["rivals"][0]
-	for entry in [["fight", "Fight"], ["rival", "Rival"], ["elite", "Elite"], ["shop", "Shop"], ["event", "Event"],
-			["rest", "Rest"], ["boss", "Boss"]]:
-		var pair := HBoxContainer.new()
-		pair.add_theme_constant_override("separation", 6)
-		var icon := Button.new()
-		icon.set_script(MapIconScript)
-		icon.portrait = String(faces.get(entry[0], ""))
-		icon.setup("fight" if entry[0] == "rival" else entry[0], "ahead", 24 if icon.portrait != "" else 20, "", true)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pair.add_child(icon)
-		var label := Label.new()
-		label.text = entry[1]
-		label.add_theme_font_size_override("font_size", main.layout.text_px(16))
-		label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.82))
-		pair.add_child(label)
-		map_legend.add_child(pair)
-	var room := main.get_viewport_rect().size.y - (MAP_CHROME_COMPACT if compact else MAP_CHROME)
-	var step := clampf(room / run.map.size(), MAP_STEP_MIN, MAP_STEP_MAX)
-	map_road.setup(run, _choosing, int(minf(step - 18, 60)), step, main.layout.text_px(16))
-
-# You picked stop `index` at the fork.
-func _on_map_node_pressed(index: int) -> void:
-	if not _choosing or run == null:
-		return
-	_choosing = false
-	map_overlay.visible = false
-	_enter_node(run.choose_node(index))
-
-# Arrive at a stop: open its screen, or start its fight.
-func _enter_node(node: Dictionary) -> void:
-	match String(node.get("type", "")):
-		"elite":
-			_start_run_round()
-		"shop":
-			_open_shop()
-		"event":
-			_open_event(String(node["event"]))
-		"rest":
-			_open_rest()
-		_:
-			_start_run_round()
-
-# ---- Shops, events, rests ----
-
-# Put the stop screen up (or refresh it if it's already up) with a title,
-# some text, and no options yet; options are added with _add_node_option.
-func _open_node(kind: String, title: String, text: String, leave_text: String) -> void:
-	_node_kind = kind
-	node_dialog.title = title
-	node_text.text = text
-	node_dialog.ok_button_text = leave_text
-	for child in node_options.get_children():
-		node_options.remove_child(child)
-		child.queue_free()
-
-func _show_node() -> void:
-	_node_open = true
-	_save_run("node")
-	if node_dialog.visible:
-		main.layout.refit(node_dialog)
-	else:
-		main.layout.popup(node_dialog)
-
-# One row on the stop screen: a picture if there is one, a headline, a line of
-# detail, and a button.
-func _add_node_option(headline: String, detail: String, button_text: String, enabled: bool, on_press: Callable, picture: Control = null) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var words_width := 340 if main.layout.compact else 480
-	if picture != null:
-		words_width -= 56
-		picture.modulate.a = 1.0 if enabled else 0.45
-		row.add_child(picture)
-	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var head := Label.new()
-	head.text = headline
-	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head.custom_minimum_size = Vector2(words_width, 0)
-	head.add_theme_font_size_override("font_size", main.layout.text_px(18))
-	head.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if enabled else Color(0.55, 0.55, 0.6))
-	words.add_child(head)
-	if detail != "":
-		var body := Label.new()
-		body.text = detail
-		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(words_width, 0)
-		body.add_theme_font_size_override("font_size", main.layout.text_px(16))
-		body.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
-		words.add_child(body)
-	row.add_child(words)
-	var b := Button.new()
-	b.text = button_text
-	b.custom_minimum_size = Vector2(96, 34)
-	b.disabled = not enabled
-	b.pressed.connect(on_press)
-	row.add_child(b)
-	node_options.add_child(row)
-
-func _open_shop() -> void:
-	_node_done = false
-	_open_node("shop", "Shop", Lang.t("You have %d coins. Everything's one of a kind.", run.coins), "Leave")
-	var next := _next_fight_spec()
-	for i in range(run.shop.size()):
-		var slot: Dictionary = run.shop[i]
-		var sold := bool(slot["sold"])
-		var price := int(slot["price"])
-		_add_node_option(RunState.reward_title(slot["reward"]), run.reward_text(slot["reward"], next),
-			"Sold" if sold else Lang.t("Buy: %d", price), not sold and run.coins >= price, _on_buy.bind(i),
-			_reward_picture(slot["reward"], 44))
-	_show_node()
-
-func _on_buy(index: int) -> void:
-	if run == null or not run.buy(index):
-		return
-	update_run_ui()
-	_open_shop()
-
-func _open_event(id: String) -> void:
-	_event_id = id
-	_node_done = false
-	var event: Dictionary = RunState.EVENTS[id]
-	_open_node("event", String(event["title"]), String(event["text"]), "Leave")
-	var choices: Array = event["choices"]
-	for c in range(choices.size()):
-		_add_node_option(String(choices[c]), "", "Choose", run.event_choice_open(id, c), _on_event_choice.bind(c))
-	_show_node()
-
-func _on_event_choice(choice: int) -> void:
-	if _node_done or run == null:
-		return
-	_node_done = true
-	var outcome := run.resolve_event(_event_id, choice)
-	_open_node("event", node_dialog.title, outcome, "Continue")
-	update_run_ui()
-	_show_node()
-
-func _open_rest() -> void:
-	_node_done = false
-	_open_node("rest", "Rest", Lang.t("A quiet spot to catch your breath (♥ %d/%d).", [run.hearts, run.max_hearts]), "Leave")
-	for option in run.rest_options():
-		_add_node_option(String(option["label"]), "", "Choose", true, _on_rest_choice.bind(option),
-			_reward_picture({"type": "heart"} if option["action"] == "heal" else {"type": "upgrade", "kind": option["kind"]}, 44))
-	_show_node()
-
-func _on_rest_choice(option: Dictionary) -> void:
-	if _node_done or run == null:
-		return
-	_node_done = true
-	var outcome := run.take_rest(option)
-	_open_node("rest", "Rest", outcome, "Continue")
-	update_run_ui()
-	_show_node()
-
-# The stop screen was left: on to the next fight.
-func _on_node_left() -> void:
-	if not _node_open or run == null:
-		return
-	_node_open = false
-	if node_dialog.visible:
-		node_dialog.hide()
-	run.finish_node()
-	_start_run_round()
-
-# ---- Relics and items ----
+# ---- Relics ----
 
 # True when `player` has relic `id`: in a run they're yours (X's), and in free
 # play the ones switched on work for both sides.
@@ -1864,406 +1278,25 @@ func _player_relic(player: int, id: String) -> bool:
 		return main.powers.has(id)
 	return player == RunState.PLAYER and run.has_relic(id)
 
-# The items `player` holds, id -> how many. In a run only you have any.
-func _items_of(player: int) -> Dictionary:
-	if run == null:
-		return _free_items.get(player, {})
-	return run.items if player == RunState.PLAYER else {}
-
-func _item_count(id: String) -> int:
-	return int(_items_of(main.current_player).get(id, 0))
-
-# Use up one of the current player's `id`. False if they have none.
-func _spend_item(id: String) -> bool:
-	if run != null:
-		return run.use_item(id)
-	var held := _items_of(main.current_player)
-	var n := int(held.get(id, 0))
-	if n > 1:
-		held[id] = n - 1
-	else:
-		held.erase(id)
-	return n > 0
-
-# The side that isn't on move: whose marks an Eraser or Convert takes.
-func _them() -> int:
-	return 3 - main.current_player
-
-# Whose items the item bar shows: yours against the computer or online, and
-# whoever's turn it is when two people share the screen.
-func _bar_player() -> int:
-	if main.multiplayer_enabled:
-		return main.my_side if main.my_side != 0 else main.current_player
-	return main.current_player if main.ai_level == Main.Opponent.HUMAN and run == null else 3 - main.ai_side
-
-# True when the person at this screen is on move, and so can use an item.
-func _can_use_items() -> bool:
-	if main.game_over or main._is_ai_turn():
-		return false
-	if main.multiplayer_enabled:
-		return main.current_player == main.my_side and not main.mp_paused
-	return true
-
-# What power `id` does, worded for a game between any two players.
-static func power_text(id: String) -> String:
-	var info: Dictionary = RunState.ITEMS[id] if RunState.ITEMS.has(id) else RunState.RELICS[id]
-	return String(info["text"]).replace("the computer's", "your opponent's")
-
-# What's left of the free-play powers, for an online game's snapshot or Undo, and
-# putting it back from one that came by way of JSON.
-func power_state() -> Dictionary:
-	return {
-		"items": [_free_items[1], _free_items[2]],
-		"anchored": [_anchored.has(1), _anchored.has(2)],
-		"extra": _extra_placements,
-		"strike": _strike_due,
-	}
-
-func restore_power_state(raw: Variant) -> void:
-	if not raw is Dictionary:
-		return
-	var items: Variant = raw.get("items")
-	var anchored: Variant = raw.get("anchored")
-	if not items is Array or items.size() != 2 or not anchored is Array or anchored.size() != 2:
-		return
-	_anchored = {}
-	for player in [1, 2]:
-		var held: Dictionary = {}
-		if items[player - 1] is Dictionary:
-			for id in RunState.ITEMS:
-				var n := int(items[player - 1].get(id, 0))
-				if n > 0:
-					held[id] = n
-		_free_items[player] = held
-		if anchored[player - 1]:
-			_anchored[player] = true
-	_extra_placements = maxi(0, int(raw.get("extra", 0)))
-	_strike_due = bool(raw.get("strike", false))
-	_ai_plan = -1
-
-# Whether item `id` would do anything right now.
-func _item_usable(id: String) -> bool:
-	match id:
-		"eraser", "convert":
-			return main.board.has(_them())
-		"rotate":
-			return main.grid_cols == main.grid_rows
-		"pin":
-			for i in range(main.board.size()):
-				if _takes_aim(id, i):
-					return true
-			return false
-		"swap":
-			return main.board.has(1) and main.board.has(2)
-		"nudge":
-			return main.board.has(1) or main.board.has(2)
-	return true
-
-# Whose marks item `id` is aimed at: "theirs", "mine", "swap" or "cell".
-func _aim_of(id: String) -> String:
-	return String(RunState.ITEMS[id].get("aim", "theirs"))
-
-# True when aimed item `id` would take a click on `index` right now: one of
-# the other side's marks you can see, or for Pin one of your marks on plain ground. Swap
-# wants one of your marks first, then one of theirs; Nudge takes any cell that
-# can hold a mark.
-func _takes_aim(id: String, index: int) -> bool:
-	var piece := int(main.board[index])
-	var aim := _aim_of(id)
-	if aim == "cell":
-		return GameLogic.is_open(main.tiles, index)
-	if aim == "mine":
-		return piece == main.current_player and GameLogic.tile_at(main.tiles, index) == ""
-	if aim == "swap" and _swap_from < 0:
-		return piece == main.current_player
-	return piece == _them() and not main.cells[index].fogged
-
-# What the status line asks for while an item is aimed.
-func _aim_prompt() -> String:
-	match _aim_of(_targeting_item):
-		"mine":
-			return "pick one of your marks"
-		"swap":
-			if _swap_from >= 0:
-				return Lang.t("pick one of %s's marks to trade with", ("X" if _them() == 1 else "O"))
-			return "pick one of your marks to trade"
-		"cell":
-			if _nudge_cell >= 0:
-				return "now press an arrow"
-			return "pick a cell to slide its row or column"
-	return Lang.t("pick one of %s's marks", ("X" if _them() == 1 else "O"))
-
-# Outline the cells the aimed item takes a click on, in the color of whose
-# mark it is, and switch every other cell off. Swap's first pick stays lit,
-# and clicking it again takes it back. Nudge takes a click anywhere, so
-# rather than outline everything it lights up the row and column through
-# its pick: the lines an arrow can now slide.
-func _show_targets() -> void:
-	main._refresh_cells()
-	main._refresh_bonus_icons()
-	var nudging := _aim_of(_targeting_item) == "cell"
-	for i in range(main.cells.size()):
-		var target := _takes_aim(_targeting_item, i) or i == _swap_from
-		main.cells[i].disabled = not target
-		if not target:
-			continue
-		if not nudging:
-			main.cells[i].set_target(true, int(main.board[i]))
-		elif _nudge_cell >= 0 and (i / main.grid_cols == _nudge_cell / main.grid_cols
-				or i % main.grid_cols == _nudge_cell % main.grid_cols):
-			main.cells[i].set_target(true, main.current_player)
-
-func _on_item_pressed(id: String) -> void:
-	if not _can_use_items():
-		return
-	# Pressing the item you're aiming cancels it.
-	if _targeting_item == id:
-		_cancel_targeting()
-		main._update_status()
-		update_items_ui()
-		return
-	if _item_count(id) <= 0 or not _item_usable(id):
-		return
-	_cancel_targeting()
-	if bool(RunState.ITEMS[id]["target"]):
-		# Wait for a click on a mark the item can take; only those cells take
-		# clicks, and they're outlined so they stand out.
-		_targeting_item = id
-		_show_targets()
-		main._update_status()
-		update_items_ui()
-		return
-	_play_item(id)
-
-# The click that an aimed item (Eraser, Convert, Pin, Swap) was waiting for.
-func _use_targeted_item(index: int) -> void:
-	var id := _targeting_item
-	if not _can_use_items():
-		return
-	# Swap's first pick, clicked again: take it back.
-	if _aim_of(id) == "swap" and index == _swap_from:
-		_swap_from = -1
-		_show_targets()
-		main._update_status()
-		return
-	# Anything the item can't take isn't a target (a mark hidden by fog
-	# included); keep waiting.
-	if not _takes_aim(id, index):
-		return
-	# Nudge: pick the cell (clicking it again takes it back), then wait for
-	# an arrow; see take_shift.
-	if _aim_of(id) == "cell":
-		_nudge_cell = -1 if index == _nudge_cell else index
-		_show_targets()
-		main._update_status()
-		main._update_shift_ui()
-		return
-	if _aim_of(id) == "swap" and _swap_from < 0:
-		_swap_from = index
-		_show_targets()
-		main._update_status()
-		return
-	_play_item(id, index, _swap_from)
-
-# Use up one of the current player's `id` and do what it does. `index` is the
-# cell it's aimed at, `from` is Swap's first pick and `direction` Nudge's
-# arrow. The turn carries on, but most items can complete shapes.
-func _play_item(id: String, index: int = -1, from: int = -1, direction: String = "") -> void:
-	_targeting_item = ""
-	_swap_from = -1
-	_nudge_cell = -1
-	if _item_count(id) > 0:
-		main.remember_position()
-	if not _spend_item(id):
-		main._refresh_cells()
-		main._refresh_bonus_icons()
-		main._update_shift_ui()
-		return
-	if main.multiplayer_enabled and not main.applying_remote:
-		Multiplayer.send({"t": "item", "id": id, "i": index, "from": from, "d": direction, "g": main.mp_game})
-	var me: int = main.current_player
-	var before: Array = main.board.duplicate()
-	match id:
-		"double_move":
-			_extra_placements += 1
-			main._update_status()
-			update_items_ui()
-			main._save_online_game()
-			save_board()
-			return
-		"rotate":
-			main.board = GameLogic.rotate_board(main.board, main.grid_cols, main.tiles)
-			var trips := BoardMotion.rotate_moves(before, main.grid_cols, main.tiles)
-			main.carry_claims(BoardMotion.moved_cells(trips))
-			main._refresh_cells()
-			main.board_fx.play_rotate(before, trips, main.grid_cols)
-		"nudge":
-			_last_placement = -1
-			main.slide_board(direction, false, index)
-		"eraser":
-			main.board[index] = 0
-			main._refresh_cells()
-			main.board_fx.play_erase(before, index)
-		"convert":
-			main.board[index] = me
-			main._refresh_cells()
-			main.board_fx.play_flip(before, index, _them(), me)
-			main.placed_cell = index
-		"swap":
-			main.board[from] = _them()
-			main.board[index] = me
-			main.carry_claims({from: index, index: from})
-			main._refresh_cells()
-			main.board_fx.play_swap(before, from, index)
-			main.placed_cell = index
-		"pin":
-			main._refresh_cells()
-			_bolt(index)
-	main._refresh_bonus_icons()
-	# Not `by_shift` for a Nudge: Momentum gives back an arrow, and none was
-	# spent.
-	main._resolve_board(false)
-	main._save_online_game()
-
-# Where the computer means to put the first mark of a Double Move, or -1.
-var _ai_plan := -1
-
-# Have the computer use one of its free-play items, if one would help. It's
-# still its turn afterwards, so it gets to think again: about another item, or
-# its move. `pause` is as in AIPlayer.think_move.
-func ai_use_item(state: Dictionary, pause: Callable) -> bool:
-	# Half way through a double turn, just finish it.
-	if run != null or _extra_placements > 0:
-		return false
-	var use := await AIPlayer.think_item(state, _items_of(main.current_player), main.ai_rng, pause)
-	if use.is_empty():
-		return false
-	var id := String(use["id"])
-	_ai_plan = int(use.get("then", -1))
-	main._pending_notes.append(Lang.t("%s used %s", ["X" if main.current_player == 1 else "O", RunState.ITEMS[id]["name"]]))
-	_play_item(id, int(use.get("index", -1)), int(use.get("from", -1)), String(use.get("dir", "")))
-	# The others settle the board, which has the computer move again.
-	if id == "double_move":
-		main._maybe_schedule_ai()
-	return true
-
-# The first mark of the Double Move the computer has just used, or {}.
-func ai_planned_move() -> Dictionary:
-	var cell := _ai_plan
-	_ai_plan = -1
-	if cell < 0 or cell >= main.board.size() or int(main.board[cell]) != 0:
-		return {}
-	return {"type": "place", "index": cell}
-
-# An item the other side of an online game has used, checked as if it were
-# picked here: only what they hold, on a target it can take.
-func play_remote_item(data: Dictionary) -> void:
-	var id := str(data.get("id", ""))
-	var index := int(data.get("i", -1))
-	var from := int(data.get("from", -1))
-	var direction := str(data.get("d", ""))
-	if not RunState.ITEMS.has(id) or _item_count(id) <= 0 or not _item_usable(id):
-		return
-	if bool(RunState.ITEMS[id]["target"]):
-		if index < 0 or index >= main.board.size():
-			return
-		if id == "swap":
-			if from < 0 or from >= main.board.size() or int(main.board[from]) != main.current_player:
-				return
-			_swap_from = from
-		var fits := _takes_aim(id, index)
-		_swap_from = -1
-		if not fits or (id == "nudge" and not GameLogic.SHIFT_DIRECTIONS.has(direction)):
-			return
-	_play_item(id, index, from, direction)
-
-# Stop waiting for an item's target and put the board's clicks back to normal.
-func _cancel_targeting() -> void:
-	if _targeting_item == "":
-		return
-	var was_nudging := _nudge_cell >= 0
-	_targeting_item = ""
-	_swap_from = -1
-	_nudge_cell = -1
-	# The arrows were on for the Nudge; put them back as the turn has them.
-	if was_nudging:
-		main._update_shift_ui()
-	if main.cells.size() == main.board.size():
-		main._refresh_cells()
-		main._refresh_bonus_icons()
-
-# Escape: stop aiming, as pressing the item again does. False if none is.
-func put_item_away() -> bool:
-	if _targeting_item == "":
-		return false
-	_on_item_pressed(_targeting_item)
-	return true
-
-# Rebuild the item bar: one button per item held, usable on your turn. Main
-# calls this whenever the arrows' state changes, since both follow the turn.
-func update_items_ui() -> void:
-	if items_row == null:
-		return
-	for child in items_row.get_children():
-		items_row.remove_child(child)
-		child.queue_free()
-	# Once it has shown items the bar keeps its height for the round, even with
-	# nothing left in it: hiding it then would shift the board mid-round.
-	var player := _bar_player()
-	var held := _items_of(player)
-	_bar_kept = _bar_kept or run != null and not held.is_empty()
-	var shown := _bar_kept if run != null else not main.powers.is_empty()
-	if items_row.visible != shown and main.layout != null:
-		main.layout.queue_fit()
-	items_row.visible = shown
-	var height := ScreenLayout.TOUCH_HEIGHT if main.layout != null and main.layout.compact else ITEM_BUTTON_HEIGHT
-	items_row.custom_minimum_size = Vector2(0, height)
-	var my_turn: bool = _can_use_items() and main.current_player == player
-	for id in held:
-		var info: Dictionary = RunState.ITEMS[id]
-		var b := Button.new()
-		b.text = Lang.t("%s ×%d", [info["name"], int(held[id])])
-		if _targeting_item == id:
-			b.text = Lang.t("Cancel %s", info["name"])
-		RunIcon.put_on(b, id, 22)
-		b.tooltip_text = String(info["text"]) if run != null else power_text(id)
-		b.custom_minimum_size = Vector2(0, height)
-		b.add_theme_font_size_override("font_size", main.layout.text_px(17))
-		b.disabled = not my_turn or not _item_usable(id)
-		b.pressed.connect(_on_item_pressed.bind(id))
-		items_row.add_child(b)
-	# The relics that are on in free play just work; say which they are.
-	var always: Array = main.powers.keys().filter(func(id): return run == null and RunState.RELICS.has(id))
-	if not always.is_empty():
-		var label := Label.new()
-		label.text = Lang.t("On: %s", Lang.list(always.map(func(id): return RunState.RELICS[id]["name"])))
-		label.tooltip_text = "\n".join(always.map(func(id): return Lang.t("%s: %s", [RunState.RELICS[id]["name"], power_text(id)])))
-		label.mouse_filter = Control.MOUSE_FILTER_PASS
-		label.custom_minimum_size.y = height
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
-		label.add_theme_color_override("font_color", RULE_COLORS["Relic"])
-		items_row.add_child(label)
-
 # The screen changed between the phone and desktop layouts: rebuild what's
 # laid out in code.
 func relayout() -> void:
-	update_items_ui()
+	item_bar.update_items_ui()
 	if run == null:
 		# The layout has resized its text, so lay it out again.
-		_free_shown = ""
-		update_free_shapes()
+		readout._free_shown = ""
+		readout.update_free_shapes()
 		return
 	_keep_two_lines()
-	if map_overlay.visible:
-		_build_map()
-	_update_shapes_panel()
-	_fill_chips()
-	if reward_dialog.visible:
-		_show_rewards()
-	if threat_dialog.visible:
-		_show_threats()
-	rules_dialog.hide()
+	if between.map_overlay.visible:
+		between._build_map()
+	readout._update_shapes_panel()
+	readout._fill_chips()
+	if between.reward_dialog.visible:
+		between._show_rewards()
+	if readout.threat_dialog.visible:
+		readout._show_threats()
+	readout.rules_dialog.hide()
 
 # ---- The run bar ----
 
@@ -2273,13 +1306,13 @@ func update_run_ui() -> void:
 		return
 	var active := run != null
 	run_row.visible = active
-	run_map_button.visible = active
+	between.run_map_button.visible = active
 	if main.layout != null:
 		main.layout.sync_run()
 	if not active:
 		_update_rule_label()
-	_update_shapes_panel()
-	update_items_ui()
+	readout._update_shapes_panel()
+	item_bar.update_items_ui()
 	if not active:
 		return
 	var spec: Dictionary = run.current_round()
@@ -2302,7 +1335,7 @@ func update_run_ui() -> void:
 			who += Lang.t(" · Tier %d", run.tier)
 	run_seed_label.text = Lang.t("Seed %d · %s", [run.run_seed, who])
 	_update_rule_label()
-	_fill_chips()
+	readout._fill_chips()
 
 # On a phone the run bar is two lines between the corner buttons. A short
 # title mustn't let it close up to one, or what's below goes under them.
@@ -2312,493 +1345,7 @@ func _keep_two_lines() -> void:
 	run_round_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	run_round_label.custom_minimum_size.x = 340 if compact and not run_portrait.visible else 0
 
-# True while an item is waiting to be aimed at a square.
-func is_aiming() -> bool:
-	return _targeting_item != ""
-
-# Show the readout and what each side scores, or not: as the player last chose,
-# or if they haven't, the readout only when there's `room`.
-func show_info(room: bool) -> void:
-	var choice := profile.run_info
-	run_build.visible = run != null and (choice == "show" or choice == "" and room)
-	shapes_panel.visible = choice != "hide" if run != null else room
-	info_button.text = "Hide info" if run_build.visible else "Show info"
-
-func _on_info_pressed() -> void:
-	profile.run_info = "hide" if run_build.visible else "show"
-	profile.save()
-	show_info(true)
-	main.layout.queue_fit()
-
-# ---- What's in force this round ----
-
-const RULE_COLORS := {
-	"Rival": Color(0.95, 0.6, 0.9),
-	"Boss rule": Color(0.95, 0.6, 0.9),
-	"Relic": Color(1.0, 0.85, 0.35),
-	"Curse": Color(1.0, 0.45, 0.5),
-	"Tile": Color(0.78, 0.78, 0.86),
-	"Character": Color(0.4, 0.8, 1.0),
-}
-
-# Everything bending the rules right now, as {"group", "name", "text", "icon"}:
-# the rival, boss rule, relics, curses, who you are, and each kind of tile on the board. Gaps
-# are left out: they're just the board's shape.
-func rule_entries() -> Array:
-	var out: Array = []
-	if run == null:
-		return out
-	if rival != "":
-		out.append(_rule_entry("Rival", rival, RunState.RIVALS[rival]))
-	if boss_rule != "":
-		out.append(_rule_entry("Boss rule", boss_rule, RunState.BOSS_RULES[boss_rule]))
-	for id in run.relics:
-		out.append(_rule_entry("Relic", id, RunState.RELICS[id]))
-	for id in run.curses:
-		out.append(_rule_entry("Curse", id, RunState.CURSES[id]))
-	if run.character != "novice":
-		out.append(_rule_entry("Character", run.character, RunState.CHARACTERS[run.character]))
-	out.append_array(_tile_entries())
-	return out
-
-# One entry for each kind of tile on the board.
-func _tile_entries() -> Array:
-	var out: Array = []
-	var seen: Array = []
-	for t in main.tiles:
-		var kind := String(t)
-		if kind != "" and kind != GameLogic.TILE_VOID and not seen.has(kind):
-			seen.append(kind)
-			out.append({"group": "Tile", "name": GameLogic.TILE_NAMES[kind], "text": GameLogic.TILE_TEXT[kind]})
-	return out
-
-func _rule_entry(group: String, id: String, info: Dictionary) -> Dictionary:
-	return {"group": group, "name": info["name"], "text": info["text"], "icon": id}
-
-# One small button per rule in force: hover it or press it to see what it does.
-func _fill_chips() -> void:
-	if run_chips == null:
-		return
-	_clear(run_chips)
-	for entry in rule_entries():
-		var chip := _make_chip(entry)
-		chip.pressed.connect(_show_rule.bind(entry))
-		run_chips.add_child(chip)
-
-func _make_chip(entry: Dictionary) -> Button:
-	var color: Color = RULE_COLORS[entry["group"]]
-	var chip := Button.new()
-	chip.text = entry["name"]
-	chip.tooltip_text = Lang.t("%s: %s", [entry["group"], entry["text"]])
-	if entry.has("icon"):
-		RunIcon.put_on(chip, entry["icon"], 24)
-	chip.focus_mode = Control.FOCUS_NONE
-	chip.add_theme_font_size_override("font_size", main.layout.text_px(16) if main.layout != null else 16)
-	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
-		chip.add_theme_color_override(state, color)
-	for state in ["normal", "hover", "pressed"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(color, 0.22 if state != "normal" else 0.08)
-		style.border_color = Color(color, 0.6)
-		style.set_border_width_all(1)
-		style.set_corner_radius_all(8)
-		style.set_content_margin_all(5)
-		style.content_margin_left = 10
-		style.content_margin_right = 10
-		chip.add_theme_stylebox_override(state, style)
-	return chip
-
-func _clear(box: Container) -> void:
-	for child in box.get_children():
-		box.remove_child(child)
-		child.queue_free()
-
-# Just the one rule, from its chip.
-func _show_rule(entry: Dictionary) -> void:
-	_clear(rules_box)
-	rules_dialog.title = Lang.t("%s: %s", [entry["group"], entry["name"]])
-	if entry.has("icon"):
-		rules_box.add_child(RunIcon.make(entry["icon"], 88))
-	_add_rules_text(entry["text"], 19)
-	main.layout.popup(rules_dialog)
-
-# Everything about the round: how it's won, what each side scores, and what
-# every rule in force does.
-func _show_rules() -> void:
-	if run == null:
-		_show_free_rules()
-		return
-	_clear(rules_box)
-	rules_dialog.title = "Rules this round"
-	var spec: Dictionary = run.current_round()
-	var goal := "The first shape completed wins." if boss_rule == "sudden_death" else Lang.t("%s.", RunState.target_text(spec))
-	_add_rules_text(Lang.t("%s A line is %d in a row.", [goal, main.win_length]), 18)
-	for side in [
-			["You score", run.player_shape_config(spec), false],
-			["The computer scores", run.computer_shape_config(spec), true]]:
-		_add_rules_text(side[0], 19, Main.CellScript.color_o if side[2] else Main.CellScript.color_x)
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", 18)
-		flow.add_theme_constant_override("v_separation", 8)
-		rules_box.add_child(flow)
-		_fill_shapes(flow, _shape_points(side[1]), 36, 17, side[2])
-	_add_paid_shapes()
-	for entry in rule_entries():
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 12)
-		rules_box.add_child(line)
-		if entry.has("icon"):
-			line.add_child(RunIcon.make(entry["icon"], 44))
-		var pair := VBoxContainer.new()
-		pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pair.add_theme_constant_override("separation", 0)
-		line.add_child(pair)
-		_add_rules_text(Lang.t("%s: %s", [entry["group"], entry["name"]]), 18, RULE_COLORS[entry["group"]], pair)
-		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
-	_add_rules_text(run_seed_label.text, 16, Color(0.74, 0.74, 0.82))
-	main.layout.popup(rules_dialog)
-
-const NOTAKTO_RULES := "Both players place X, on any live board. Three in a row kills a board, and nobody can play there again. Whoever kills the last board loses."
-const NOTAKTO_ARROW_RULES := " An arrow slides the marks on every live board one step. Marks pushed off a board are gone, and dead boards stay as they are."
-
-# The same for a free-play game: how it's won, its shapes by name, and what its
-# tiles and always-on powers do.
-func _show_free_rules() -> void:
-	_clear(rules_box)
-	rules_dialog.title = "Rules of this game"
-	var scored: bool = main.win_mode == Main.WinMode.POINTS
-	_add_rules_text(Lang.t(NOTAKTO_RULES) + (Lang.t(NOTAKTO_ARROW_RULES) if main.has_arrows() else "") if main.is_notakto()
-		else Lang.t("First to %d points wins. Both players score these:", main.points_target) if scored
-		else "The first player to make any of these wins:", 18)
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 18)
-	flow.add_theme_constant_override("v_separation", 8)
-	rules_box.add_child(flow)
-	var points := _free_points()
-	_fill_shapes(flow, points, 36, 17, false)
-	_name_free_shapes(flow, points, scored, true)
-	_add_paid_shapes()
-	var entries := _tile_entries()
-	for id in main.powers:
-		if RunState.RELICS.has(id):
-			entries.append({"group": "Relic", "name": RunState.RELICS[id]["name"], "text": power_text(id)})
-	for entry in entries:
-		var pair := VBoxContainer.new()
-		pair.add_theme_constant_override("separation", 0)
-		rules_box.add_child(pair)
-		_add_rules_text(entry["name"], 18, RULE_COLORS[entry["group"]], pair)
-		_add_rules_text(entry["text"], 17, Color.WHITE, pair)
-	main.layout.popup(rules_dialog)
-
-# In Rules: each shape that has paid this round, on a little board where it was
-# made.
-func _add_paid_shapes() -> void:
-	if main.win_mode != Main.WinMode.POINTS:
-		return
-	for player in [1, 2]:
-		var paid: Array = main.paid_shapes.filter(func(shape): return int(shape["player"]) == player)
-		if paid.is_empty():
-			continue
-		_add_rules_text(Lang.t("%s: %d points so far, from", [main.player_name(player), main.round_points[player]]), 18,
-			Main.CellScript.color_x if player == 1 else Main.CellScript.color_o)
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", 18)
-		flow.add_theme_constant_override("v_separation", 8)
-		rules_box.add_child(flow)
-		for shape in paid:
-			var entry := HBoxContainer.new()
-			entry.add_theme_constant_override("separation", 8)
-			var board := Control.new()
-			board.set_script(PatternIconScript)
-			board.custom_minimum_size = Vector2(60, 60)
-			board.for_cpu = player == 2
-			entry.add_child(board)
-			board.setup(main.grid_cols, main.grid_rows, shape["at"])
-			var label := Label.new()
-			label.text = Lang.t("%s\n+%d", [shape["name"], shape["points"]])
-			label.add_theme_font_size_override("font_size", main.layout.text_px(16))
-			entry.add_child(label)
-			flow.add_child(entry)
-
-const HELP := [
-	["The goal", "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target. Against the computer you can play either side, and you choose who goes first."],
-	["Arrows", "Instead of placing, press an arrow beside the board to push every piece one step that way. Pieces pushed off the edge are gone. You only get a few, and an arrow usually takes your turn."],
-	["★ squares", "Place on one to earn an extra arrow."],
-	["Scoring again", "In a points game, a shape needs at least one mark that hasn't already scored that kind of shape. Sliding a finished shape along earns nothing. Point at a square or an arrow (on a touch screen, hold a finger on it) to see what it would score: what pays lights up with its points, and what doesn't turns grey and says why."],
-	["Undo", "The curved arrow in the top right corner takes back your last move, along with the computer's reply. It's not there in runs or online."],
-	["Special tiles", "Some boards have walls, pits, ice and more. More options in New Game lists what each one does."],
-	["Notakto", "A game of its own, among the presets in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],
-	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
-	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
-	["Settings", "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."],
-	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, B makes the board bigger, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."],
-	["Gamepad", "The D-pad or left stick moves around the board, and A places a mark. Push the right stick to push the board. X is undo, Y goes through your items, B puts one away, LB and RB reach the other buttons, Start is New Game and Back is the run's map."],
-	["Online", "Open Online play, host a game and send the link to a friend."],
-]
-
-# The ? button: how the game works, in short.
-func show_help() -> void:
-	_clear(rules_box)
-	rules_dialog.title = "How to play"
-	if main.tutorial.can_start():
-		var play := Button.new()
-		play.name = "TutorialButton"
-		play.text = "Play the tutorial"
-		play.custom_minimum_size.y = ScreenLayout.TOUCH_HEIGHT
-		play.pressed.connect(func():
-			rules_dialog.hide()
-			main.tutorial.start())
-		rules_box.add_child(play)
-	for part in HELP:
-		if part[0] == "Keyboard" and main.layout.compact:
-			continue
-		if part[0] == "Gamepad" and main.layout.compact and Input.get_connected_joypads().is_empty():
-			continue
-		var pair := VBoxContainer.new()
-		pair.add_theme_constant_override("separation", 0)
-		rules_box.add_child(pair)
-		_add_rules_text(part[0], 19, Main.CellScript.color_x, pair)
-		_add_rules_text(part[1], 17, Color.WHITE, pair)
-	main.layout.popup(rules_dialog)
-
-func _add_rules_text(text: String, px: int, color: Color = Color.WHITE, into: Container = rules_box) -> void:
-	var label := Label.new()
-	label.text = text
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size.x = 460 if main.layout.compact else 560
-	if into != rules_box:
-		# Beside its picture.
-		label.custom_minimum_size.x -= 56
-	label.add_theme_font_size_override("font_size", main.layout.text_px(px))
-	label.add_theme_color_override("font_color", color)
-	into.add_child(label)
-
-# ---- What each side scores ----
-
-func _update_shapes_panel() -> void:
-	if run != null:
-		var spec: Dictionary = run.current_round()
-		var yours := _shape_points(run.player_shape_config(spec))
-		var theirs := _shape_points(run.computer_shape_config(spec))
-		_set_shapes_caption("You", Main.CellScript.color_x)
-		cpu_shapes.get_parent().visible = true
-		_free_shown = ""
-		_lay_out_shapes(func(icon_px: int, text_px: int):
-			_fill_shapes(you_shapes, yours, icon_px, text_px, false, false)
-			_fill_shapes(cpu_shapes, theirs, icon_px, text_px, true, false))
-	else:
-		update_free_shapes()
-	show_info(main.layout == null or not main.layout.build_folded)
-
-# What the panel shows for the free-play game, so it's only redone on a change.
-var _free_shown := ""
-# With no more shapes than this, there's room for their names.
-const FREE_NAMES_MAX := 3
-# The sizes the panel's shapes can be drawn at, largest first, as [diagram,
-# text, space between shapes, whether there's a caption]. It takes the first
-# that gets everything on one line. The largest is for a wide screen, and the
-# smallest are for a phone: a side panel has height to spare for a second line.
-const SHAPE_SIZES := [[30, 17, 12, true], [26, 17, 10, true], [24, 15, 8, true], [22, 14, 6, true],
-	[22, 13, 6, false], [20, 13, 4, false]]
-# Between your shapes and the computer's when they share a line.
-const SIDES_GAP := 18
-const CAPTION_WIDTH := 42
-
-# The same panel in free play: one row, since both sides score the same shapes.
-# When the first shape made wins, what they're worth makes no difference, so
-# it gives their names instead.
-func update_free_shapes() -> void:
-	if run != null or shapes_panel == null:
-		return
-	var points := _free_points()
-	var compact: bool = main.layout != null and main.layout.compact
-	var shown := str([points, main.win_mode, main.win_length, compact])
-	if shown == _free_shown:
-		return
-	_free_shown = shown
-	_set_shapes_caption("Avoid" if main.is_notakto() else "Shapes", Color(0.75, 0.75, 0.82))
-	cpu_shapes.get_parent().visible = false
-	var scored: bool = main.win_mode == Main.WinMode.POINTS
-	_lay_out_shapes(func(icon_px: int, text_px: int):
-		_fill_shapes(you_shapes, points, icon_px, text_px, false, false)
-		_name_free_shapes(you_shapes, points, scored, not scored and points.size() <= FREE_NAMES_MAX))
-	if main.layout != null:
-		main.layout.queue_fit()
-
-# Draw the panel's shapes with `fill` (which takes the diagrams' size and the
-# text's), as large as gets them all on one line, a run's two sides next to each
-# other. When even the smallest doesn't, each side has a line of its own, and one
-# too long for that wraps.
-func _lay_out_shapes(fill: Callable) -> void:
-	var compact: bool = main.layout != null and main.layout.compact
-	var style := shapes_panel.get_theme_stylebox("panel")
-	style.set_content_margin_all(4 if compact else 8)
-	var room: float = (ScreenLayout.COMPACT_SIZE.x - 2 * ScreenLayout.MARGIN if compact else ScreenLayout.SIDE_WIDTH) \
-		- style.get_minimum_size().x
-	var sides: BoxContainer = you_shapes.get_parent().get_parent()
-	var flows := [you_shapes, cpu_shapes].filter(func(flow): return flow.get_parent().visible)
-	var sizes := SHAPE_SIZES.slice(1) if compact else SHAPE_SIZES.slice(0, 4)
-	for apart in [false, true] if flows.size() > 1 else [false]:
-		sides.vertical = apart
-		sides.add_theme_constant_override("separation", 4 if apart else SIDES_GAP)
-		for size in sizes:
-			var widths := _size_shapes(fill, size, flows, apart)
-			var longest: float = widths.max() if apart else widths.reduce(func(a, b): return a + b) + SIDES_GAP * (flows.size() - 1)
-			if longest <= room:
-				_center_shapes(flows, room, apart)
-				return
-	sides.vertical = true
-	_size_shapes(fill, sizes[-1], flows, true)
-	_center_shapes(flows, room, true)
-
-# Draw the shapes at one of SHAPE_SIZES. Returns how wide each side then is on
-# one line, its caption included.
-func _size_shapes(fill: Callable, size: Array, flows: Array, apart: bool) -> Array:
-	fill.call(size[0], size[1])
-	var widths: Array = []
-	for flow in flows:
-		flow.add_theme_constant_override("h_separation", size[2])
-		var caption: Label = flow.get_parent().get_node("Caption")
-		caption.visible = size[3]
-		caption.custom_minimum_size.x = CAPTION_WIDTH if apart else 0
-		var width: float = size[2] * maxi(0, flow.get_child_count() - 1)
-		for entry in flow.get_children():
-			width += entry.get_combined_minimum_size().x
-		widths.append(width + _caption_width(flow))
-	return widths
-
-func _caption_width(flow: Control) -> float:
-	var caption: Label = flow.get_parent().get_node("Caption")
-	if not caption.visible:
-		return 0.0
-	return caption.get_combined_minimum_size().x + flow.get_parent().get_theme_constant("separation")
-
-# Center the panel's lines, captions included. When the sides are on lines of
-# their own (`apart`) both get the width the longer needs, so they still line up.
-func _center_shapes(flows: Array, room: float, apart: bool) -> void:
-	var needed: Array = []
-	for flow in flows:
-		# The longest line there will be, wrapping as the row does.
-		var longest := 0.0
-		var line := 0.0
-		for entry in flow.get_children():
-			var width: float = entry.get_combined_minimum_size().x
-			var longer: float = line + flow.get_theme_constant("h_separation") + width if line > 0.0 else width
-			line = longer if longer <= room - _caption_width(flow) else width
-			longest = maxf(longest, line)
-		needed.append(ceilf(longest))
-	for i in range(flows.size()):
-		flows[i].get_parent().alignment = BoxContainer.ALIGNMENT_CENTER
-		flows[i].size_flags_horizontal = Control.SIZE_FILL
-		flows[i].custom_minimum_size.x = needed.max() if apart else needed[i]
-	(you_shapes.get_parent().get_parent() as BoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-
-# Put free play's words on the shapes _fill_shapes has laid out in `into`: what
-# each pays if that counts (`scored`), and its name if there's room (`names`).
-func _name_free_shapes(into: Container, points: Dictionary, scored: bool, names: bool) -> void:
-	var kinds: Array = points.keys()
-	for i in range(kinds.size()):
-		var title := Lang.t("%d in a row", main.win_length) if kinds[i] == GameLogic.KIND_LINE \
-			else Lang.t(GameLogic.KIND_NAMES[kinds[i]])
-		var worth := "+%d" % int(points[kinds[i]]) if scored else ""
-		var entry := into.get_child(i)
-		entry.tooltip_text = "%s %s" % [title, worth] if scored else title
-		var label: Label = entry.get_child(1)
-		label.text = ("%s %s" % [title if names else "", worth]).strip_edges()
-		label.visible = label.text != ""
-
-# The shapes that count in the free-play game and can be made on its board.
-func _free_points() -> Dictionary:
-	var on: Dictionary = {}
-	for pattern in main.win_patterns:
-		var kind := String(pattern["kind"])
-		if not on.has(kind) and main.pattern_config.has(kind):
-			on[kind] = main.pattern_config[kind]
-	return _shape_points(on)
-
-func _set_shapes_caption(text: String, color: Color) -> void:
-	var caption: Label = you_shapes.get_parent().get_node("Caption")
-	caption.text = text
-	caption.visible = true
-	caption.add_theme_color_override("font_color", color)
-
-# A side's shape config as kind -> points, always in the same order, so your
-# shapes and the computer's are easy to compare.
-func _shape_points(config: Dictionary) -> Dictionary:
-	var points: Dictionary = {}
-	for kind in Main.PATTERN_DIAGRAMS:
-		if config.has(kind):
-			points[kind] = int(config[kind]["points"])
-	return points
-
-func _on_shapes_panel_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_show_rules()
-
-# One diagram, name and value per shape in `shapes` (kind -> points), in the
-# computer's color or yours. Without `names` there's just the diagram and
-# value; `notes` adds a line under each saying whose shape it is.
-func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: int, cpu: bool, names: bool = true, notes: bool = false) -> void:
-	for child in into.get_children():
-		into.remove_child(child)
-		child.queue_free()
-	var copied: String = run.copied_shape(run.current_round()) if run != null else ""
-	for kind in shapes:
-		var entry := HBoxContainer.new()
-		entry.add_theme_constant_override("separation", 8 if names else 5)
-		entry.tooltip_text = Lang.t("%s: %d", [GameLogic.KIND_NAMES[kind], int(shapes[kind])])
-		var icon := Control.new()
-		icon.set_script(PatternIconScript)
-		icon.custom_minimum_size = Vector2(icon_px, icon_px)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.for_cpu = cpu
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		entry.add_child(icon)
-		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
-		var label := Label.new()
-		label.text = Lang.t("%s +%d", [GameLogic.KIND_NAMES[kind], int(shapes[kind])]) if names else "+%d" % int(shapes[kind])
-		if notes:
-			label.text += Lang.t("\nCopied from you") if kind == copied else Lang.t("\nOnly the computer")
-		label.add_theme_font_size_override("font_size", main.layout.text_px(text_size) if main.layout != null else text_size)
-		entry.add_child(label)
-		into.add_child(entry)
-
-# The announcement as a round starts: the computer's extra ways to score, and
-# its rival's twist or the boss rule. Nothing to say when it has none.
-func _show_threats() -> void:
-	var spec: Dictionary = run.current_round()
-	var extra: Dictionary = run.computer_extra_shapes(spec)
-	var twists: Array = rule_entries().filter(func(entry): return entry["group"] in ["Rival", "Boss rule"])
-	if extra.is_empty() and twists.is_empty() and RunState.computer_target(spec) == int(spec["target"]):
-		return
-	threat_dialog.title = String(spec["name"]) if run.in_elite else Lang.t("Round %d: %s", [run.round_number(), spec["name"]])
-	var goal := "Sudden Death: the first shape completed wins!" if boss_rule == "sudden_death" \
-		else Lang.t("%s.", RunState.target_text(spec))
-	if not extra.is_empty():
-		goal = Lang.t("Watch out! The computer has %s to score this round.\n%s", [
-			"an extra way" if extra.size() == 1 else Lang.t("%d extra ways", extra.size()), goal])
-	threat_dialog_text.text = goal
-	# A long list goes two to a line on a phone, without the notes.
-	var many := extra.size() > 2
-	_fill_shapes(threat_dialog_shapes, extra, 52 if many else 72, 18, true, true, not many)
-	threat_dialog_shapes.visible = not extra.is_empty()
-	_show_portraits(spec, twists)
-	var lines: Array = []
-	for entry in twists:
-		lines.append(Lang.t("%s: %s\n%s", [entry["group"], entry["name"], entry["text"]]))
-	threat_dialog_rule.text = "\n\n".join(lines)
-	threat_dialog_rule.visible = not lines.is_empty()
-	main.layout.popup(threat_dialog)
-
-# Who you're up against, at the top of the announcement: the rival, or the boss
-# and the rule it brings.
-func _show_portraits(spec: Dictionary, twists: Array) -> void:
-	_clear(threat_portraits)
-	if spec.has("icon"):
-		threat_portraits.add_child(RunIcon.make(spec["icon"], 104))
-	for entry in twists:
-		threat_portraits.add_child(RunIcon.make(entry["icon"], 104 if entry["group"] == "Rival" else 60))
-	threat_portraits.visible = threat_portraits.get_child_count() > 0
+# ---- Texts and settings ----
 
 func _run_intro_text() -> String:
 	return Lang.t("Take on %d rounds against the computer, each tougher than the last. You're X "

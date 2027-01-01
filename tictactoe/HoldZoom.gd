@@ -146,7 +146,7 @@ func _draw_cell(cell: Control, zoom: float, chosen: bool) -> void:
 	if cell.text != "" and not cell.is_covered():
 		var color := cell.get_theme_color("font_disabled_color" if cell.disabled else "font_color")
 		_draw_mark(font, cell.text, rect, color)
-	elif chosen and not cell.disabled and not main.game_over and not main.run_mode.is_aiming():
+	elif chosen and not cell.disabled and not main.game_over and not main.run_mode.item_bar.is_aiming():
 		# Where your mark would go.
 		_draw_mark(font, "O" if main.current_player == 2 and not main.is_notakto() else "X", rect,
 			Color(main.mark_color(main.current_player), 0.4))

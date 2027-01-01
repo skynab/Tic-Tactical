@@ -57,7 +57,7 @@ func is_dialog_open() -> bool:
 
 # Act on a key. False when it isn't one of ours.
 func _press(event: InputEventKey) -> bool:
-	var map_open: bool = main.run_mode.map_overlay.visible
+	var map_open: bool = main.run_mode.between.map_overlay.visible
 	var plain := not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed)
 	if STEPS.has(event.keycode) and plain:
 		if map_open or not event.shift_pressed:
@@ -72,9 +72,9 @@ func _press(event: InputEventKey) -> bool:
 	if not plain:
 		return false
 	if event.keycode == KEY_ESCAPE:
-		return click(main.run_mode.map_close_button) if map_open else main.run_mode.put_item_away()
+		return click(main.run_mode.between.map_close_button) if map_open else main.run_mode.item_bar.put_item_away()
 	if event.keycode == KEY_M:
-		return click(main.run_mode.map_close_button if map_open else main.run_mode.run_map_button)
+		return click(main.run_mode.between.map_close_button if map_open else main.run_mode.between.run_map_button)
 	if map_open:
 		return false
 	if event.keycode >= KEY_1 and event.keycode <= KEY_9:
@@ -93,7 +93,7 @@ func _press(event: InputEventKey) -> bool:
 
 # Move the cursor one step, or go on to the next stop if the map's open.
 func step(direction: String) -> void:
-	if main.run_mode.map_overlay.visible:
+	if main.run_mode.between.map_overlay.visible:
 		_move_on_map(1 if direction in ["right", "down"] else -1)
 		return
 	for entry in STEPS.values():
@@ -111,7 +111,7 @@ func click(button: BaseButton) -> bool:
 	return true
 
 func item_buttons() -> Array:
-	return main.run_mode.items_row.get_children().filter(func(c): return c is Button and c.is_visible_in_tree())
+	return main.run_mode.item_bar.items_row.get_children().filter(func(c): return c is Button and c.is_visible_in_tree())
 
 func _use_item(at: int) -> bool:
 	var items := item_buttons()
@@ -170,10 +170,10 @@ func _first_cell() -> int:
 # Go round the stops you can pick on the map.
 func _move_on_map(by: int) -> void:
 	var stops: Array = []
-	for row in main.run_mode.map_road.stops:
+	for row in main.run_mode.between.map_road.stops:
 		stops.append_array(row.filter(func(icon): return icon.state == "open"))
-	if main.run_mode.map_close_button.visible:
-		stops.append(main.run_mode.map_close_button)
+	if main.run_mode.between.map_close_button.visible:
+		stops.append(main.run_mode.between.map_close_button)
 	if stops.is_empty():
 		return
 	var at := stops.find(get_viewport().gui_get_focus_owner())

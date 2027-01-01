@@ -291,7 +291,7 @@ func _play_fight(run: RunState, levels: Array) -> Dictionary:
 		"name": String(run.current_round()["name"]), "elite": run.in_elite,
 		"rival": run_mode.rival, "rule": run_mode.boss_rule, "result": "", "stuck": "",
 	}
-	run_mode.threat_dialog.hide()
+	run_mode.readout.threat_dialog.hide()
 	# Marks we've bumped into in the Fog, until the turn is over.
 	var bumped: Array = []
 	for _n in range(MAX_MOVES):
@@ -351,7 +351,7 @@ func _what_we_see(level: int, bumped: Array) -> Dictionary:
 
 # Use an item as AIPlayer.think_item means it: press it, then what it's aimed at.
 func _use_item(use: Dictionary) -> void:
-	run_mode._on_item_pressed(use["id"])
+	run_mode.item_bar._on_item_pressed(use["id"])
 	for key in ["from", "index"]:
 		if use.has(key):
 			main._on_cell_pressed(use[key])
@@ -370,11 +370,11 @@ func _move_on(run: RunState) -> String:
 			return ""
 		if run_mode._run_result_open:
 			run_mode._on_run_result_closed()
-		elif run_mode._reward_open:
-			run_mode._take_reward(_best(run.offers.map(func(offer): return _worth(run, offer))))
-		elif run_mode._choosing:
-			run_mode._on_map_node_pressed(_pick_stop(run))
-		elif run_mode._node_open:
+		elif run_mode.between._reward_open:
+			run_mode.between._take_reward(_best(run.offers.map(func(offer): return _worth(run, offer))))
+		elif run_mode.between._choosing:
+			run_mode.between._on_map_node_pressed(_pick_stop(run))
+		elif run_mode.between._node_open:
 			_visit(run)
 		elif not main.game_over:
 			return ""
@@ -432,7 +432,7 @@ func _pick_stop(run: RunState) -> int:
 		return 3))]
 
 func _visit(run: RunState) -> void:
-	match run_mode._node_kind:
+	match run_mode.between._node_kind:
 		"shop":
 			# The best thing we can pay for, until nothing's worth its price.
 			while true:
@@ -442,13 +442,13 @@ func _visit(run: RunState) -> void:
 					return _worth(run, slot["reward"]))
 				if values.is_empty() or values.max() < 4.0:
 					break
-				run_mode._on_buy(_best(values))
+				run_mode.between._on_buy(_best(values))
 		"event":
-			run_mode._on_event_choice(_event_choice(run, run_mode._event_id))
+			run_mode.between._on_event_choice(_event_choice(run, run_mode.between._event_id))
 		"rest":
 			# Heal if there's much to heal, or train our lines.
-			run_mode._on_rest_choice(run.rest_options()[0 if _hurt(run) >= 2 else 1])
-	run_mode._on_node_left()
+			run_mode.between._on_rest_choice(run.rest_options()[0 if _hurt(run) >= 2 else 1])
+	run_mode.between._on_node_left()
 
 # Take what an event offers when it's cheap for what it gives. Curses aren't,
 # nor is gambling coins. The last choice always walks away, so an event that

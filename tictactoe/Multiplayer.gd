@@ -12,7 +12,7 @@ extends Node
 # WebSockets ride on top of HTTPS, so any free hosting tier (Fly.io,
 # Railway, Render) handles TLS, NAT, and reverse proxying for us.
 #
-# This knows about connections and seats, not about the game: Main.gd decides
+# This knows about connections and seats, not about the game: OnlinePlay.gd decides
 # what the messages mean. If the connection drops, this reconnects by itself,
 # and Main only sees `connection_lost`, then `joined` again.
 

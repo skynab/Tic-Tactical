@@ -355,8 +355,13 @@ Inside `tictactoe/`:
 
 - `project.godot` — Godot project config (registers the `Multiplayer` autoload)
 - `Main.tscn` — Main scene with all UI nodes. The run's dialogs and the map overlay sit under its `RunMode` node; the run bar and item bar stay in the main layout with the board.
-- `Main.gd` — The board and everything outside a run: placing and shifting, scoring and turns, the New Game dialog, the computer opponent's wiring, online play (including network input gating), and window sizing. Wherever a run changes how a round plays (a click, a placement, a score, the turn passing, the round ending), it calls a hook on `RunController.gd`.
-- `RunController.gd` — The roguelike run mode, on the `RunMode` node: the Start Run screen and saved profile, setting up each round on `Main.gd`'s board, the result and reward screens, the map and its shops, events and rests, the run bar, and what relics, items, rivals and boss rules (Quake, Gravity, Fog, Closing In, Wildfire, Sudden Death) do in play. Its hooks (listed together near the top) do nothing outside a run, so free play and online games never touch the run code. A new rival, boss rule or item is usually a table entry in `RunState.gd` plus code here: in round setup (`_start_run_round`), in the hook for the moment it acts, or in the item handlers.
+- `Main.gd` — The board and everything outside a run: placing and shifting, scoring and turns, starting a game, Undo, the computer opponent's wiring, and window sizing. Wherever a run changes how a round plays (a click, a placement, a score, the turn passing, the round ending), it calls a hook on `RunController.gd`.
+- `NewGameDialog.gd` — The New Game dialog: its controls, filling them in from a preset or from a game's settings, and its warnings. Every game starts from what it's set to, a run's rounds and a host's online games included.
+- `OnlinePlay.gd` — Playing over the network: hosting and joining, the messages for each move, and the snapshot of the whole game for anyone who arrives later.
+- `RunController.gd` — The roguelike run mode, on the `RunMode` node: the Start Run screen and saved profile, setting up each round on `Main.gd`'s board, the result screen, saving the run, the run bar, and what relics, rivals and boss rules (Quake, Gravity, Fog, Closing In, Wildfire, Sudden Death) do in play. Its hooks (listed together near the top) do nothing outside a run, so free play and online games never touch the run code. A new rival, boss rule or item is usually a table entry in `RunState.gd` plus code here: in round setup (`_start_run_round`), in the hook for the moment it acts, or in `RunItems.gd`. It has three helpers:
+  - `RunItems.gd` — The item bar: aiming an item at the board, and what each one does, in runs and in free play.
+  - `RunReadout.gd` — What's in force and what each side scores: the shapes panel, the chips, Rules, How to play, and the announcement as a round starts.
+  - `BetweenFights.gd` — The reward screen, the map, and its shops, events and rests.
 - `HistoryDialog.gd` — The run history screen: totals and past runs, read from the profile.
 - `SettingsDialog.gd` — The Settings screen: its controls, and putting the saved choices into effect.
 - `TouchScroll.gd` — Lets a finger scroll a dialog from anywhere in it, checkboxes and number boxes included.
@@ -388,7 +393,7 @@ Inside `tictactoe/`:
 - `GamePresets.gd` — The New Game dialog's presets, as a table (`LIST`).
 - `PatternIcon.gd` — Draws the small win-condition diagrams in the New Game dialog (a miniature board with the shape's cells lit). Pure `_draw()`, no child nodes.
 - `SessionLink.gd` — links to online games: finding the room code in one, the page's address, and what a browser tab keeps across a reload.
-- `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive, and reconnecting). Edit `RELAY_URL` at the top to point at your deployed relay.
+- `Multiplayer.gd` — WebSocket-relay multiplayer autoload (host/join/send/receive, and reconnecting). `OnlinePlay.gd` is what uses it. Edit `RELAY_URL` at the top to point at your deployed relay.
 - `tests/` — GDScript tests and the headless runner: `test_game_logic.gd` (pure board math), `test_ai.gd` (the computer opponent), `test_run_state.gd` (run rules), `test_profile.gd` (saved progress), `test_main_scene.gd` (integration tests that instantiate `Main.tscn` and play moves through it, reaching the run mode through `main.run_mode`), `run_tests.gd` (runner).
 - `icon.svg` — App icon
 
