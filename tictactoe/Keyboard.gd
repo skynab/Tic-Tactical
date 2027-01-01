@@ -140,6 +140,7 @@ func _focus_cell(index: int) -> void:
 		return
 	cursor = index
 	main.cells[index].grab_focus()
+	main.preview_cell_from_keyboard(index)
 
 func _is_gap(index: int) -> bool:
 	return GameLogic.tile_at(main.tiles, index) == GameLogic.TILE_VOID

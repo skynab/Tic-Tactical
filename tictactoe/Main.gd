@@ -242,6 +242,11 @@ var board_fx: BoardFX
 # The arrow the mouse is over ("up", "down", "left", "right"), whose shift the
 # board previews, or "" for none.
 var _preview_dir := ""
+# The cell the mouse (or a finger, or the keyboard) is on, or -1: the board
+# shows what a mark there would score.
+var _preview_cell := -1
+# The board before an arrow press or a Nudge that has yet to be scored.
+var _slid_from: Array = []
 # True from a finger lifting until the next touch or real mouse event. The
 # emulated mouse stays where the finger was, so nothing is really hovered.
 var _finger_lifted := false
@@ -724,6 +729,7 @@ func _rebuild_board() -> void:
 		grid_container.remove_child(child)
 		child.queue_free()
 	cells.clear()
+	_preview_cell = -1
 
 	grid_container.columns = grid_cols
 	var total := grid_cols * grid_rows
@@ -740,6 +746,9 @@ func _rebuild_board() -> void:
 		b.pressed.connect(_on_cell_clicked.bind(i))
 		b.gui_input.connect(hold_zoom.on_cell_input.bind(b))
 		b.gui_input.connect(_on_cell_input.bind(i))
+		b.mouse_entered.connect(_on_cell_hovered.bind(i))
+		b.mouse_exited.connect(_on_cell_unhovered.bind(i))
+		b.focus_exited.connect(_on_cell_unhovered.bind(i))
 		cells.append(b)
 	keyboard.on_new_board()
 	hold_zoom.cancel()
@@ -943,6 +952,11 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			})
 	var placed := placed_cell
 	placed_cell = -1
+	var was: Array = _slid_from
+	_slid_from = []
+	if placed >= 0:
+		was = board.duplicate()
+		was[placed] = 0
 	round_points = result["points"]
 	claimed_patterns = result["claimed"]
 	# The payouts arrive most valuable first, so the status note leads with
@@ -960,7 +974,7 @@ func _resolve_board(advance_turn: bool, by_shift: bool = false) -> void:
 			and result["awarded"].filter(func(entry): return int(entry["player"]) == mover).size() >= 3:
 		achievements.earn(["triple"])
 	# A shape you finished that pays nothing says why.
-	var unscored := run_mode.unscored_note(mover, placed, result["awarded"])
+	var unscored := run_mode.unscored_note(mover, was, result["awarded"])
 	if unscored != "":
 		notes.append(unscored)
 	# What a run adds once the board is scored: the Banker's toll, Momentum
@@ -1145,6 +1159,8 @@ func slide_board(direction: String, quake: bool = false, only_cell: int = -1) ->
 	var ground := _slide_tiles()
 	board = GameLogic.shift_board(before, grid_cols, grid_rows, direction, wraps, ground, only_cell)
 	var trips := BoardMotion.shift_moves(before, grid_cols, grid_rows, direction, wraps, ground, only_cell)
+	# Only a slide someone chose has to account for what it didn't score.
+	_slid_from = [] if quake else before
 	carry_claims(BoardMotion.moved_cells(trips))
 	_refresh_cells()
 	board_fx.play_shift(before, trips, direction, quake)
@@ -1202,13 +1218,29 @@ func _on_arrow_unhovered(direction: String) -> void:
 		_preview_dir = ""
 	_refresh_preview()
 
-# Show, update or take down the preview for the arrow under the mouse.
+func _on_cell_hovered(index: int) -> void:
+	_preview_cell = index
+	_refresh_preview()
+
+# The keyboard's cursor has moved onto a cell.
+func preview_cell_from_keyboard(index: int) -> void:
+	_finger_lifted = false
+	_on_cell_hovered(index)
+
+func _on_cell_unhovered(index: int) -> void:
+	if _preview_cell == index:
+		_preview_cell = -1
+		_refresh_preview()
+
+# Show, update or take down the preview for the arrow or the cell under the
+# mouse, with what the move would score.
 func _refresh_preview() -> void:
 	if board_fx == null:
 		return
 	var arrow: Button = _arrow_buttons().get(_preview_dir, null)
 	if _finger_lifted or arrow == null or arrow.disabled or game_over or cells.size() != board.size():
 		board_fx.hide_preview()
+		board_fx.show_forecast(_cell_forecast())
 		return
 	var seen := _visible_board()
 	var wraps := run_mode.wrap_players()
@@ -1218,6 +1250,41 @@ func _refresh_preview() -> void:
 	var after := GameLogic.shift_board(seen, grid_cols, grid_rows, _preview_dir, wraps, ground, only)
 	var trips := BoardMotion.shift_moves(seen, grid_cols, grid_rows, _preview_dir, wraps, ground, only)
 	board_fx.show_preview(seen, after, trips, _preview_dir)
+	board_fx.show_forecast(_forecast(seen, after, GameLogic.carry_claims(claimed_patterns, BoardMotion.moved_cells(trips))))
+
+# What a mark on the cell under the mouse would score, or {} when nothing can
+# be placed there now.
+func _cell_forecast() -> Dictionary:
+	if _preview_cell < 0 or _preview_cell >= cells.size() or cells.size() != board.size():
+		return {}
+	if _finger_lifted or game_over or cells[_preview_cell].disabled or _is_ai_turn() or run_mode.is_aiming():
+		return {}
+	if multiplayer_enabled and (current_player != my_side or mp_paused):
+		return {}
+	if tutorial.blocks_cell(_preview_cell) or puzzle.blocks():
+		return {}
+	var at := run_mode.landing_cell(_preview_cell)
+	var seen := _visible_board()
+	if at < 0 or int(seen[at]) != 0:
+		return {}
+	var after := seen.duplicate()
+	after[at] = current_player
+	return _forecast(seen, after, claimed_patterns)
+
+# What the player on turn's move from `seen` to `after` would score, by the
+# rules the move itself will be scored with: "paid", the shapes that would pay
+# either side, and "unpaid", one of theirs that wouldn't and why (see
+# RunController.unpaid_shape). Only a game played for points needs it: in the
+# others any finished shape settles it.
+func _forecast(seen: Array, after: Array, claimed: Dictionary) -> Dictionary:
+	if win_mode != WinMode.POINTS:
+		return {}
+	var result := GameLogic.resolve_round(after, win_patterns, claimed, round_points, true, targets(), current_player)
+	var paid: Array = result["awarded"].map(func(entry): return {"player": int(entry["player"]),
+		"name": GameLogic.pattern_name(entry["pattern"]), "points": GameLogic.pattern_points(entry["pattern"]),
+		"cells": GameLogic.pattern_cells(entry["pattern"])})
+	return {"paid": paid,
+		"unpaid": run_mode.unpaid_shape(current_player, seen, after, result["claimed"], result["awarded"])}
 
 # The board as the player can see it: a mark hidden in the Fog counts as an
 # empty cell.

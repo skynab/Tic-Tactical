@@ -1406,6 +1406,15 @@ msgstr "勢い: 矢印が戻りました"
 msgid "%s: no points, it overlaps one already paid"
 msgstr "{0}: 得点済みの形と重なるため0点"
 
+msgid "%s: no points, these marks already scored it"
+msgstr "{0}: このコマはこの形で得点済みのため0点"
+
+msgid "Scoring again"
+msgstr "もう一度得点するには"
+
+msgid "In a points game, a shape needs at least one mark that hasn't already scored that kind of shape. Sliding a finished shape along earns nothing. Point at a square or an arrow (on a touch screen, hold a finger on it) to see what it would score: what pays lights up with its points, and what doesn't turns grey and says why."
+msgstr "ポイント制では、同じ種類の形でまだ得点していないコマが1つ以上必要です。完成した形をずらしても得点にはなりません。マスや矢印にカーソルを合わせる（タッチ画面では指で押さえる）と、得点がわかります。得点になる形は点数つきで光り、ならない形は灰色になって理由が出ます。"
+
 msgid "%s: no points, already scored in these squares"
 msgstr "{0}: このマスでは得点済みのため0点"
 

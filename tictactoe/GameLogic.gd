@@ -586,6 +586,14 @@ static func has_paid_here(owned: Dictionary, pattern: Variant) -> bool:
 	return not record.get("copies", []).any(func(copy):
 		return not _is_separate(pattern) or pattern_cells(pattern).any(func(idx): return copy.has(idx)))
 
+# True when `pattern` shares its claim with a paid copy still standing in other
+# squares (an L touching one that has paid), rather than being that copy.
+static func overlaps_paid_copy(owned: Dictionary, pattern: Variant) -> bool:
+	var copies: Array = owned.get(_claim_kind(pattern), {}).get("copies", [])
+	var cells := pattern_cells(pattern)
+	return not copies.has(cells) and copies.any(func(copy):
+		return not _is_separate(pattern) or cells.any(func(idx): return copy.has(idx)))
+
 # Record in `owned` that `pattern` has paid.
 static func bank(owned: Dictionary, pattern: Variant) -> void:
 	var record: Dictionary = owned.get_or_add(_claim_kind(pattern), {})
