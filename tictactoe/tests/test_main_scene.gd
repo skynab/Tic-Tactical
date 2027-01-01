@@ -61,6 +61,7 @@ func run_all(root: Window) -> Array:
 	test_win_condition_diagrams(root)
 	test_diagrams_dim_when_condition_is_off(root)
 	test_export_presets_match_the_build_workflow(root)
+	test_icon_shows_its_marks()
 	test_placed_marks_keep_their_color(root)
 	test_marks_scale_with_the_board(root)
 	test_phone_shapes()
@@ -1216,6 +1217,13 @@ func test_export_presets_match_the_build_workflow(_root: Window) -> void:
 		_expect_true(names.has(expected),
 			"build.yml exports a preset named \"%s\" but export_presets.cfg has %s"
 			% [expected, str(names)])
+
+# The Windows .exe gets its icon from icon.svg. Godot leaves out any text in an
+# SVG, so the marks have to be drawn as shapes.
+func test_icon_shows_its_marks() -> void:
+	var image := (load("res://icon.svg") as Texture2D).get_image()
+	for at in [Vector2i(24, 24), Vector2i(104, 104)]:
+		_expect_true(image.get_pixelv(at).is_equal_approx(Color("66ccff")), "the icon should have an X at %s" % at)
 
 # A placed mark disables its cell, and a disabled button draws its text in
 # the theme's grey unless told otherwise. X should stay blue and O orange.
