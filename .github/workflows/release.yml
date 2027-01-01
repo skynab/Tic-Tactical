@@ -53,13 +53,13 @@ jobs:
       contents: write
     steps:
       - name: Download the Windows build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tic-tactical-windows
           path: windows
 
       - name: Download the Linux build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tic-tactical-linux
           path: linux
