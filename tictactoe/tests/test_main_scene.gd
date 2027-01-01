@@ -3551,7 +3551,7 @@ func test_compass_and_second_wind(root: Window) -> void:
 func test_arsonist_and_mason(root: Window) -> void:
 	var main := _with_twist(root, "arsonist", "")
 	var run_mode: Node = main.run_mode
-	_expect_true(run_mode.run_rule_label.text.contains("5 turns"), "the next fire is counted down: %s" % run_mode.run_rule_label.text)
+	_expect_true(run_mode.run_rule_label.text.contains("%d turns" % RunState.ARSON_EVERY), "the next fire is counted down: %s" % run_mode.run_rule_label.text)
 	main.tiles = []
 	var spot: int = main.board.size() - 1
 	main.board[spot] = 1

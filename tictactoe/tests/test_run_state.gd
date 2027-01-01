@@ -966,7 +966,7 @@ func test_tiers() -> void:
 	_expect_eq(int(RunState.new(1, {"tier": 1}).current_round()["target"]), int(base["target"]), "but the target's the same")
 	var two := RunState.new(1, {"tier": 2})
 	_expect_eq(two.coins, 0, "tier 2: no starting coins")
-	_expect_eq(RunState.new(1, {"tier": 2, "character": "gambler"}).coins, 8, "but the Gambler keeps the extra")
+	_expect_eq(RunState.new(1, {"tier": 2, "character": "gambler"}).coins, 6, "but the Gambler keeps half")
 	two.record_result(RunState.PLAYER, 0)
 	_expect_eq(two.last_coins, RunState.COIN_BASE - 1, "and wins pay 1 less")
 	_expect_eq(RunState.new(1, {"tier": 3}).max_hearts, RunState.STARTING_HEARTS - 2, "tier 3: 2 fewer hearts")

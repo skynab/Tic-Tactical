@@ -62,6 +62,8 @@ const REST_HEAL := 4
 # Coins: you start with some; every win pays COIN_BASE plus 1 for each 2 points
 # you won by (up to COIN_MARGIN_MAX), and an elite pays double.
 const COINS_START := 4
+# What tier 2 takes from your starting coins. Only the Gambler has more than this.
+const THIN_PURSE_LOSS := 6
 const COIN_BASE := 1
 const COIN_MARGIN_MAX := 2
 
@@ -150,7 +152,7 @@ const RIVALS := {
 	"twins": {"name": "The Twins", "text": "Every fifth turn, the second twin drops an extra mark at random."},
 	"copycat": {"name": "The Copycat", "text": "Learns the newest shape you've picked up and scores it too."},
 	"banker": {"name": "The Banker", "text": "Each time it scores, it takes 2 of your coins."},
-	"arsonist": {"name": "The Arsonist", "text": "Every 5 turns it sets fire to the ground under one of your marks. Move the mark off, or it burns up 4 turns later."},
+	"arsonist": {"name": "The Arsonist", "text": "Every 6 turns it sets fire to the ground under one of your marks. Move the mark off, or it burns up 4 turns later."},
 	"mason": {"name": "The Mason", "text": "Each time you score, it walls up an empty square."},
 }
 const SHIFTER_ARROWS := 4
@@ -159,7 +161,7 @@ const MIRROR_ARROWS := 1
 const HOARDER_MARKS := 1
 const TWINS_EVERY := 5
 const BANKER_TAKE := 2
-const ARSON_EVERY := 5
+const ARSON_EVERY := 6
 
 # Boss rules: a rule that changes the whole round. A round with
 # "boss_rule": "random" gets one, drawn per run.
@@ -352,7 +354,7 @@ const SHARED_BONUS := 1
 const TIERS := [
 	{"name": "Standard", "text": "The run as it comes."},
 	{"name": "Tier 1: Sharper", "text": "Every computer after the Warm-up plays one level smarter."},
-	{"name": "Tier 2: Thin Purse", "text": "You start with 4 fewer coins, and wins pay 1 less."},
+	{"name": "Tier 2: Thin Purse", "text": "You start with up to 6 fewer coins, and wins pay 1 less."},
 	{"name": "Tier 3: Fragile", "text": "2 fewer maximum hearts."},
 	{"name": "Tier 4: Tough Crowd", "text": "You need 1 more point than the computer to win a fight."},
 	{"name": "Tier 5: Marked", "text": "You start the run with a random curse."},
@@ -697,7 +699,7 @@ func _apply_loadout() -> void:
 	coins = int(loadout.get("coins", COINS_START))
 	max_hearts = int(loadout.get("max_hearts", STARTING_HEARTS))
 	if tier >= 2:
-		coins = maxi(0, coins - COINS_START)
+		coins = maxi(0, coins - THIN_PURSE_LOSS)
 	if tier >= 3:
 		max_hearts -= 2
 	hearts = max_hearts
