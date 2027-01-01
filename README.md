@@ -71,8 +71,8 @@ separate small Node.js service used only for online play.
 
     | Rival | Twist |
     | --- | --- |
-    | The Mirror | Answers each mark you place with one on the opposite cell, unless it spots a threat or a win. |
-    | The Shifter | Carries 8 arrows and is quick to use them. |
+    | The Mirror | Answers each mark you place with one on the opposite cell, unless it has a clearly better move. Carries 1 more arrow. |
+    | The Shifter | Carries 4 arrows and is quick to use them. |
     | The Hoarder | Starts the round with a mark already on the board. |
     | The Thief | Carries no arrows, but once a round it steals one of your marks instead of placing (the run bar shows whether it's used). |
     | The Twins | Every fifth turn, the second twin drops an extra mark at random. |
@@ -111,7 +111,7 @@ separate small Node.js service used only for online play.
        | Haggler | Everything in shops costs 1 coin less. |
        | Bandage | Get 1 heart back each time you win a fight. |
        | Thick Skin | Losing a fight costs 1 heart less, but always at least 1. |
-       | Tinkerer | Find a random item each time you win a fight. |
+       | Tinkerer | Find a random item every second time you win a fight. |
        | Grudge | Whenever the computer scores, you get an extra arrow use. |
        | Whetstone | Every new shape you learn from now on pays 1 more point. |
        | Compass | Your first arrow press each round doesn't end your turn. |
@@ -180,14 +180,14 @@ separate small Node.js service used only for online play.
       | The Architect | Also scores Diamond and 2x2 square from the start, but has 8 hearts. |
       | The Gambler | 12 coins, ★ cells every round, +1 coin a win, but 8 hearts. |
       | The Archer | 1 more arrow every round and the Momentum relic, but 8 hearts. |
-      | The Tinker | The Tinkerer relic, an Eraser and a Swap, but 8 hearts. |
+      | The Tinker | The Tinkerer relic and an Eraser, but 8 hearts. |
 
     - **Difficulty tiers**, climbed one at a time: winning at your highest tier opens the next, and each adds its rule on top of the ones below. The Start Run screen offers every tier you've opened, starting on the highest.
 
       | Tier | Adds |
       | --- | --- |
       | 1. Sharper | Every computer after the Warm-up plays one level smarter. |
-      | 2. Thin Purse | You start with no coins, and wins pay 1 less. |
+      | 2. Thin Purse | You start with 4 fewer coins, and wins pay 1 less. |
       | 3. Fragile | 2 fewer maximum hearts. |
       | 4. Tough Crowd | You need 1 more point than the computer to win a fight. |
       | 5. Marked | You start the run with a random curse. |

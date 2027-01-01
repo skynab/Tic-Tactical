@@ -1767,8 +1767,8 @@ msgstr "負けたときに失うハートが1つ減ります（最低1つは失�
 msgid "Tinkerer"
 msgstr "いじり屋"
 
-msgid "Find a random item each time you win a fight."
-msgstr "戦いに勝つたび、ランダムなアイテムが見つかります。"
+msgid "Find a random item every second time you win a fight."
+msgstr "戦いに2回勝つごとに、ランダムなアイテムが見つかります。"
 
 msgid "Grudge"
 msgstr "恨み"
@@ -1864,14 +1864,14 @@ msgstr "マスを選んでから矢印を押すと、その行か列だけが動
 msgid "The Mirror"
 msgstr "鏡"
 
-msgid "Answers each mark you place with one on the opposite cell, unless it spots a threat or a win."
-msgstr "あなたが置くたび、反対側のマスに置き返します。ただし、危ないときや勝てるときは別です。"
+msgid "Answers each mark you place with one on the opposite cell, unless it has a clearly better move. Carries 1 more arrow."
+msgstr "あなたが置くたび、反対側のマスに置き返します。ただし、明らかに良い手があるときは別です。矢印も1回分多く持っています。"
 
 msgid "The Shifter"
 msgstr "ずらし屋"
 
-msgid "Carries 8 arrows and is quick to use them."
-msgstr "矢印を8回分持ち、すぐに使ってきます。"
+msgid "Carries 4 arrows and is quick to use them."
+msgstr "矢印を4回分持ち、すぐに使ってきます。"
 
 msgid "The Hoarder"
 msgstr "ためこみ屋"
@@ -2011,8 +2011,8 @@ msgstr "毎ラウンド矢印が1回多く、レリック「勢い」を持っ�
 msgid "The Tinker"
 msgstr "細工師"
 
-msgid "Starts with the Tinkerer relic, an Eraser and a Swap, but has 8 hearts."
-msgstr "レリック「いじり屋」、「消しゴム」と「入れ替え」を1つずつ持って始まります。ただしハートは8個。"
+msgid "Starts with the Tinkerer relic and an Eraser, but has 8 hearts."
+msgstr "レリック「いじり屋」と「消しゴム」1つを持って始まります。ただしハートは8個。"
 
 msgid "Standard"
 msgstr "標準"
@@ -2029,8 +2029,8 @@ msgstr "「肩慣らし」の後のコンピューターが、すべて1段階�
 msgid "Tier 2: Thin Purse"
 msgstr "難度2: 薄い財布"
 
-msgid "You start with no coins, and wins pay 1 less."
-msgstr "コインなしで始まり、勝ったときのコインも1枚減ります。"
+msgid "You start with 4 fewer coins, and wins pay 1 less."
+msgstr "始めのコインが4枚減り、勝ったときのコインも1枚減ります。"
 
 msgid "Tier 3: Fragile"
 msgstr "難度3: 打たれ弱い"

@@ -107,7 +107,7 @@ const RELICS := {
 	"haggler": {"name": "Haggler", "text": "Everything in shops costs 1 coin less."},
 	"bandage": {"name": "Bandage", "text": "Get 1 heart back each time you win a fight."},
 	"thick_skin": {"name": "Thick Skin", "text": "Losing a fight costs 1 heart less, but always at least 1."},
-	"tinkerer": {"name": "Tinkerer", "text": "Find a random item each time you win a fight."},
+	"tinkerer": {"name": "Tinkerer", "text": "Find a random item every second time you win a fight."},
 	"grudge": {"name": "Grudge", "text": "Whenever the computer scores, you get an extra arrow use."},
 	"whetstone": {"name": "Whetstone", "text": "Every new shape you learn from now on pays 1 more point."},
 	"compass": {"name": "Compass", "text": "Your first arrow press each round doesn't end your turn."},
@@ -116,6 +116,7 @@ const RELICS := {
 	"phoenix": {"name": "Phoenix Feather", "text": "When you lose your last heart, get 3 back. Used up when it saves you."},
 }
 const PURSE_COINS := 1
+const TINKER_EVERY := 2
 const PIGGY_EVERY := 5
 const PIGGY_MAX := 3
 const PHOENIX_HEARTS := 3
@@ -142,8 +143,8 @@ const OFFER_COUNT := 3
 # Rivals: a twist on how the computer plays. Rounds with "rival": "random"
 # each get a different one, drawn per run. Main.gd carries them out.
 const RIVALS := {
-	"mirror": {"name": "The Mirror", "text": "Answers each mark you place with one on the opposite cell, unless it spots a threat or a win."},
-	"shifter": {"name": "The Shifter", "text": "Carries 8 arrows and is quick to use them."},
+	"mirror": {"name": "The Mirror", "text": "Answers each mark you place with one on the opposite cell, unless it has a clearly better move. Carries 1 more arrow."},
+	"shifter": {"name": "The Shifter", "text": "Carries 4 arrows and is quick to use them."},
 	"hoarder": {"name": "The Hoarder", "text": "Starts the round with a mark already on the board."},
 	"thief": {"name": "The Thief", "text": "Carries no arrows, but once a round it steals one of your marks instead of placing."},
 	"twins": {"name": "The Twins", "text": "Every fifth turn, the second twin drops an extra mark at random."},
@@ -152,8 +153,9 @@ const RIVALS := {
 	"arsonist": {"name": "The Arsonist", "text": "Every 5 turns it sets fire to the ground under one of your marks. Move the mark off, or it burns up 4 turns later."},
 	"mason": {"name": "The Mason", "text": "Each time you score, it walls up an empty square."},
 }
-const SHIFTER_ARROWS := 8
+const SHIFTER_ARROWS := 4
 const SHIFTER_SHIFT_COST := 1.5
+const MIRROR_ARROWS := 1
 const HOARDER_MARKS := 1
 const TWINS_EVERY := 5
 const BANKER_TAKE := 2
@@ -335,9 +337,9 @@ const CHARACTERS := {
 	},
 	"tinker": {
 		"name": "The Tinker",
-		"text": "Starts with the Tinkerer relic, an Eraser and a Swap, but has 8 hearts.",
+		"text": "Starts with the Tinkerer relic and an Eraser, but has 8 hearts.",
 		"relics": ["tinkerer"],
-		"items": {"eraser": 1, "swap": 1},
+		"items": {"eraser": 1},
 		"max_hearts": 8,
 	},
 }
@@ -350,7 +352,7 @@ const SHARED_BONUS := 1
 const TIERS := [
 	{"name": "Standard", "text": "The run as it comes."},
 	{"name": "Tier 1: Sharper", "text": "Every computer after the Warm-up plays one level smarter."},
-	{"name": "Tier 2: Thin Purse", "text": "You start with no coins, and wins pay 1 less."},
+	{"name": "Tier 2: Thin Purse", "text": "You start with 4 fewer coins, and wins pay 1 less."},
 	{"name": "Tier 3: Fragile", "text": "2 fewer maximum hearts."},
 	{"name": "Tier 4: Tough Crowd", "text": "You need 1 more point than the computer to win a fight."},
 	{"name": "Tier 5: Marked", "text": "You start the run with a random curse."},
@@ -570,6 +572,8 @@ var last_round_index: int = -1
 var heart_saved: bool = false
 # The same for a loss that used up the Phoenix Feather.
 var revived: bool = false
+# Fights won since the Tinkerer last found an item.
+var tinkering: int = 0
 var max_hearts: int = STARTING_HEARTS
 
 # Your build. `shapes` maps each shape you score to the bonus points it has
@@ -653,6 +657,7 @@ const SAVED := [
 	"hearts", "round_index", "attempt", "last_outcome", "last_round_index", "heart_saved", "max_hearts",
 	"shapes", "relics", "items", "curses", "coins", "shapes_taken", "elites_beaten", "max_coins",
 	"last_coins", "picks_left", "boss", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers", "revived",
+	"tinkering",
 ]
 
 # The run as plain data, for `from_save`.
@@ -674,7 +679,8 @@ static func from_save(data: Variant) -> RunState:
 		if field == "boss" and not data.has("boss"):
 			run.boss = 0
 			continue
-		if field == "revived" and not data.has("revived"):
+		# Runs saved before these were kept.
+		if field in ["revived", "tinkering"] and not data.has(field):
 			continue
 		if typeof(data.get(field)) != typeof(run.get(field)):
 			return null
@@ -691,7 +697,7 @@ func _apply_loadout() -> void:
 	coins = int(loadout.get("coins", COINS_START))
 	max_hearts = int(loadout.get("max_hearts", STARTING_HEARTS))
 	if tier >= 2:
-		coins = 0
+		coins = maxi(0, coins - COINS_START)
 	if tier >= 3:
 		max_hearts -= 2
 	hearts = max_hearts
@@ -908,6 +914,9 @@ func _pay(margin: int, elite: bool) -> void:
 		hearts += 1
 		last_perks.append("Your Bandage gives back a heart.")
 	if has_relic("tinkerer"):
+		tinkering += 1
+	if tinkering >= TINKER_EVERY:
+		tinkering = 0
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash("%d:tinkerer:%d:%s" % [run_seed, round_index, elite])
 		var found := _pick_item(rng)
@@ -1135,13 +1144,15 @@ func player_arrows(spec: Dictionary) -> int:
 		n -= 1
 	return maxi(0, n)
 
-# The computer's arrow uses in round `spec`; the Shifter carries plenty
-# and the Thief none (a steal is worth two moves as it is).
+# The computer's arrow uses in round `spec`; the Shifter carries plenty,
+# the Mirror a spare, and the Thief none (a steal is worth two moves as it is).
 func enemy_arrows(spec: Dictionary) -> int:
 	var n := int(spec["enemy_arrows"])
 	match rival_for(spec):
 		"shifter":
 			n = maxi(n, SHIFTER_ARROWS)
+		"mirror":
+			n += MIRROR_ARROWS
 		"thief":
 			n = 0
 	return n

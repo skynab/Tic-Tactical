@@ -157,9 +157,10 @@ var _ai_extra := 0
 var _twins_second := false
 var _twins_turns := 0
 # How much better (in AIPlayer score) the Mirror's own move has to be before
-# it stops copying you: a couple of points' worth, so it still copies small
-# stuff but deals with threats and takes wins.
-const MIRROR_SLACK := 25.0
+# it stops copying you: one point's worth, so it still copies small stuff but
+# deals with threats, takes points and wins, and sets up double threats. (At
+# two and a half points' worth, it lost nine fights in ten.)
+const MIRROR_SLACK := 10.0
 # Quake: turns until the board lurches, and which way it will go.
 var _quake_countdown := 0
 var _quake_dir := ""
@@ -648,9 +649,8 @@ func rival_move() -> Dictionary:
 	return move
 
 # The computer's chosen `move`, as the round's rival would play it. The Mirror
-# answers your placement on the opposite cell when it's free, unless that
-# would mean ignoring a threat or a win: when its own best move beats the
-# mirrored one by MIRROR_SLACK or more, it plays that.
+# answers your placement on the opposite cell when it's free, unless its own
+# best move beats the mirrored one by MIRROR_SLACK or more: then it plays that.
 func adjust_ai_move(state: Dictionary, move: Dictionary) -> Dictionary:
 	if rival == "mirror" and _last_placement >= 0 and String(move.get("type", "")) != "":
 		var mirror := GameLogic.mirror_cell(_last_placement, main.grid_cols, main.grid_rows)
