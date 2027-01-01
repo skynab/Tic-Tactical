@@ -1,0 +1,45 @@
+name: Mac check
+
+# Opens the macOS build on a Mac. build.yml exports it on Linux, which can't tell
+# whether a Mac would take it, and Actions' Macs have Apple chips, which are the
+# strict ones about signatures.
+#
+# It runs after each build of dev, apart from it, because GitHub is sometimes out
+# of Macs and cancels the job after 15 minutes. That mustn't fail the build or
+# hold up a release, so look here before tagging one. Cancelled means it was never
+# tried: press "Re-run" on it.
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [dev]
+
+# The build belongs to another run, which takes this to download from.
+permissions:
+  actions: read
+
+jobs:
+  open:
+    name: Open the macOS build
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the macOS build
+        uses: actions/download-artifact@v8
+        with:
+          name: tic-tactical-macos
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check its signature, and start it
+        run: |
+          set -euo pipefail
+          ditto -x -k Tic-Tactical.zip .
+          codesign --verify --deep --strict --verbose=2 Tic-Tactical.app
+          Tic-Tactical.app/Contents/MacOS/Tic-Tactical --headless --quit-after 120 2>&1 | tee run.log
+          if grep -q "SCRIPT ERROR" run.log; then
+            echo "::error::The game started with script errors"
+            exit 1
+          fi

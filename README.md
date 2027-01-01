@@ -425,7 +425,7 @@ To get a build: open the **Actions** tab, click the run you want, and download t
 Notes on how it's set up:
 
 - **Both desktop presets embed the `.pck` into the binary**, so each download is one file that still runs when it's the only thing someone extracts. (By default Godot writes the executable and its `.pck` side by side, and the game breaks if they're separated.)
-- **The macOS build is signed without an identity**, which Apple chips insist on and which costs nothing. Opening it without a warning would take a paid Apple developer account, and sending each build to Apple to be notarized. Since it's exported on Linux, a last job opens it on one of GitHub's Macs to check that it runs.
+- **The macOS build is signed without an identity**, which Apple chips insist on and which costs nothing. Opening it without a warning would take a paid Apple developer account, and sending each build to Apple to be notarized. Since it's exported on Linux, `mac-check.yml` opens it on one of GitHub's Macs after each build of `dev`. GitHub is sometimes out of Macs and cancels that, so it's kept apart: it can't fail the build or hold up a release.
 - **The web build has threads disabled** (`variant/thread_support=false`). A threaded web build only boots on a page served with cross-origin isolation headers (COOP/COEP), which static hosts — GitHub Pages included — don't send. The no-threads build runs on any static file server.
 - **The web build uses the Compatibility renderer.** The desktop default is Forward+, which needs Vulkan; browsers don't have it, so a web build on Forward+ would export but not start. Godot 4.6 already defaults web exports to Compatibility (`rendering/renderer/rendering_method.web`), so `project.godot` doesn't set it: the editor only saves settings that differ from the default, and removes the line if you add it. A test (`tests/test_main_scene.gd`) checks the setting still resolves to `gl_compatibility`, so a project override or a future engine default can't quietly break the web build.
 - **`export_presets.cfg` is committed.** That file is normally editor-generated and often gitignored, but CI needs it — `godot --export-release` takes a preset *name*, and without the file there's no preset to name. The build workflow refers to the presets as `Windows Desktop`, `Linux`, `macOS`, and `Web`; opening Project > Export in the editor may rewrite the file, so a test (`tests/test_main_scene.gd`) asserts those four names still exist rather than letting a rename surface as a confusing CI failure.
@@ -441,6 +441,7 @@ godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ## Making a Release
 `.github/workflows/release.yml` publishes a [GitHub release](https://github.com/skynab/Tic-Tactical/releases) when a version tag is pushed. It runs the tests, builds the game, and attaches `Tic-Tactical-<version>-windows.zip`, `Tic-Tactical-<version>-macos.zip` and `Tic-Tactical-<version>-linux.tar.gz`. If a test or a build fails, it publishes nothing.
 
+0. Look at the latest **Mac check** in the **Actions** tab. A release doesn't wait for it; if it was cancelled, re-run it.
 1. Set the new version in `config/version` in `tictactoe/project.godot`, and get that onto `dev`.
 2. Tag that commit with the same version and push the tag:
 

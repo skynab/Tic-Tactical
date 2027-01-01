@@ -140,27 +140,3 @@ jobs:
           path: build/${{ matrix.artifact }}/
           retention-days: 14
           if-no-files-found: error
-
-  # The export above runs on Linux, which can't tell whether a Mac would take it.
-  # Actions' Macs have Apple chips, which are the strict ones about signatures.
-  open-on-mac:
-    name: Open the macOS build
-    needs: export
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - name: Download the macOS build
-        uses: actions/download-artifact@v8
-        with:
-          name: tic-tactical-macos
-
-      - name: Check its signature, and start it
-        run: |
-          set -euo pipefail
-          ditto -x -k Tic-Tactical.zip .
-          codesign --verify --deep --strict --verbose=2 Tic-Tactical.app
-          Tic-Tactical.app/Contents/MacOS/Tic-Tactical --headless --quit-after 120 2>&1 | tee run.log
-          if grep -q "SCRIPT ERROR" run.log; then
-            echo "::error::The game started with script errors"
-            exit 1
-          fi
