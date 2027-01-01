@@ -513,6 +513,8 @@ func test_twins_and_shifter_numbers() -> void:
 	_expect_eq(run.enemy_arrows(spec), RunState.SHIFTER_ARROWS, "the Shifter carries extra arrows")
 	run.rivals[1] = "thief"
 	_expect_eq(run.enemy_arrows(spec), 0, "the Thief carries no arrows")
+	run.rivals[1] = "mirror"
+	_expect_eq(run.enemy_arrows(spec), int(spec["enemy_arrows"]) + RunState.MIRROR_ARROWS, "the Mirror carries one more")
 	run.rivals[1] = "shifter"
 	_expect_eq(int(run.computer_shape_config(spec)["line"]["points"]), int(spec["shapes"]["line"]), "the Shifter's shapes pay in full")
 
@@ -854,8 +856,14 @@ func test_run_relics() -> void:
 	run.record_result(RunState.PLAYER, 2)
 	_expect_eq(run.last_coins, RunState.COIN_BASE + 1 + RunState.PURSE_COINS, "Deep Pockets pays extra")
 	_expect_eq(run.hearts, run.max_hearts - 2, "the Bandage gives a heart back")
-	_expect_eq(run.items.size(), 1, "the Tinkerer finds an item")
-	_expect_eq(run.last_perks.size(), 2, "and the reward screen can say so")
+	_expect_eq(run.items.size(), 0, "the Tinkerer finds nothing on the first win")
+	_expect_eq(run.last_perks.size(), 1, "so only the Bandage is mentioned")
+	var later := RunState.from_save(run.to_save())
+	later.record_result(RunState.PLAYER, 2)
+	_expect_eq(later.items.size(), 1, "but an item on the second, saved and loaded in between")
+	_expect_eq(later.last_perks.size(), 2, "and the reward screen can say so")
+	later.record_result(RunState.PLAYER, 2)
+	_expect_eq(later.tinkering, 1, "then it starts over")
 	run.skip_offers()
 	for j in run.open_stops():
 		if String(run.fork_nodes()[j]["type"]) == "shop":
@@ -958,6 +966,7 @@ func test_tiers() -> void:
 	_expect_eq(int(RunState.new(1, {"tier": 1}).current_round()["target"]), int(base["target"]), "but the target's the same")
 	var two := RunState.new(1, {"tier": 2})
 	_expect_eq(two.coins, 0, "tier 2: no starting coins")
+	_expect_eq(RunState.new(1, {"tier": 2, "character": "gambler"}).coins, 6, "but the Gambler keeps half")
 	two.record_result(RunState.PLAYER, 0)
 	_expect_eq(two.last_coins, RunState.COIN_BASE - 1, "and wins pay 1 less")
 	_expect_eq(RunState.new(1, {"tier": 3}).max_hearts, RunState.STARTING_HEARTS - 2, "tier 3: 2 fewer hearts")
@@ -1064,12 +1073,13 @@ func test_new_relics_and_characters() -> void:
 	_expect_eq(archer.player_arrows(RunState.ROUNDS[0]), int(RunState.ROUNDS[0]["player_arrows"]) + 1, "the Archer's extra arrow")
 	_expect_eq(archer.relics, ["momentum"], "and relic")
 	var tinker := RunState.new(1, {"character": "tinker"})
-	_expect_eq([tinker.relics, tinker.items], [["tinkerer"], {"eraser": 1, "swap": 1}], "the Tinker's bag")
+	_expect_eq([tinker.relics, tinker.items], [["tinkerer"], {"eraser": 1}], "the Tinker's bag")
 	tinker.use_item("eraser")
-	_expect_eq(RunState.new(1, {"character": "tinker"}).items, {"eraser": 1, "swap": 1}, "a fresh one each run")
+	_expect_eq(RunState.new(1, {"character": "tinker"}).items, {"eraser": 1}, "a fresh one each run")
 	# A run saved before the Phoenix Feather.
 	var old := tinker.to_save()
 	old.erase("revived")
+	old.erase("tinkering")
 	_expect_true(RunState.from_save(old) != null, "an older save still loads")
 
 func test_new_rivals_and_boss_rules() -> void:

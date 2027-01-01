@@ -53,6 +53,7 @@ const MAX_BACKLOG := 0.7
 const MAX_QUEUE := 10
 
 const ARROWS := {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
+const COLOR_UNPAID := Color(0.62, 0.62, 0.68)  # a shape that wouldn't pay
 # What the arrow preview leaves behind: old places and trails.
 const COLOR_GONE := Color(0.7, 0.7, 0.75)
 const GONE_ALPHA := 0.3
@@ -135,6 +136,8 @@ var _recap_at := 0
 var _recap_t := 0.0
 # The arrow preview while one is up, else {} (see show_preview).
 var _preview: Dictionary = {}
+# What the move being looked at would score, else {} (see show_forecast).
+var _forecast: Dictionary = {}
 # Cells this layer has covered, by index.
 var _covered: Dictionary = {}
 var _players: Array = []
@@ -182,6 +185,7 @@ func clear() -> void:
 	_effects.clear()
 	_sounds_due.clear()
 	_preview = {}
+	_forecast = {}
 	_recap = []
 	_beat_t = 0.0
 	_sync_covers()
@@ -504,6 +508,17 @@ func hide_preview() -> void:
 	_sync_covers()
 	queue_redraw()
 
+# What the arrow or cell being looked at would score (Main._forecast), or {}
+# for nothing. Shown while no beat is playing.
+func show_forecast(forecast: Dictionary) -> void:
+	if forecast.is_empty() and _forecast.is_empty():
+		return
+	_forecast = forecast
+	queue_redraw()
+
+func forecast() -> Dictionary:
+	return _forecast
+
 # ---------------------------------------------------------------------------
 # Beats
 # ---------------------------------------------------------------------------
@@ -682,8 +697,11 @@ func _draw() -> void:
 		return
 	if not _queue.is_empty():
 		_draw_beat(_queue[0], _beat_t, geo)
-	elif not _preview.is_empty():
-		_draw_preview(geo)
+	else:
+		_draw_forecast_cells(geo)
+		if not _preview.is_empty():
+			_draw_preview(geo)
+		_draw_forecast_captions(geo)
 	# Dead Notakto boards, once the mark that did it has landed.
 	if not _is_placing():
 		for line in main.dead_lines():
@@ -705,25 +723,66 @@ func _is_still(index: int) -> bool:
 func _draw_recap(geo: Dictionary) -> void:
 	var shape: Dictionary = _recap[_recap_at]
 	var color: Color = main.mark_color(int(shape["player"]))
-	var around := Rect2()
-	for index in shape["cells"]:
-		var rect := _cell_rect(geo, int(index))
-		around = rect if around.size == Vector2.ZERO else around.merge(rect)
-		var box := _box(Color(color, 0.38), color.lightened(0.35))
-		box.set_border_width_all(4)
-		draw_style_box(box, rect)
+	_light_cells(geo, shape["cells"], color)
+	var around := _around(geo, shape["cells"])
 	_draw_caption(geo, "%s +%d" % [Lang.t(shape["name"]), shape["points"]], Vector2(around.get_center().x, around.position.y), color)
 
-# `text` in a small dark box centered on `at`, kept over the board.
-func _draw_caption(geo: Dictionary, text: String, at: Vector2, color: Color) -> void:
+func _light_cells(geo: Dictionary, shape_cells: Array, color: Color) -> void:
+	for index in shape_cells:
+		var box := _box(Color(color, 0.38), color.lightened(0.35))
+		box.set_border_width_all(4)
+		draw_style_box(box, _cell_rect(geo, int(index)))
+
+func _around(geo: Dictionary, shape_cells: Array) -> Rect2:
+	var around := _cell_rect(geo, int(shape_cells[0]))
+	for index in shape_cells:
+		around = around.merge(_cell_rect(geo, int(index)))
+	return around
+
+# What the move being looked at would score: the shapes that pay are lit in
+# their side's color, one that doesn't is grey.
+func _draw_forecast_cells(geo: Dictionary) -> void:
+	var unpaid: Dictionary = _forecast.get("unpaid", {})
+	if not unpaid.is_empty():
+		_light_cells(geo, unpaid["cells"], COLOR_UNPAID)
+	for shape in _forecast.get("paid", []):
+		_light_cells(geo, shape["cells"], main.mark_color(int(shape["player"])))
+
+# And over them, a line for each side that scores and one for why a shape
+# doesn't, each below the last where they'd touch.
+func _draw_forecast_captions(geo: Dictionary) -> void:
+	var lines: Array = []
+	for player in [1, 2]:
+		var shapes: Array = _forecast.get("paid", []).filter(func(shape): return int(shape["player"]) == player)
+		if not shapes.is_empty():
+			lines.append([", ".join(shapes.map(func(shape): return "%s +%d" % [Lang.t(shape["name"]), shape["points"]])),
+				shapes[0]["cells"], main.mark_color(player)])
+	var unpaid: Dictionary = _forecast.get("unpaid", {})
+	if not unpaid.is_empty():
+		lines.append([unpaid["why"], unpaid["cells"], COLOR_UNPAID])
+	var taken: Array = []
+	for line in lines:
+		var around := _around(geo, line[1])
+		taken.append(_draw_caption(geo, line[0], Vector2(around.get_center().x, around.position.y), line[2], taken))
+
+# `text` in a small dark box centered on `at`, kept over the board, smaller if
+# it's too long for it, and below any of the boxes `taken`. Returns its box.
+func _draw_caption(geo: Dictionary, text: String, at: Vector2, color: Color, taken: Array = []) -> Rect2:
 	var font: Font = geo["font"]
 	var fs := 22
+	var room := _cell_rect(geo, 0).merge(_cell_rect(geo, main.cells.size() - 1)).size.x - 20.0
+	while fs > 12 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		fs -= 1
 	var size := Vector2(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 20.0, font.get_height(fs) + 6.0)
 	var board := _cell_rect(geo, 0).merge(_cell_rect(geo, main.cells.size() - 1))
 	var corner := at - size / 2
 	corner.x = clampf(corner.x, board.position.x, maxf(board.position.x, board.end.x - size.x))
+	for box in taken:
+		if box.intersects(Rect2(corner, size)):
+			corner.y = box.end.y + 2.0
 	draw_style_box(_box(Color(0.1, 0.1, 0.14, 0.94), color), Rect2(corner, size))
 	draw_string(font, corner + Vector2(10.0, 3.0 + font.get_ascent(fs)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	return Rect2(corner, size)
 
 # A bar through a line of three, end to end.
 func _draw_strike(geo: Dictionary, line: Array) -> void:

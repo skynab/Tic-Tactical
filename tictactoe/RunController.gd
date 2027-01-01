@@ -157,9 +157,10 @@ var _ai_extra := 0
 var _twins_second := false
 var _twins_turns := 0
 # How much better (in AIPlayer score) the Mirror's own move has to be before
-# it stops copying you: a couple of points' worth, so it still copies small
-# stuff but deals with threats and takes wins.
-const MIRROR_SLACK := 25.0
+# it stops copying you: one point's worth, so it still copies small stuff but
+# deals with threats, takes points and wins, and sets up double threats. (At
+# two and a half points' worth, it lost nine fights in ten.)
+const MIRROR_SLACK := 10.0
 # Quake: turns until the board lurches, and which way it will go.
 var _quake_countdown := 0
 var _quake_dir := ""
@@ -521,40 +522,50 @@ func after_scoring(mover: int, before: Dictionary, by_shift: bool) -> Array:
 		notes.append("Momentum: arrow back")
 	return notes
 
-# Why a shape `mover` has just finished with a mark on `placed` paid nothing,
-# or "" when there's nothing to explain. Without it, a shape the computer
-# scores and you don't, or an L touching one that has paid, looks like a bug.
-func unscored_note(mover: int, placed: int, awarded: Array) -> String:
-	if placed < 0 or (run != null and mover != RunState.PLAYER):
+# Why a shape `mover` has just finished paid nothing, or "" when there's nothing
+# to explain. `before` is the board before the move, [] to say nothing. Without
+# it, a shape the computer scores and you don't, or one made of marks that have
+# already paid, looks like a bug.
+func unscored_note(mover: int, before: Array, awarded: Array) -> String:
+	if before.is_empty() or (run != null and mover != RunState.PLAYER):
 		return ""
+	return String(unpaid_shape(mover, before, main.board, main.claimed_patterns, awarded).get("why", ""))
+
+# The first shape `mover` finishes between two boards without being paid for
+# it, as {"cells", "why"}, or {}. `claimed` and `awarded` are what
+# GameLogic.resolve_round gave for `after`, which may be a move only being
+# looked at. A kind that did pay isn't mentioned.
+func unpaid_shape(mover: int, before: Array, after: Array, claimed: Dictionary, awarded: Array) -> Dictionary:
 	if run == null and main.win_mode != Main.WinMode.POINTS:
-		return ""
+		return {}
 	var paid: Dictionary = {}
 	for entry in awarded:
 		if int(entry["player"]) == mover:
 			paid[String(entry["pattern"]["kind"])] = true
-	var mine: Dictionary = round_shape_configs.get(mover, {})
 	for pattern in main.win_patterns:
-		var kind := String(pattern["kind"])
+		if paid.has(String(pattern["kind"])):
+			continue
 		var cells := GameLogic.pattern_cells(pattern)
-		if paid.has(kind) or not cells.has(placed):
+		if not cells.all(func(idx): return int(after[idx]) == mover) \
+				or cells.all(func(idx): return int(before[idx]) == mover):
 			continue
-		if not cells.all(func(idx): return int(main.board[idx]) == mover):
-			continue
-		var shape := GameLogic.pattern_name(pattern)
-		if GameLogic.has_paid_here(main.claimed_patterns[mover], pattern):
-			return Lang.t("%s: no points, already scored in these squares", shape)
-		if run == null:
-			# Both sides score everything here; only an overlap goes unpaid.
-			if pattern.get("separate", false):
-				return Lang.t("%s: no points, it overlaps one already paid", shape)
-			continue
-		if GameLogic.pattern_player(pattern) == mover:
+		var why := _why_unpaid(mover, pattern, claimed[mover])
+		if why != "":
+			return {"cells": cells, "why": why}
+	return {}
+
+func _why_unpaid(mover: int, pattern: Dictionary, owned: Dictionary) -> String:
+	var shape := GameLogic.pattern_name(pattern)
+	if GameLogic.has_paid_here(owned, pattern):
+		return Lang.t("%s: no points, already scored in these squares", shape)
+	if run == null or GameLogic.pattern_player(pattern) == mover:
+		if GameLogic.overlaps_paid_copy(owned, pattern):
 			return Lang.t("%s: no points, it overlaps one already paid", shape)
-		if not mine.has(kind):
-			return Lang.t("%s: not one of your shapes this round", shape)
-		if run.has_curse("crooked") and GameLogic.is_diagonal_line(pattern, main.grid_cols):
-			return "Crooked Lines: diagonals don't count"
+		return Lang.t("%s: no points, these marks already scored it", shape)
+	if not round_shape_configs.get(mover, {}).has(String(pattern["kind"])):
+		return Lang.t("%s: not one of your shapes this round", shape)
+	if run.has_curse("crooked") and GameLogic.is_diagonal_line(pattern, main.grid_cols):
+		return Lang.t("Crooked Lines: diagonals don't count")
 	return ""
 
 # The turn has just passed to Main's current_player. Returns true when a boss
@@ -648,9 +659,8 @@ func rival_move() -> Dictionary:
 	return move
 
 # The computer's chosen `move`, as the round's rival would play it. The Mirror
-# answers your placement on the opposite cell when it's free, unless that
-# would mean ignoring a threat or a win: when its own best move beats the
-# mirrored one by MIRROR_SLACK or more, it plays that.
+# answers your placement on the opposite cell when it's free, unless its own
+# best move beats the mirrored one by MIRROR_SLACK or more: then it plays that.
 func adjust_ai_move(state: Dictionary, move: Dictionary) -> Dictionary:
 	if rival == "mirror" and _last_placement >= 0 and String(move.get("type", "")) != "":
 		var mirror := GameLogic.mirror_cell(_last_placement, main.grid_cols, main.grid_rows)
@@ -2498,6 +2508,7 @@ const HELP := [
 	["The goal", "Take turns placing marks. Make a shape that counts, such as three in a row, to win or to score its points. New Game sets which shapes count, and whether the first one wins or you play to a points target. Against the computer you can play either side, and you choose who goes first."],
 	["Arrows", "Instead of placing, press an arrow beside the board to push every piece one step that way. Pieces pushed off the edge are gone. You only get a few, and an arrow usually takes your turn."],
 	["★ squares", "Place on one to earn an extra arrow."],
+	["Scoring again", "In a points game, a shape needs at least one mark that hasn't already scored that kind of shape. Sliding a finished shape along earns nothing. Point at a square or an arrow (on a touch screen, hold a finger on it) to see what it would score: what pays lights up with its points, and what doesn't turns grey and says why."],
 	["Undo", "The curved arrow in the top right corner takes back your last move, along with the computer's reply. It's not there in runs or online."],
 	["Special tiles", "Some boards have walls, pits, ice and more. More options in New Game lists what each one does."],
 	["Notakto", "A game of its own, among the presets in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],

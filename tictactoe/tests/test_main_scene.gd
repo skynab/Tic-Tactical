@@ -34,6 +34,8 @@ func run_all(root: Window) -> Array:
 	test_square_rebuilt_after_a_shift_pays(root)
 	test_shapes_built_off_a_four_in_a_row(root)
 	test_unscored_shapes_say_why(root)
+	test_moves_show_what_they_would_score(root)
+	test_forecast_keeps_fog_and_separate_shapes(root)
 	test_what_scored_is_shown(root)
 	test_quake_keeps_the_score_note(root)
 	test_full_board_waits_for_arrows(root)
@@ -610,6 +612,82 @@ func test_unscored_shapes_say_why(root: Window) -> void:
 	main.current_player = 1
 	main._on_cell_pressed(1)
 	_expect_true(main.last_score_note.contains("L shape: no points, it overlaps one already paid"), "the second should say why not: %s" % main.last_score_note)
+	_free_main(root, main)
+
+# Looking at a square or an arrow shows what it would score, and the move then
+# does just that.
+func test_moves_show_what_they_would_score(root: Window) -> void:
+	var main := _make_main(root)
+	_configure(main, main.WinMode.POINTS, 99, {"line": {"enabled": true, "points": 3}})
+	main.bonus_armed.clear()
+	main.shifts_left = {1: 9, 2: 9}
+	main.board = [1, 1, 0, 0, 0, 0, 0, 2, 0]
+	main._refresh_cells()
+	main.cells[3].mouse_entered.emit()
+	_expect_eq(main.board_fx.forecast().get("paid", []), [], "a square that finishes nothing shows nothing")
+	main.cells[2].mouse_entered.emit()
+	var paid: Array = main.board_fx.forecast()["paid"]
+	_expect_eq(paid.size(), 1, "the square that finishes the row says so")
+	_expect_eq([paid[0]["player"], paid[0]["points"], paid[0]["cells"]], [1, 3, [0, 1, 2]], "with its points and cells")
+	_expect_eq(main.round_points[1], 0, "and looking scores nothing")
+	main._on_cell_pressed(2)
+	_expect_eq(main.round_points[1], 3, "placing there pays what it said")
+	_expect_true(main.board_fx.forecast().is_empty(), "a taken square shows nothing")
+	# Sliding the finished row down.
+	main.current_player = 1
+	main.shift_down_button.mouse_entered.emit()
+	var unpaid: Dictionary = main.board_fx.forecast()["unpaid"]
+	_expect_eq(main.board_fx.forecast()["paid"], [], "the same row pays nothing further down")
+	_expect_eq(unpaid.get("cells", []), [3, 4, 5], "it's shown where it would be")
+	_expect_true(String(unpaid.get("why", "")).contains("these marks already scored it"), "with the reason: %s" % unpaid)
+	main._on_shift("down")
+	_expect_eq(main.round_points[1], 3, "and pressing it pays nothing")
+	_expect_true(main.last_score_note.contains("these marks already scored it"), "and says why: %s" % main.last_score_note)
+	main.shift_down_button.mouse_exited.emit()
+	# One new mark is enough.
+	main.current_player = 1
+	main.board = [0, 0, 0, 1, 1, 0, 0, 0, 0]
+	main._refresh_cells()
+	main._resolve_board(false)
+	main.cells[5].mouse_entered.emit()
+	_expect_eq(main.board_fx.forecast()["paid"].size(), 1, "a new mark makes the row pay again")
+	main.cells[5].mouse_exited.emit()
+	_expect_true(main.board_fx.forecast().is_empty(), "leaving the square takes it down")
+	# The keyboard's cursor does the same as the mouse.
+	main.keyboard._focus_cell(5)
+	_expect_eq(main.board_fx.forecast()["paid"].size(), 1, "the keyboard shows it too")
+	# When the first shape wins there's nothing to explain.
+	_configure(main, main.WinMode.FIRST, 5, {"line": {"enabled": true, "points": 1}})
+	main.board = [1, 1, 0, 0, 0, 0, 0, 0, 0]
+	main._refresh_cells()
+	main.cells[2].mouse_entered.emit()
+	_expect_true(main.board_fx.forecast().is_empty(), "a classic game shows nothing")
+	_free_main(root, main)
+
+func test_forecast_keeps_fog_and_separate_shapes(root: Window) -> void:
+	# An L that would touch one that has paid, and that L slid along whole.
+	var main := _shape_round(root, 3)
+	main.board[0] = 1; main.board[5] = 1; main.board[10] = 1
+	main._refresh_cells()
+	main._on_cell_pressed(11)
+	main.current_player = 1
+	main._update_shift_ui()
+	main.cells[1].mouse_entered.emit()
+	_expect_true(String(main.board_fx.forecast()["unpaid"].get("why", "")).contains("L shape: no points, it overlaps one already paid"),
+		"a touching L should say so first: %s" % main.board_fx.forecast())
+	main.shift_down_button.mouse_entered.emit()
+	_expect_true(String(main.board_fx.forecast()["unpaid"].get("why", "")).contains("L shape: no points, these marks already scored it"),
+		"the paid L slid down is the same L: %s" % main.board_fx.forecast())
+	_free_main(root, main)
+	# A hidden mark isn't given away.
+	main = _with_twist(root, "", "fog")
+	main.ai_move_delay = 60.0
+	main.board[8] = 2
+	main.board[0] = 1
+	main._refresh_cells()
+	main._update_status()
+	main.cells[8].mouse_entered.emit()
+	_expect_false(main.board_fx.forecast().is_empty(), "a fogged square with a mark looks the same as an empty one")
 	_free_main(root, main)
 
 # A Quake right after a move that scored adds to the note about it.
@@ -3551,7 +3629,7 @@ func test_compass_and_second_wind(root: Window) -> void:
 func test_arsonist_and_mason(root: Window) -> void:
 	var main := _with_twist(root, "arsonist", "")
 	var run_mode: Node = main.run_mode
-	_expect_true(run_mode.run_rule_label.text.contains("5 turns"), "the next fire is counted down: %s" % run_mode.run_rule_label.text)
+	_expect_true(run_mode.run_rule_label.text.contains("%d turns" % RunState.ARSON_EVERY), "the next fire is counted down: %s" % run_mode.run_rule_label.text)
 	main.tiles = []
 	var spot: int = main.board.size() - 1
 	main.board[spot] = 1

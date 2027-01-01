@@ -13,19 +13,14 @@ config_version=5
 config/name="Tic-Tactical"
 config/version="1.0.0"
 run/main_scene="res://Main.tscn"
-config/features=PackedStringArray("4.6", "Forward Plus")
-config/icon="res://icon.svg"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="godot/app_userdata/Tic Tac Toe"
+config/features=PackedStringArray("4.6", "Forward Plus")
+config/icon="res://icon.svg"
 
 [autoload]
 
 Multiplayer="*res://Multiplayer.gd"
-
-[internationalization]
-
-locale/translations=PackedStringArray("res://lang/ja.po")
-locale/include_text_server_data=true
 
 [display]
 
@@ -33,3 +28,8 @@ window/size/viewport_width=1200
 window/size/viewport_height=800
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://lang/ja.po")
+locale/include_text_server_data=true
