@@ -11,6 +11,8 @@ on:
   # Adds a "Run workflow" button in the Actions tab for manual debugging —
   # handy for smoke-testing the workflow itself without opening a PR.
   workflow_dispatch:
+  # release.yml runs these before it publishes anything.
+  workflow_call:
 
 jobs:
   relay-tests:

@@ -375,11 +375,11 @@ The English text in the code is the key to each translation: `lang/ja.po` lists 
 
 | Artifact | Contents |
 | --- | --- |
-| `tictactoe-windows` | `TicTacToe.exe` — a single self-contained file |
-| `tictactoe-linux` | `TicTacToe.x86_64` — likewise; `chmod +x` it before running |
-| `tictactoe-web` | `index.html` plus the wasm/js/pck — serve the folder over HTTP |
+| `tic-tactical-windows` | `Tic-Tactical.exe` — a single self-contained file |
+| `tic-tactical-linux` | `Tic-Tactical.x86_64` — likewise; `chmod +x` it before running |
+| `tic-tactical-web` | `index.html` plus the wasm/js/pck — serve the folder over HTTP |
 
-To get a build: open the **Actions** tab, click the run you want, and download the artifact from the bottom of the run summary. This workflow publishes nothing publicly (the next section's does) — artifacts are visible to anyone who can see the repo, and GitHub deletes them after 14 days (`retention-days` in the workflow).
+To get a build: open the **Actions** tab, click the run you want, and download the artifact from the bottom of the run summary. This workflow publishes nothing publicly (the next two sections' do) — artifacts are visible to anyone who can see the repo, and GitHub deletes them after 14 days (`retention-days` in the workflow).
 
 Notes on how it's set up:
 
@@ -395,6 +395,22 @@ To export the same builds locally, install the matching export templates (Editor
 ```bash
 godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ```
+
+## Making a Release
+`.github/workflows/release.yml` publishes a [GitHub release](https://github.com/skynab/Tic-Tactical/releases) when a version tag is pushed. It runs the tests, builds the game, and attaches `Tic-Tactical-<version>-windows.zip` and `Tic-Tactical-<version>-linux.tar.gz`. If a test or a build fails, nothing is published.
+
+1. Set the new version in `config/version` in `tictactoe/project.godot`, and get that onto `dev`.
+2. Tag that commit with the same version and push the tag:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+- The tag has to match `config/version`, or the workflow stops before building: that's the version stamped into the `.exe`.
+- The release notes say how to run each download, then list the pull requests since the last release. Edit them on GitHub afterwards if you like.
+- The Windows build isn't code-signed, so Windows may warn people the first time they run it.
+- The `.exe` takes its icon from `icon.svg`. Godot ignores `<text>` in an SVG, so draw letters as shapes.
 
 ## Play in the Browser (GitHub Pages)
 `.github/workflows/pages.yml` publishes the web build at **https://skynab.github.io/Tic-Tactical/** on every push to `dev`, or on demand (**Actions** → **Deploy to GitHub Pages** → **Run workflow**). It runs the unit tests first, so a push that breaks them leaves the last good version up.

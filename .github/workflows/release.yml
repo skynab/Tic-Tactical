@@ -1,0 +1,96 @@
+name: Release
+
+# Publishes a GitHub release with the Windows and Linux downloads when a
+# version tag is pushed:
+#
+#   git tag v1.0.0
+#   git push origin v1.0.0
+#
+# The tag has to match config/version in project.godot, since that's the
+# version stamped into the Windows .exe. The tests and the builds are the same
+# ones every push gets (tests.yml and build.yml), and nothing is published
+# unless both pass.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Check the tag matches the project's version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^config\/version="\(.*\)"\r\{0,1\}$/\1/p' tictactoe/project.godot)"
+          if [ "$GITHUB_REF_NAME" != "v${version}" ]; then
+            echo "::error::The tag is ${GITHUB_REF_NAME}, but config/version in tictactoe/project.godot is ${version}"
+            exit 1
+          fi
+
+  tests:
+    name: Tests
+    needs: version
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  release:
+    name: Publish
+    needs: [tests, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: tic-tactical-windows
+          path: windows
+
+      - name: Download the Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: tic-tactical-linux
+          path: linux
+
+      - name: Pack the downloads
+        # Artifacts lose the executable bit, so put it back. A .tar.gz keeps
+        # it, which is why Linux doesn't get a .zip.
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          chmod +x linux/Tic-Tactical.x86_64
+          mkdir dist
+          (cd windows && zip -9 "../dist/Tic-Tactical-${version}-windows.zip" Tic-Tactical.exe)
+          tar -czf "dist/Tic-Tactical-${version}-linux.tar.gz" -C linux Tic-Tactical.x86_64
+          ls -la dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **Windows:** unzip and run `Tic-Tactical.exe`. It isn't code-signed, so Windows may warn you the first time: choose **More info**, then **Run anyway**.
+
+          **Linux:** unpack and run `Tic-Tactical.x86_64`.
+
+          Or [play in the browser](https://skynab.github.io/Tic-Tactical/).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "Tic-Tactical ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md \
+            --generate-notes
