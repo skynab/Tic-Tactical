@@ -90,8 +90,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/pages
           godot --headless --path tictactoe --export-release "Web" "$GITHUB_WORKSPACE/build/pages/index.html"
-          # A page without its engine or game data would load to a blank screen.
-          for file in index.html index.js index.wasm index.pck; do
+          # A page without its engine or game data would load to a blank screen,
+          # and the last two are what let a phone install it.
+          for file in index.html index.js index.wasm index.pck index.manifest.json index.service.worker.js; do
             if [ ! -s "build/pages/${file}" ]; then
               echo "::error::The web export has no ${file}"
               exit 1

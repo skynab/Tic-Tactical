@@ -2606,6 +2606,14 @@ msgstr "エリート: 熱い炭"
 msgid "Elite: Tripwire"
 msgstr "エリート: 仕掛け線"
 
+# ---- Gamepad ----
+
+msgid "Gamepad"
+msgstr "ゲームパッド"
+
+msgid "The D-pad or left stick moves around the board, and A places a mark. Push the right stick to push the board. X is undo, Y goes through your items, B puts one away, LB and RB reach the other buttons, Start is New Game and Back is the run's map."
+msgstr "十字キーか左スティックで盤の上を動き、Aでマークを置きます。右スティックを倒すと盤を押せます。Xは元に戻す、Yはアイテムの選択、Bはアイテムをしまう、LBとRBでほかのボタンへ移動、Startは新しいゲーム、Backはランのマップです。"
+
 # ---- Newer events ----
 
 msgid "The Herbalist"

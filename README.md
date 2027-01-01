@@ -285,6 +285,11 @@ separate small Node.js service used only for online play.
   - **Arrow keys** move around the board, and **Enter** or **Space** places a mark. Going past the edge lands on the arrow button there and previews its shift; **Shift** with an arrow key presses it right away.
   - **Ctrl+Z** or **U** is undo, **1** to **9** use an item, and **Escape** puts an aimed item away.
   - **N** opens New Game, **M** opens a run's map (the arrow keys and Enter pick a stop on it), **S** opens Settings, and **H** or **?** opens How to play. **Tab** reaches the other buttons.
+- **Gamepad**: everything can be played with one, in the browser too. Names are as on an Xbox pad.
+  - The **D-pad** or **left stick** moves around the board and **A** places a mark. Push the **right stick** to push the board.
+  - **X** is undo, **Y** goes through your items and **B** puts one away. **LB** and **RB** go through the other buttons on screen.
+  - **Start** opens New Game (Settings in a run), **Back** opens the run's map (How to play outside one), and pressing the right stick in makes the board bigger.
+  - In a dialog, **A** and **B** are OK and Cancel, and the right stick scrolls.
 - **How to play** *(the **?**, in the top left corner on a phone and above the speaker on a wide screen)*: the rules in short, for anyone new.
 - **Presets** *(in the New Game dialog)*: the **Preset** dropdown at the top fills in the whole dialog with a ready-made game; each is listed with the size of its board. Change anything you like under **More options**; the dropdown then reads **Custom**. A preset never changes the opponent. They live in `GamePresets.gd`, one dictionary each.
 
@@ -356,6 +361,9 @@ Inside `tictactoe/`:
 - `SettingsDialog.gd` — The Settings screen: its controls, and putting the saved choices into effect.
 - `TouchScroll.gd` — Lets a finger scroll a dialog from anywhere in it, checkboxes and number boxes included.
 - `Keyboard.gd` — Playing without a mouse: the board's cursor and the shortcut keys. It only ever presses the game's own buttons.
+- `Gamepad.gd` — Playing with a gamepad, which moves the same cursor.
+- `WebApp.gd` — Moves the web version on to a new build when there is one.
+- `app_icons/` — The icons for a phone's home screen and for the Mac, and `make_icons.gd`, which draws them from `icon.svg`.
 - `GameLogic.gd` — Pure static helpers (win-condition generation including the run's reward shapes, per-player shape sets, corner/edge indices, winner detection, point scoring and claim tracking, board shifting (with optional wraparound) and rotating, terrain tiles (`TILE_*`: how slides, shapes and a full board work with walls, pits, gaps, ice, gold, traps and bolts), and `resolve_round`, the one rulebook that scores a position and decides the round, shared by `Main.gd` and the computer opponent). Lives here so the unit tests can exercise it without the scene tree.
 - `AIPlayer.gd` — The computer opponent. Pure and stateless like `GameLogic.gd`: `choose_move` takes a snapshot of the round and returns a placement or an arrow press, which `Main.gd` plays through the same handlers a click uses. The difficulty knobs are the `PROFILES` table at the top. A big board takes seconds to think about, so the game calls `think_move`, which picks the same move but stops between candidates to let a frame be drawn (the web build has no threads). `Survey` looks a board over once so that weighing each placement only means looking again at the shapes through that cell.
 - `NotaktoAI.gd` — The computer opponent for Notakto, which it solves by searching every position (or as far ahead as it can, with arrows in play). `AIPlayer.gd` hands over to it.
@@ -398,12 +406,13 @@ The English text in the code is the key to each translation: `lang/ja.po` lists 
 - `include_text_server_data` in `project.godot` ships the rules for where Japanese lines may break. It adds about 5 MB to each build.
 
 ## Automated Builds
-`.github/workflows/build.yml` exports the game on every push and pull request against `dev` (and on demand from the **Actions** tab), producing three downloadable artifacts per run:
+`.github/workflows/build.yml` exports the game on every push and pull request against `dev` (and on demand from the **Actions** tab), producing four downloadable artifacts per run:
 
 | Artifact | Contents |
 | --- | --- |
 | `tic-tactical-windows` | `Tic-Tactical.exe` — a single self-contained file |
 | `tic-tactical-linux` | `Tic-Tactical.x86_64` — likewise; `chmod +x` it before running |
+| `tic-tactical-macos` | `Tic-Tactical.zip` with `Tic-Tactical.app` in it, for both Intel and Apple chips |
 | `tic-tactical-web` | `index.html` plus the wasm/js/pck — serve the folder over HTTP |
 
 To get a build: open the **Actions** tab, click the run you want, and download the artifact from the bottom of the run summary. This workflow publishes nothing publicly (the next two sections' do) — artifacts are visible to anyone who can see the repo, and GitHub deletes them after 14 days (`retention-days` in the workflow).
@@ -411,9 +420,10 @@ To get a build: open the **Actions** tab, click the run you want, and download t
 Notes on how it's set up:
 
 - **Both desktop presets embed the `.pck` into the binary**, so each download is one file that still runs when it's the only thing someone extracts. (By default Godot writes the executable and its `.pck` side by side, and the game breaks if they're separated.)
+- **The macOS build is signed without an identity**, which Apple chips insist on and which costs nothing. Opening it without a warning would take a paid Apple developer account, and sending each build to Apple to be notarized. Since it's exported on Linux, a last job opens it on one of GitHub's Macs to check that it runs.
 - **The web build has threads disabled** (`variant/thread_support=false`). A threaded web build only boots on a page served with cross-origin isolation headers (COOP/COEP), which static hosts — GitHub Pages included — don't send. The no-threads build runs on any static file server.
 - **The web build uses the Compatibility renderer.** The desktop default is Forward+, which needs Vulkan; browsers don't have it, so a web build on Forward+ would export but not start. Godot 4.6 already defaults web exports to Compatibility (`rendering/renderer/rendering_method.web`), so `project.godot` doesn't set it: the editor only saves settings that differ from the default, and removes the line if you add it. A test (`tests/test_main_scene.gd`) checks the setting still resolves to `gl_compatibility`, so a project override or a future engine default can't quietly break the web build.
-- **`export_presets.cfg` is committed.** That file is normally editor-generated and often gitignored, but CI needs it — `godot --export-release` takes a preset *name*, and without the file there's no preset to name. The build workflow refers to the presets as `Windows Desktop`, `Linux`, and `Web`; opening Project > Export in the editor may rewrite the file, so a test (`tests/test_main_scene.gd`) asserts those three names still exist rather than letting a rename surface as a confusing CI failure.
+- **`export_presets.cfg` is committed.** That file is normally editor-generated and often gitignored, but CI needs it — `godot --export-release` takes a preset *name*, and without the file there's no preset to name. The build workflow refers to the presets as `Windows Desktop`, `Linux`, `macOS`, and `Web`; opening Project > Export in the editor may rewrite the file, so a test (`tests/test_main_scene.gd`) asserts those four names still exist rather than letting a rename surface as a confusing CI failure.
 - **The game ships its own symbol font** (`fonts/DejaVuSans.ttf`, free to redistribute; its license is beside it). Godot's built-in font has no ▲ ★ ♥ ✓, and a browser has no system fonts to borrow them from. A test checks that the font covers every symbol the game's text uses.
 - **The Godot version is pinned in four places** — `GODOT_VERSION` in the three workflows and `config/features` in `project.godot` — and export templates are downloaded for that exact version, since Godot rejects mismatched templates. Bump them together. The engine download and templates (~1GB) are cached between runs.
 
@@ -424,7 +434,7 @@ godot --headless --path tictactoe --export-release "Web" build/web/index.html
 ```
 
 ## Making a Release
-`.github/workflows/release.yml` publishes a [GitHub release](https://github.com/skynab/Tic-Tactical/releases) when a version tag is pushed. It runs the tests, builds the game, and attaches `Tic-Tactical-<version>-windows.zip` and `Tic-Tactical-<version>-linux.tar.gz`. If a test or a build fails, it publishes nothing.
+`.github/workflows/release.yml` publishes a [GitHub release](https://github.com/skynab/Tic-Tactical/releases) when a version tag is pushed. It runs the tests, builds the game, and attaches `Tic-Tactical-<version>-windows.zip`, `Tic-Tactical-<version>-macos.zip` and `Tic-Tactical-<version>-linux.tar.gz`. If a test or a build fails, it publishes nothing.
 
 1. Set the new version in `config/version` in `tictactoe/project.godot`, and get that onto `dev`.
 2. Tag that commit with the same version and push the tag:
@@ -437,7 +447,7 @@ git push origin v1.0.0
 - The tag has to match `config/version`, or the workflow stops before building: that's the version stamped into the `.exe`.
 - If you make the release on GitHub instead, that creates the tag and starts the same workflow. It adds the downloads to your release and puts how to run them below your notes.
 - Otherwise, the release notes say how to run each download, then list the pull requests since the last release. Edit them on GitHub afterwards if you like.
-- The Windows build isn't code-signed, so Windows may warn people the first time they run it.
+- The Windows build isn't code-signed, so Windows may warn people the first time they run it. A Mac refuses at first: the release notes say how to allow it, in **System Settings → Privacy & Security**.
 - The `.exe` takes its icon from `icon.svg`. Godot ignores `<text>` in an SVG, so draw letters as shapes.
 
 ## Play in the Browser (GitHub Pages)
@@ -445,6 +455,8 @@ git push origin v1.0.0
 
 **One-time setup:** in the repo's **Settings → Pages**, set **Source** to **GitHub Actions**. Until then the workflow fails at "Check Pages is turned on".
 
+- **Installing it on a phone**: open the page, then choose **Install app** or **Add to Home screen** from Chrome's menu on Android, or **Share → Add to Home Screen** in Safari on an iPhone. It gets an icon, fills the screen, and once it has been opened twice with a connection it starts without one. A computer's Chrome or Edge can install it too, from the address bar.
+- **Updates**: a browser that has been here before starts the version it kept, and fetches a new one meanwhile. That one starts on the next visit, so a deploy can take two visits to show.
 - The page is public. Run progress is saved in each player's own browser, so clearing site data clears it.
 - The first visit downloads the Godot engine (about 38 MB before compression).
 - Online play needs a relay with a `wss://` address: browsers block plain `ws://` from an `https://` page. See `relay_server/README.md`.

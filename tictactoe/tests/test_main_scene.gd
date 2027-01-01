@@ -61,6 +61,7 @@ func run_all(root: Window) -> Array:
 	test_win_condition_diagrams(root)
 	test_diagrams_dim_when_condition_is_off(root)
 	test_export_presets_match_the_build_workflow(root)
+	test_the_page_can_be_installed(root)
 	test_icon_shows_its_marks()
 	test_placed_marks_keep_their_color(root)
 	test_marks_scale_with_the_board(root)
@@ -95,6 +96,9 @@ func run_all(root: Window) -> Array:
 	test_holding_zooms_in(root)
 	test_taps_between_squares(root)
 	test_every_puzzle_can_be_solved(root)
+	test_gamepad_plays_the_board(root)
+	test_gamepad_reaches_everything(root)
+	test_gamepad_in_dialogs(root)
 	test_puzzle_mode(root)
 	test_daily_puzzle(root)
 	test_mark_colors_are_earned(root)
@@ -1216,10 +1220,26 @@ func test_export_presets_match_the_build_workflow(_root: Window) -> void:
 		# Preset headers are "preset.N"; their settings live in "preset.N.options".
 		if section.begins_with("preset.") and not section.ends_with(".options"):
 			names.append(String(cfg.get_value(section, "name", "")))
-	for expected in ["Windows Desktop", "Linux", "Web"]:
+	for expected in ["Windows Desktop", "Linux", "Web", "macOS"]:
 		_expect_true(names.has(expected),
 			"build.yml exports a preset named \"%s\" but export_presets.cfg has %s"
 			% [expected, str(names)])
+
+# A phone only offers to install the page with these, and a wrong path to an icon
+# is only a warning in the export.
+func test_the_page_can_be_installed(_root: Window) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load("res://export_presets.cfg")
+	for section in cfg.get_sections():
+		if cfg.get_value(section.trim_suffix(".options"), "name", "") != "Web" or not section.ends_with(".options"):
+			continue
+		_expect_true(cfg.get_value(section, "progressive_web_app/enabled", false), "the web build should be an app")
+		_expect_false(cfg.get_value(section, "progressive_web_app/ensure_cross_origin_isolation_headers", true),
+			"without threads it needs no isolation")
+		for size in [144, 180, 512]:
+			var path := String(cfg.get_value(section, "progressive_web_app/icon_%dx%d" % [size, size], ""))
+			var image := Image.load_from_file(path) if FileAccess.file_exists(path) else null
+			_expect_true(image != null and image.get_size() == Vector2i(size, size), "it needs a %d icon at %s" % [size, path])
 
 # The Windows .exe gets its icon from icon.svg. Godot leaves out any text in an
 # SVG, so the marks have to be drawn as shapes.
@@ -1365,6 +1385,133 @@ func _key(root: Window, code: Key, shift := false, ctrl := false) -> void:
 		event.shift_pressed = shift
 		event.ctrl_pressed = ctrl
 		root.push_input(event)
+
+# Through Input, as a real pad's are: moving the focus in a dialog asks it what's held.
+func _pad(button: JoyButton, release := true) -> void:
+	for down in [true, false] if release else [true]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+func _stick(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func test_gamepad_plays_the_board(root: Window) -> void:
+	var main := _make_main(root)
+	_pad(JOY_BUTTON_A)
+	_expect_true(main.cells[4].has_focus() and main.board[4] == 0, "the first press should only show the cursor")
+	_pad(JOY_BUTTON_DPAD_LEFT)
+	_pad(JOY_BUTTON_DPAD_UP)
+	_expect_true(main.cells[0].has_focus(), "the D-pad should move it")
+	_pad(JOY_BUTTON_A)
+	_expect_eq(main.board[0], 1, "A should place a mark")
+	_pad(JOY_BUTTON_X)
+	_expect_eq(main.board[0], 0, "X should take it back")
+	# Sticks: a push counts once, however it wobbles on the way.
+	_stick(JOY_AXIS_LEFT_X, 0.3)
+	_expect_true(main.cells[0].has_focus(), "a small lean does nothing")
+	for value in [0.7, 0.9, 1.0]:
+		_stick(JOY_AXIS_LEFT_X, value)
+	_expect_true(main.cells[1].has_focus(), "a push is one step")
+	# Held, it goes on.
+	main.gamepad._process(Gamepad.REPEAT_AFTER + 0.01)
+	_expect_true(main.cells[2].has_focus(), "until it has been held a while")
+	_stick(JOY_AXIS_LEFT_X, 0.0)
+	main.gamepad._process(5.0)
+	_expect_true(main.cells[2].has_focus(), "and letting go stops it")
+	_pad(JOY_BUTTON_DPAD_LEFT, false)
+	main.gamepad._process(Gamepad.REPEAT_AFTER + 0.01)
+	_expect_true(main.cells[0].has_focus(), "the D-pad repeats as well")
+	_pad(JOY_BUTTON_DPAD_LEFT)
+	main.gamepad._process(5.0)
+	_pad(JOY_BUTTON_DPAD_RIGHT)
+	_pad(JOY_BUTTON_A)
+	# The right stick presses an arrow, once a push.
+	var arrows: int = main.shifts_left[2]
+	_stick(JOY_AXIS_RIGHT_Y, 0.8)
+	_stick(JOY_AXIS_RIGHT_Y, 1.0)
+	_expect_eq(main.shifts_left[2], arrows - 1, "the right stick should press an arrow, once")
+	_stick(JOY_AXIS_RIGHT_Y, 0.0)
+	_free_main(root, main)
+
+func test_gamepad_reaches_everything(root: Window) -> void:
+	var main := _make_main(root)
+	_pad(JOY_BUTTON_A)
+	var seen: Dictionary = {}
+	var wanted: Array = main.gamepad._other_buttons()
+	for button in [main.keyboard.new_game_button, main.run_mode.run_button, main.settings_button, main.help_button, main.sound_button]:
+		_expect_true(wanted.has(button), "%s should be within reach" % button.name)
+	for n in range(wanted.size()):
+		_pad(JOY_BUTTON_RIGHT_SHOULDER)
+		seen[root.gui_get_focus_owner()] = true
+	_expect_eq(seen.size(), wanted.size(), "RB should get to every button")
+	_expect_false(seen.keys().any(func(b): return main.cells.has(b)), "without going through the board")
+	_expect_true(main.settings_button.focus_mode == Control.FOCUS_NONE, "a corner button only holds the focus while it's picked")
+	_pad(JOY_BUTTON_LEFT_SHOULDER)
+	_expect_true(seen.has(root.gui_get_focus_owner()), "and LB back again")
+	_pad(JOY_BUTTON_DPAD_UP)
+	_expect_true(main.cells.has(root.gui_get_focus_owner()), "the D-pad should go back to the board")
+	_pad(JOY_BUTTON_BACK)
+	_expect_true(main.run_mode.rules_dialog.visible, "Back is How to play outside a run")
+	main.run_mode.rules_dialog.hide()
+	_free_main(root, main)
+	# In a run: items, the map and Settings.
+	main = _make_run_main(root, 3)
+	main.run_mode.run.items = {"eraser": 1, "double_move": 1}
+	main.run_mode.update_run_ui()
+	_pad(JOY_BUTTON_Y)
+	var items: Array = main.keyboard.item_buttons()
+	_expect_true(items.size() == 2 and items[0].has_focus(), "Y should go to the items")
+	_pad(JOY_BUTTON_Y)
+	_expect_true(items.size() == 2 and items[1].has_focus(), "and through them")
+	_pad(JOY_BUTTON_BACK)
+	_expect_true(main.run_mode.map_overlay.visible, "Back should open the map in a run")
+	_pad(JOY_BUTTON_B)
+	_expect_false(main.run_mode.map_overlay.visible, "and B close it")
+	_pad(JOY_BUTTON_START)
+	_expect_true(main.settings_dialog.visible, "Start is Settings in a run")
+	main.settings_dialog.hide()
+	_free_main(root, main)
+
+func test_gamepad_in_dialogs(root: Window) -> void:
+	var main := _make_main(root)
+	for action in Gamepad.ACTIONS:
+		_expect_true(InputMap.action_get_events(action).any(func(e): return e is InputEventJoypadButton), "%s needs its button" % action)
+	_pad(JOY_BUTTON_A)
+	_pad(JOY_BUTTON_START)
+	_expect_true(main.config_dialog.visible, "Start should open New Game")
+	main.gamepad._process(0.01)
+	# Up from the buttons gets to the rest of it, one way or another.
+	var from: Control = main.config_dialog.gui_get_focus_owner()
+	_pad(JOY_BUTTON_DPAD_UP, false)
+	main.gamepad._process(0.01)
+	var to: Control = main.config_dialog.gui_get_focus_owner()
+	_expect_true(to != null and to != from, "up should move the focus")
+	main.gamepad._process(0.01)
+	_expect_eq(main.config_dialog.gui_get_focus_owner(), to, "once a press")
+	_pad(JOY_BUTTON_DPAD_UP)
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	_expect_eq(main.shifts_left[1], 3, "the board takes nothing while it's up")
+	# (Godot hides it a frame later.)
+	var left := [false]
+	main.config_dialog.canceled.connect(func(): left[0] = true)
+	_pad(JOY_BUTTON_B)
+	_expect_true(left[0], "B should cancel it")
+	main.config_dialog.hide()
+	main.gamepad._process(0.01)
+	_stick(JOY_AXIS_RIGHT_X, 0.9)
+	_expect_eq(main.shifts_left[1], 3, "nor from a stick still held when it closes")
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	_stick(JOY_AXIS_RIGHT_X, 1.0)
+	_expect_eq(main.shifts_left[1], 2, "but the next push counts")
+	_stick(JOY_AXIS_RIGHT_X, 0.0)
+	_free_main(root, main)
 
 func test_keys_play_the_board(root: Window) -> void:
 	var main := _make_main(root)

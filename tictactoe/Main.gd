@@ -258,6 +258,7 @@ var undo_button: Button
 var _undo: Array = []
 var tutorial: Tutorial
 var keyboard: Keyboard
+var gamepad: Gamepad
 var settings_dialog: SettingsDialog
 var puzzle: PuzzleMode
 var achievements: AchievementsDialog
@@ -449,6 +450,10 @@ func _ready() -> void:
 	keyboard = Keyboard.new()
 	add_child(keyboard)
 	keyboard.setup(self)
+	gamepad = Gamepad.new()
+	add_child(gamepad)
+	gamepad.setup(self)
+	add_child(WebApp.new())
 	settings_dialog = SettingsDialog.new()
 	settings_dialog.name = "SettingsDialog"
 	add_child(settings_dialog)

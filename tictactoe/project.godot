@@ -29,6 +29,10 @@ window/size/viewport_height=800
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true
+
 [internationalization]
 
 locale/translations=PackedStringArray("res://lang/ja.po")

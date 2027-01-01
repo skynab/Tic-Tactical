@@ -36,6 +36,7 @@ bash .claude/skills/run-tictactical/run.sh drive \
 | `cell=N` | Clicks a board cell, counted from 0 at the top left, row by row. |
 | `hover=NAME` | Moves the mouse onto a button (arrows preview their shift). |
 | `key=KEY` | Presses a key: `key=Right`, `key=Enter`, `key=Shift+Up`, `key=Ctrl+Z`. |
+| `pad=BUTTON` | Presses a gamepad button: `pad=A`, `pad=Right`, `pad=RB`, `pad=Start`; `pad=PushLeft` flicks the right stick. |
 | `type=TEXT` | Fills the open dialog's text box (the run seed). |
 | `newcomer` | Put it first to be offered the tutorial, as someone new is. |
 | `wait=SECONDS` | Waits. The computer needs about 2 to finish its turn. |

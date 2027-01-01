@@ -508,6 +508,9 @@ func _on_dialog_toggled(dialog: AcceptDialog) -> void:
 		open.gui_disable_input = open != _open_dialogs.back()
 	_shade.visible = not _open_dialogs.is_empty()
 
+func top_dialog() -> AcceptDialog:
+	return null if _open_dialogs.is_empty() else _open_dialogs.back()
+
 func _focus_top_dialog() -> void:
 	if not _open_dialogs.is_empty() and not _open_dialogs.back().has_focus():
 		_open_dialogs.back().grab_focus()

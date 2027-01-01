@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes a GitHub release with the Windows and Linux downloads when a
+# Publishes a GitHub release with the Windows, Mac and Linux downloads when a
 # version tag is pushed:
 #
 #   git tag v1.0.0
@@ -67,6 +67,12 @@ jobs:
           name: tic-tactical-linux
           path: linux
 
+      - name: Download the macOS build
+        uses: actions/download-artifact@v8
+        with:
+          name: tic-tactical-macos
+          path: macos
+
       - name: Pack the downloads
         # Artifacts lose the executable bit, so put it back. A .tar.gz keeps
         # it, which is why Linux doesn't get a .zip.
@@ -77,6 +83,8 @@ jobs:
           mkdir dist
           (cd windows && zip -9 "../dist/Tic-Tactical-${version}-windows.zip" Tic-Tactical.exe)
           tar -czf "dist/Tic-Tactical-${version}-linux.tar.gz" -C linux Tic-Tactical.x86_64
+          # Already a .zip, packed by Godot so that the .app stays runnable.
+          cp macos/Tic-Tactical.zip "dist/Tic-Tactical-${version}-macos.zip"
           ls -la dist
 
       - name: Publish the release
@@ -87,6 +95,8 @@ jobs:
           set -euo pipefail
           cat > notes.md <<'NOTES'
           **Windows:** unzip and run `Tic-Tactical.exe`. It isn't code-signed, so Windows may warn you the first time: choose **More info**, then **Run anyway**.
+
+          **Mac:** unzip and open `Tic-Tactical.app`. It isn't registered with Apple, so the first time your Mac will refuse. Go to **System Settings → Privacy & Security**, scroll down, and choose **Open Anyway**.
 
           **Linux:** unpack and run `Tic-Tactical.x86_64`.
 

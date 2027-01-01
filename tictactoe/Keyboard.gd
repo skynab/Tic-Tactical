@@ -60,52 +60,62 @@ func _press(event: InputEventKey) -> bool:
 	var map_open: bool = main.run_mode.map_overlay.visible
 	var plain := not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed)
 	if STEPS.has(event.keycode) and plain:
-		if map_open:
-			_move_on_map(1 if event.keycode in [KEY_RIGHT, KEY_DOWN] else -1)
-		elif not event.shift_pressed:
-			_move(STEPS[event.keycode][0], STEPS[event.keycode][1])
+		if map_open or not event.shift_pressed:
+			step(STEPS[event.keycode][0])
 		elif not event.echo:
-			_click(main._arrow_buttons()[STEPS[event.keycode][0]])
+			click(main._arrow_buttons()[STEPS[event.keycode][0]])
 		return true
 	if event.echo:
 		return false
 	if event.keycode == KEY_Z and event.is_command_or_control_pressed() and not event.shift_pressed:
-		return not map_open and _click(main.undo_button)
+		return not map_open and click(main.undo_button)
 	if not plain:
 		return false
 	if event.keycode == KEY_ESCAPE:
-		return _click(main.run_mode.map_close_button) if map_open else main.run_mode.put_item_away()
+		return click(main.run_mode.map_close_button) if map_open else main.run_mode.put_item_away()
 	if event.keycode == KEY_M:
-		return _click(main.run_mode.map_close_button if map_open else main.run_mode.run_map_button)
+		return click(main.run_mode.map_close_button if map_open else main.run_mode.run_map_button)
 	if map_open:
 		return false
 	if event.keycode >= KEY_1 and event.keycode <= KEY_9:
 		return _use_item(event.keycode - KEY_1)
 	if event.keycode == KEY_U:
-		return _click(main.undo_button)
+		return click(main.undo_button)
 	if event.keycode == KEY_N:
-		return _click(new_game_button)
+		return click(new_game_button)
 	if event.keycode == KEY_B:
 		return _toggle(main.size_button)
 	if event.keycode == KEY_S:
-		return _click(main.settings_button)
+		return click(main.settings_button)
 	if event.keycode == KEY_H or event.unicode == 63: # "?", wherever the layout has it
-		return _click(main.help_button)
+		return click(main.help_button)
 	return false
+
+# Move the cursor one step, or go on to the next stop if the map's open.
+func step(direction: String) -> void:
+	if main.run_mode.map_overlay.visible:
+		_move_on_map(1 if direction in ["right", "down"] else -1)
+		return
+	for entry in STEPS.values():
+		if entry[0] == direction:
+			_move(direction, entry[1])
 
 func _toggle(button: BaseButton) -> bool:
 	button.button_pressed = not button.button_pressed
 	return true
 
-func _click(button: BaseButton) -> bool:
+func click(button: BaseButton) -> bool:
 	if not button.is_visible_in_tree() or button.disabled:
 		return false
 	button.pressed.emit()
 	return true
 
+func item_buttons() -> Array:
+	return main.run_mode.items_row.get_children().filter(func(c): return c is Button and c.is_visible_in_tree())
+
 func _use_item(at: int) -> bool:
-	var items: Array = main.run_mode.items_row.get_children().filter(func(c): return c is Button)
-	return at < items.size() and _click(items[at])
+	var items := item_buttons()
+	return at < items.size() and click(items[at])
 
 # Move the cursor one step, over any gaps in the board.
 func _move(direction: String, step: Vector2i) -> void:

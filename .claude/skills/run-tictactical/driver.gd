@@ -12,6 +12,9 @@ const STEP_TIMEOUT := 8.0
 
 var main: Node
 
+# In Godot's order, so a name's place is its button.
+const PAD_BUTTONS := ["A", "B", "X", "Y", "Back", "Guide", "Start", "LeftStick", "RightStick", "LB", "RB", "Up", "Down", "Left", "Right"]
+
 func _initialize() -> void:
 	Engine.set_meta("tictactical_profile_path", profile_path)
 	_clear_profile()
@@ -75,6 +78,28 @@ func _step(step: String) -> String:
 				event.pressed = down
 				root.push_input(event, true)
 			await create_timer(0.3).timeout
+		"pad":
+			var button := PAD_BUTTONS.find(value)
+			if value.begins_with("Push"):
+				# The right stick, over and back: PushUp, PushLeft...
+				var way: Vector2 = {"PushUp": Vector2.UP, "PushDown": Vector2.DOWN, "PushLeft": Vector2.LEFT, "PushRight": Vector2.RIGHT}.get(value, Vector2.ZERO)
+				for lean in [way, Vector2.ZERO]:
+					for axis in [JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y]:
+						var push := InputEventJoypadMotion.new()
+						push.axis = axis
+						push.axis_value = lean.x if axis == JOY_AXIS_RIGHT_X else lean.y
+						Input.parse_input_event(push)
+			elif button < 0:
+				return "no such button (%s, PushUp...)" % ", ".join(PAD_BUTTONS)
+			else:
+				for down in [true, false]:
+					var event := InputEventJoypadButton.new()
+					event.button_index = button as JoyButton
+					event.pressed = down
+					# Not push_input: moving the focus asks Input what's held.
+					Input.parse_input_event(event)
+					await create_timer(0.05).timeout
+			await create_timer(0.3).timeout
 		"type":
 			var focus := _focused_edit()
 			if focus == null:
@@ -90,7 +115,7 @@ func _step(step: String) -> String:
 		"state":
 			_describe()
 		_:
-			return "unknown step (click, cell, hover, key, type, wait, shot, state)"
+			return "unknown step (click, cell, hover, key, pad, type, wait, shot, state)"
 	return ""
 
 # Waits for the control to be there and enabled (the computer may be thinking),

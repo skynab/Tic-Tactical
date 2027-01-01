@@ -2532,6 +2532,7 @@ const HELP := [
 	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
 	["Settings", "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."],
 	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, B makes the board bigger, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."],
+	["Gamepad", "The D-pad or left stick moves around the board, and A places a mark. Push the right stick to push the board. X is undo, Y goes through your items, B puts one away, LB and RB reach the other buttons, Start is New Game and Back is the run's map."],
 	["Online", "Open Online play, host a game and send the link to a friend."],
 ]
 
@@ -2550,6 +2551,8 @@ func show_help() -> void:
 		rules_box.add_child(play)
 	for part in HELP:
 		if part[0] == "Keyboard" and main.layout.compact:
+			continue
+		if part[0] == "Gamepad" and main.layout.compact and Input.get_connected_joypads().is_empty():
 			continue
 		var pair := VBoxContainer.new()
 		pair.add_theme_constant_override("separation", 0)
