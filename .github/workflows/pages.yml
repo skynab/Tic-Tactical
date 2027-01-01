@@ -46,7 +46,7 @@ jobs:
       # The same cache build.yml fills, so this is rarely a fresh download.
       - name: Cache Godot ${{ env.GODOT_VERSION }} and export templates
         id: godot-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/godot-bin
