@@ -22,6 +22,8 @@ var reward_details: Label
 
 # ---- The map, and its shops, events and rests ----
 var map_overlay: Control
+# Your hearts and coins: the map covers the run bar.
+var map_purse: Label
 var map_hint: Label
 var map_road: Control
 var map_legend: HFlowContainer
@@ -29,7 +31,7 @@ var map_close_button: Button
 var run_map_button: Button
 const MapIconScript = preload("res://MapIcon.gd")
 # Height between one stop on the road and the next, and the height the map
-# screen needs besides the road (title, hint, legend, button, margins).
+# screen needs besides the road (title, purse, hint, legend, button, margins).
 const MAP_STEP_MIN := 54.0
 const MAP_STEP_MAX := 90.0
 const MAP_CHROME := 205.0
@@ -68,6 +70,7 @@ func setup(controller: RunController) -> void:
 
 	# The map and its stops.
 	map_overlay = run_mode.get_node("MapOverlay")
+	map_purse = run_mode.get_node("MapOverlay/MapCenter/MapPanel/MapBox/MapPurse")
 	map_hint = run_mode.get_node("MapOverlay/MapCenter/MapPanel/MapBox/MapHint")
 	map_road = run_mode.get_node("MapOverlay/MapCenter/MapPanel/MapBox/MapRoad")
 	map_road.stop_pressed.connect(_on_map_node_pressed)
@@ -370,10 +373,10 @@ func _show_map(choosing: bool) -> void:
 	if choosing and RunState.is_boss_round(run.round_index):
 		map_hint.text = "One last stop before the boss."
 	elif choosing and run.endless:
-		map_hint.text = Lang.t("Pick where to go before endless fight %d, %s. Your road decides who you fight, and where you can go after.", [
+		map_hint.text = Lang.t("Pick where to go before endless fight %d, %s.", [
 			run.endless_wins() + 1, run.current_round()["name"]])
 	elif choosing:
-		map_hint.text = Lang.t("Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after.", [
+		map_hint.text = Lang.t("Pick where to go before round %d, %s.", [
 			run.round_number(), run.current_round()["name"]])
 	map_close_button.visible = not choosing
 	_build_map()
@@ -388,6 +391,7 @@ func _on_map_closed() -> void:
 # legend that says what each picture means.
 func _build_map() -> void:
 	var compact: bool = main.layout.compact
+	map_purse.text = run_mode.purse_text()
 	run_mode.readout._clear(map_legend)
 	# The fights have their rival's or boss's face on them, so the legend does too.
 	var faces := {"boss": run.boss_icon()}

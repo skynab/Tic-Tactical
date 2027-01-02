@@ -1570,11 +1570,11 @@ msgstr "通ってきた道と、この先の道です。"
 msgid "One last stop before the boss."
 msgstr "ボスの前の最後の立ち寄り先です。"
 
-msgid "Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after."
-msgstr "ラウンド{0}「{1}」の前に行く場所を選んでください。道によって、戦う相手とその先に行ける場所が変わります。"
+msgid "Pick where to go before round %d, %s."
+msgstr "ラウンド{0}「{1}」の前に行く場所を選んでください。"
 
-msgid "Pick where to go before endless fight %d, %s. Your road decides who you fight, and where you can go after."
-msgstr "エンドレス{0}戦目「{1}」の前に行く場所を選んでください。道によって、戦う相手とその先に行ける場所が変わります。"
+msgid "Pick where to go before endless fight %d, %s."
+msgstr "エンドレス{0}戦目「{1}」の前に行く場所を選んでください。"
 
 msgid "Fight"
 msgstr "戦い"

@@ -1413,7 +1413,7 @@ func update_run_ui() -> void:
 	run_portrait.visible = face != ""
 	run_portrait.texture = RunIcon.texture_of(face)
 	_keep_two_lines()
-	run_hearts_label.text = Lang.t("♥ %d/%d   ·   %d coins", [run.hearts, run.max_hearts, run.coins])
+	run_hearts_label.text = purse_text()
 	var who := ""
 	if run.daily_key != "":
 		who = Lang.t("Daily %s", run.daily_key)
@@ -1424,6 +1424,10 @@ func update_run_ui() -> void:
 	run_seed_label.text = Lang.t("Seed %d · %s", [run.run_seed, who])
 	_update_rule_label()
 	readout._fill_chips()
+
+# Your hearts and coins, for the run bar and the map.
+func purse_text() -> String:
+	return Lang.t("♥ %d/%d   ·   %d coins", [run.hearts, run.max_hearts, run.coins])
 
 # On a phone the run bar is two lines between the corner buttons. A short
 # title mustn't let it close up to one, or what's below goes under them.

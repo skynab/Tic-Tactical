@@ -5620,6 +5620,11 @@ func test_the_fork_shows_the_map(root: Window) -> void:
 	var main := _at_first_fork(root)
 	_expect_true(main.run_mode.between.map_overlay.visible, "after the reward the map should show")
 	_expect_true(main.run_mode.between._choosing, "waiting for a pick")
+	var run: RunState = main.run_mode.run
+	_expect_true(main.run_mode.between.map_purse.text.contains("%d coins" % run.coins), "showing what you have to spend")
+	run.coins += 7
+	main.run_mode.between._show_map(true)
+	_expect_true(main.run_mode.between.map_purse.text.contains("%d coins" % run.coins), "up to date each time")
 	_expect_false(main.run_mode.between.map_close_button.visible, "with no way to close it before picking")
 	var clickable: Array = []
 	for row in main.run_mode.between.map_road.stops:
