@@ -153,6 +153,7 @@ func test_endless_rounds_get_harder() -> void:
 						base = other
 				_expect_eq(int(spec["target"]), mini(9 + stretch, 14), "your target goes up, to a point")
 				_expect_eq(RunState.computer_target(spec), 9, "the computer's doesn't")
+				_expect_eq(int(spec["head_marks"]), int(spec["index"]) - 4, "it starts with one more mark each fight")
 				_expect_eq(int(spec["enemy_arrows"]) - int(base["enemy_arrows"]), mini(stretch - 1, 2), "its arrows do")
 				var tiles := func(of: Dictionary) -> int: return RunState.terrain_counts(of).values().reduce(func(a, b): return a + b, 0)
 				_expect_eq(tiles.call(spec) - tiles.call(base), mini(stretch - 1, 3), "and the hazards")

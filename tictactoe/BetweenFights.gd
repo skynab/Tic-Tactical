@@ -169,6 +169,8 @@ func _show_next(next: Dictionary) -> void:
 		else Lang.t("you need %d, CPU %d", [next["target"], RunState.computer_target(next)])
 	box.add_child(_small_label(Lang.t("%dx%d · %d in a row · %s · %s computer", [next["cols"], next["rows"], next["k"],
 		goal, AIPlayer.NAMES.get(int(next["ai"]), "?")]), 16, DIM_COLOR))
+	if RunState.head_marks_text(next) != "":
+		box.add_child(_small_label(RunState.head_marks_text(next), 16, Main.CellScript.color_o))
 
 	for side in [["You", Main.CellScript.color_x, run.player_shape_config(next), run.player_arrows(next)],
 			["CPU", Main.CellScript.color_o, run.computer_shape_config(next), run.enemy_arrows(next)]]:

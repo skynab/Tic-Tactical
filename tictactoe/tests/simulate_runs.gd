@@ -2,7 +2,7 @@ extends SceneTree
 
 # Plays whole roguelike runs through the real game and reports how often they
 # are won, for checking the balance after a change. It changes nothing: the
-# tables it measures are in RunState.gd.
+# tables it measures are in RunState.gd and EndlessRounds.gd.
 #
 #   godot --headless --path tictactoe --script res://tests/simulate_runs.gd -- --runs=50
 #
@@ -38,6 +38,8 @@ const USAGE := """Plays whole runs and reports win rates.
   --tier=LIST     0 to 5, or all (default 0)
   --elites=WHEN   skip, or take: fight one whenever at least half healthy (default skip)
   --unlocks=WHAT  all, or none: only what a new player has (default all)
+  --endless       keep going past the boss until the hearts run out, and report
+                  how far that gets
   --seed=N        the first run's seed (default 1)
   --jobs=N        how many copies of the game to play in at once (default: one
                   fewer than this computer's cores)
@@ -50,12 +52,16 @@ A LIST is separated by commas, and every combination is a line-up of its own."""
 # going nowhere: the run is dropped, and the report says so.
 const MAX_MOVES := 300
 const MAX_FIGHTS := 80
+# With --endless, a run that has won this many past the boss stops there, and
+# counts as that many: nothing has stopped it, so it could go on for hours.
+const ENOUGH_PAST := 40
 
 var runs := 20
 var first_seed := 1
 var jobs := maxi(1, OS.get_processor_count() - 1)
 var elites := "skip"
 var unlocks := "all"
+var endless := false
 var log_runs := false
 # Set in the copies --jobs starts: which share of the runs is theirs, and the
 # file to leave the results in.
@@ -118,6 +124,8 @@ func _read_options() -> String:
 				return "help"
 			"--log":
 				log_runs = true
+			"--endless":
+				endless = true
 			"--runs", "--seed", "--jobs", "--share", "--shares":
 				if not value.is_valid_int() or value.to_int() < (0 if name == "--share" else 1):
 					return "%s needs a whole number, 1 or more, not '%s'." % [name, value]
@@ -237,6 +245,7 @@ func _clear_profile() -> void:
 # Play one run to its end, in a game of its own. Returns:
 #   seed, won, score, hearts — how it came out
 #   round     — the furthest round reached
+#   past      — fights won past the boss
 #   fights    — every fight played, in order (see _play_fight)
 #   stuck     — why it was dropped, or ""
 func _play_run(lineup: Dictionary, run_seed: int) -> Dictionary:
@@ -263,9 +272,12 @@ func _play_run(lineup: Dictionary, run_seed: int) -> Dictionary:
 	var run: RunState = run_mode.run
 	var fights: Array = []
 	var stuck := ""
-	while stuck == "" and not run.is_over():
-		if fights.size() >= MAX_FIGHTS:
-			stuck = "still going after %d fights" % MAX_FIGHTS
+	var most := MAX_FIGHTS + (4 * ENOUGH_PAST if endless else 0)
+	# As they were when the run was won, if it was.
+	var hearts := 0
+	while stuck == "" and not run.is_over() and run.endless_wins() < ENOUGH_PAST:
+		if fights.size() >= most:
+			stuck = "still going after %d fights" % most
 			break
 		var fight := _play_fight(run, PLAYERS[lineup["player"]])
 		stuck = fight["stuck"]
@@ -273,10 +285,14 @@ func _play_run(lineup: Dictionary, run_seed: int) -> Dictionary:
 			fights.append(fight)
 			# Give the screens the frame they expect.
 			await process_frame
+			if not run.endless:
+				hearts = maxi(0, run.hearts)
+			if endless and run.can_go_on():
+				run_mode.go_on()
 			stuck = _move_on(run)
 	var record := {
-		"seed": run_seed, "won": run.is_won(), "score": run.score(), "hearts": maxi(0, run.hearts),
-		"round": run.furthest_round(), "fights": fights, "stuck": stuck,
+		"seed": run_seed, "won": run.is_won(), "score": run.score(), "hearts": hearts,
+		"round": run.furthest_round(), "past": run.endless_wins(), "fights": fights, "stuck": stuck,
 	}
 	main.queue_free()
 	await process_frame
@@ -284,12 +300,14 @@ func _play_run(lineup: Dictionary, run_seed: int) -> Dictionary:
 
 # Play the fight on the board. Returns:
 #   name, elite, rival, rule — what it was
+#   stretch — how far past the boss: 0 up to it, then 1, 2...
 #   result — "won", "lost" or "drawn"
 #   stuck  — why it couldn't be finished, or ""
 func _play_fight(run: RunState, levels: Array) -> Dictionary:
 	var fight := {
 		"name": String(run.current_round()["name"]), "elite": run.in_elite,
 		"rival": run_mode.rival, "rule": run_mode.boss_rule, "result": "", "stuck": "",
+		"stretch": run.endless_wins() / EndlessRounds.STRETCH + 1 if run.endless else 0,
 	}
 	run_mode.readout.threat_dialog.hide()
 	# Marks we've bumped into in the Fog, until the turn is over.
@@ -307,6 +325,9 @@ func _play_fight(run: RunState, levels: Array) -> Dictionary:
 		var use: Dictionary = {}
 		if run_mode._extra_placements == 0:
 			use = AIPlayer.think_item.call(state, run.items, dice, Callable())
+			# A mark we've only bumped into in the Fog can't be aimed at.
+			if bumped.has(use.get("index", -1)):
+				use = {}
 		if not use.is_empty():
 			var held := run.item_count(use["id"])
 			_use_item(use)
@@ -494,8 +515,9 @@ func _report() -> void:
 			RunState.CHARACTERS[lineup["character"]]["name"], RunState.TIERS[lineup["tier"]]["name"]])
 		if log_runs:
 			for r in all:
-				print("  seed %d: %s, round %d, %d hearts, score %d, %d fights%s" % [
+				print("  seed %d: %s, round %d, %d hearts, score %d, %d fights%s%s" % [
 					r["seed"], "won" if r["won"] else "lost", r["round"], r["hearts"], r["score"], r["fights"].size(),
+					", %d won past the boss" % r["past"] if endless and r["won"] else "",
 					"" if r["stuck"] == "" else ", DROPPED"])
 		for r in all:
 			if r["stuck"] != "":
@@ -508,8 +530,31 @@ func _report() -> void:
 			played.filter(func(r): return r["round"] == RunState.ROUNDS.size()).size(), played.size()))
 		print("  Average score %d%s" % [_average(played, "score"),
 			", hearts left after a win %.1f" % _average(wins, "hearts") if not wins.is_empty() else ""])
+		if endless and not wins.is_empty():
+			_report_endless(wins)
 		_report_fights(played)
 	print("\n%d runs in %d seconds." % [records.size(), (Time.get_ticks_msec() - started) / 1000])
+
+# How far the runs that were won got past the boss. The other tables are only
+# about the fights up to it.
+func _report_endless(wins: Array) -> void:
+	var past: Array = wins.map(func(r): return r["past"])
+	past.sort()
+	print("  Fights won past the boss: %.1f on average, half the runs between %d and %d, middle %d, most %d%s" % [
+		_average(wins, "past"), past[past.size() / 4], past[past.size() * 3 / 4], past[past.size() / 2], past[-1],
+		" (%d stopped there)" % past.count(ENOUGH_PAST) if past[-1] == ENOUGH_PAST else ""])
+	var fights: Array = []
+	for r in wins:
+		for i in range(r["fights"].size()):
+			var fight: Dictionary = r["fights"][i].duplicate()
+			fight["ended"] = i == r["fights"].size() - 1 and r["past"] < ENOUGH_PAST
+			if fight["stretch"] > 0 and not fight["elite"]:
+				fights.append(fight)
+	var in_order: Array = range(ENOUGH_PAST).map(func(n): return str(n))
+	_table("Past the boss", fights.filter(func(f): return f["rule"] == ""), func(f): return "Stretch %d" % f["stretch"],
+		in_order.map(func(n): return "Stretch " + n))
+	_table("Its boss", fights.filter(func(f): return f["rule"] != ""), func(f): return "Stretch %d" % f["stretch"],
+		in_order.map(func(n): return "Stretch " + n))
 
 func _report_fights(played: Array) -> void:
 	var fights: Array = []
@@ -517,7 +562,8 @@ func _report_fights(played: Array) -> void:
 		for i in range(r["fights"].size()):
 			var fight: Dictionary = r["fights"][i]
 			fight["ended"] = not r["won"] and i == r["fights"].size() - 1
-			fights.append(fight)
+			if fight["stretch"] == 0:
+				fights.append(fight)
 	var ladder: Array = []
 	for i in range(RunState.ROUNDS.size() - 1):
 		for spec in [RunState.ROUNDS[i]] + RunState.OTHER_ROUNDS.get(i, []):

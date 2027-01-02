@@ -138,6 +138,7 @@ func run_all(root: Window) -> Array:
 	test_leaving_a_finished_run_still_records_it(root)
 	test_a_won_run_can_go_on(root)
 	test_endless_screens(root)
+	test_endless_head_marks(root)
 	test_free_play_is_remembered(root)
 	test_odd_saved_free_play_is_ignored(root)
 	test_saves_stay_where_they_were()
@@ -3096,6 +3097,49 @@ func test_endless_screens(root: Window) -> void:
 	run_mode.run_button.pressed.emit()
 	_expect_eq(run_mode.run_abandon_dialog.title, "Abandon Run?", "a new run is abandoned as ever")
 	run_mode.run_abandon_dialog.hide()
+	_free_main(root, main)
+
+# The marks the computer starts with are fair: none makes a shape, floats, or
+# sits on a tile, and there's always somewhere left to play.
+func test_endless_head_marks(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	var run_mode: RunController = main.run_mode
+	run_mode.run_result_delay = 0.0
+	run_mode.start_run(5)
+	var run: RunState = run_mode.run
+	run.round_index = run.round_count() - 1
+	main._end_round(RunState.PLAYER)
+	run_mode.go_on()
+	run_mode.between._skip_reward()
+	_pick_plain_stop(main)
+	_expect_eq(main.board.count(2), 1 + (1 if run_mode.rival == "hoarder" else 0), "the first fight past the boss starts with one")
+	_expect_true(run_mode.readout.threat_dialog_text.text.contains("The computer starts with a mark on the board."), "and the announcement says so")
+	_expect_eq([main.current_player, main.round_points[2]], [1, 0], "you still move first, with nothing scored")
+	for rule in RunState.BOSS_RULES:
+		run.boss_rules[run.round_index] = rule
+		for marks in [3, 8, 40]:
+			run.endless_rounds[0]["head_marks"] = marks
+			_expect_true(run.describe(run.current_round()).contains("starts with %d marks" % marks), "Details says how many")
+			for attempt in range(4):
+				run.attempt = attempt
+				run_mode._start_run_round(false)
+				var what := "%s, %d marks" % [rule, marks]
+				# (Under Gravity there may not be that much plain ground to rest on.)
+				if marks == 3 and rule != "gravity":
+					_expect_true(main.board.count(2) >= 3, "%s: they're all there" % what)
+				_expect_true(GameLogic.completed_patterns(main.board, main.win_patterns).is_empty(), "%s: no shape is made yet" % what)
+				var open := 0
+				for i in range(main.board.size()):
+					if int(main.board[i]) == 0:
+						open += int(GameLogic.is_open(main.tiles, i))
+						continue
+					_expect_eq(GameLogic.tile_at(main.tiles, i), "", "%s: they're on plain ground" % what)
+					if rule == "gravity":
+						var below: int = i + main.grid_cols
+						_expect_true(below >= main.board.size() or int(main.board[below]) != 0
+							or not GameLogic.is_open(main.tiles, below), "%s: and none floats" % what)
+				_expect_true(open > 0, "%s: there's room to play" % what)
+	run_mode.end_run()
 	_free_main(root, main)
 
 # Take a stop on the road that isn't a fight, and leave it.

@@ -527,6 +527,8 @@ func _show_threats() -> void:
 	if not extra.is_empty():
 		goal = Lang.t("Watch out! The computer has %s to score this round.\n%s", [
 			"an extra way" if extra.size() == 1 else Lang.t("%d extra ways", extra.size()), goal])
+	if RunState.head_marks_text(spec) != "":
+		goal += "\n" + RunState.head_marks_text(spec)
 	threat_dialog_text.text = goal
 	# A long list goes two to a line on a phone, without the notes.
 	var many := extra.size() > 2

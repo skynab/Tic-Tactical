@@ -735,6 +735,30 @@ func _place_hoard() -> void:
 	main._refresh_cells()
 	main._refresh_bonus_icons()
 
+# The marks the computer starts a round past the boss with, on random plain,
+# empty cells where a mark can rest. They never make a shape for it, so there
+# are fewer if there's nowhere left to put them.
+func _place_head_marks(count: int) -> void:
+	var marks_rng := RandomNumberGenerator.new()
+	marks_rng.seed = hash("%d:head_marks" % run.round_seed())
+	var barred: Array = []
+	while count > 0:
+		var free: Array = range(main.board.size()).filter(func(i):
+			return int(main.board[i]) == 0 and GameLogic.tile_at(main.tiles, i) == "" and not main.bonus_armed.get(i, false) \
+				and not barred.has(i) and (boss_rule != "gravity" \
+				or GameLogic.drop_cell(main.board, main.grid_cols, main.grid_rows, i, main.tiles) == i))
+		if free.is_empty():
+			break
+		var cell := int(free[marks_rng.randi_range(0, free.size() - 1)])
+		main.board[cell] = Main.AI_SIDE
+		if GameLogic.completed_patterns(main.board, main.win_patterns).is_empty():
+			count -= 1
+		else:
+			main.board[cell] = 0
+			barred.append(cell)
+	main._refresh_cells()
+	main._refresh_bonus_icons()
+
 # Fog: hide each of the computer's marks that isn't next to one of yours.
 # Lifted (everything shown) outside fog rounds and once the round is over.
 func _apply_fog() -> void:
@@ -1140,6 +1164,7 @@ func _start_run_round(announce: bool = true) -> void:
 			_arson_countdown = RunState.ARSON_EVERY
 		"mason":
 			_closing_rng.seed = hash("%d:mason" % round_seed)
+	_place_head_marks(int(spec.get("head_marks", 0)))
 	if boss_rule == "quake":
 		_quake_rng.seed = hash("%d:quake" % round_seed)
 		_quake_countdown = RunState.QUAKE_EVERY

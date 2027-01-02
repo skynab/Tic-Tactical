@@ -892,6 +892,14 @@ static func target_text(spec: Dictionary) -> String:
 		return Lang.t("First to %d points", int(spec["target"]))
 	return Lang.t("You need %d points, the computer only %d", [int(spec["target"]), computer_target(spec)])
 
+# The marks the computer starts round `spec` with (past the boss), in words, or
+# "" for none.
+static func head_marks_text(spec: Dictionary) -> String:
+	var marks := int(spec.get("head_marks", 0))
+	if marks == 1:
+		return Lang.t("The computer starts with a mark on the board.")
+	return Lang.t("The computer starts with %d marks on the board.", marks) if marks > 1 else ""
+
 # The relics and shapes that can turn up in this run (not locked).
 func _relic_pool() -> Array:
 	var out: Array = []
@@ -1187,6 +1195,8 @@ func describe(spec: Dictionary) -> String:
 		_shape_list(computer_shape_config(spec)),
 		player_arrows(spec), enemy_arrows(spec),
 	])
+	if head_marks_text(spec) != "":
+		text += "\n" + head_marks_text(spec)
 	if spec.has("shared"):
 		var names: Array = []
 		for kind in spec["shared"]:

@@ -11,6 +11,12 @@ extends RefCounted
 # beaten the boss makes too easily.
 
 const STRETCH := 4
+# The computer starts the first fight with one of its marks on the board, and
+# each fight after with one more. This is what ends a run: a build that has
+# beaten the boss keeps the computer from scoring at all, so no target is out
+# of its reach, but it can't make up for ever more marks. (Tuned with
+# simulate_runs.gd's --endless.)
+const MORE_MARKS := 1
 # Your target goes up by 1 each stretch, this many times at most: a 5x5 board
 # only has so many points on it. The computer's stays where it was.
 const TARGET_STEPS := 5
@@ -46,6 +52,7 @@ static func _harder(spec: Dictionary, stretch: int, index: int, rng: RandomNumbe
 	out["index"] = index
 	out["cpu_target"] = int(spec["target"])
 	out["target"] = int(spec["target"]) + mini(stretch, TARGET_STEPS)
+	out["head_marks"] = MORE_MARKS * (index - RunState.ROUNDS.size() + 1)
 	out["enemy_arrows"] = int(spec["enemy_arrows"]) + mini(stretch - 1, MORE_ARROWS)
 	var terrain: Dictionary = out.get("terrain", {})
 	for n in range(mini(stretch - 1, MORE_HAZARDS)):

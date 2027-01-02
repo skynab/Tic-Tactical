@@ -1672,6 +1672,12 @@ msgstr "両方もらえます: {0}。\n呪い: {1}。{2}"
 msgid "First to %d points"
 msgstr "先に{0}点"
 
+msgid "The computer starts with a mark on the board."
+msgstr "コンピューターは盤にマークを1つ置いた状態で始まります。"
+
+msgid "The computer starts with %d marks on the board."
+msgstr "コンピューターは盤にマークを{0}つ置いた状態で始まります。"
+
 msgid "You need %d points, the computer only %d"
 msgstr "あなたは{0}点、コンピューターは{1}点で勝ち"
 
