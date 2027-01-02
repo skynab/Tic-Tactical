@@ -967,9 +967,23 @@ func round_spec(index: int) -> Dictionary:
 		return OTHER_ROUNDS[index][board - 1]
 	return ROUNDS[index]
 
-# The boss waiting at the end of this run, by its picture's name (RunIcon).
+# The boss at the end of the road so far, by its picture's name (RunIcon).
 func boss_icon() -> String:
-	return String(round_spec(ROUNDS.size() - 1)["icon"])
+	return String(round_spec(ROUNDS.size() + endless_rounds.size() - 1)["icon"])
+
+# Whether round `index` is against a boss: the last, and the end of each
+# stretch past it.
+static func is_boss_round(index: int) -> bool:
+	var past := index - (ROUNDS.size() - 1)
+	return past >= 0 and past % EndlessRounds.STRETCH == 0
+
+# Round `index` by its number and name, for display. Past the boss they're
+# counted from there.
+func round_title(index: int) -> String:
+	var title := String(round_spec(index)["name"])
+	if index >= ROUNDS.size():
+		return Lang.t("Endless %d: %s", [index - ROUNDS.size() + 1, title])
+	return Lang.t("Round %d: %s", [index + 1, title])
 
 # Where `spec` comes in the ladder, found by its (unique) name. The rounds past
 # the boss use the same names again, so they say where they come.
@@ -995,7 +1009,7 @@ func round_count() -> int:
 func current_round() -> Dictionary:
 	if in_elite:
 		return _tuned(current_node().get("spec", ROUNDS[0]))
-	return _tuned(round_spec(round_index if endless else mini(round_index, ROUNDS.size() - 1)))
+	return _tuned(round_spec(next_round()))
 
 # The round the last outcome was for (see `last_round_index`), or the
 # current round before any has been played.
@@ -1004,7 +1018,12 @@ func last_round() -> Dictionary:
 		return current_round()
 	return round_spec(last_round_index)
 
-# 1-based number of the current round, for display.
+# The next fight on the road (not an elite), or the last once the run is won.
+func next_round() -> int:
+	return round_index if endless else mini(round_index, ROUNDS.size() - 1)
+
+# 1-based number of the current round, for display. (Past the boss, use
+# `round_title`.)
 func round_number() -> int:
 	return mini(round_index, ROUNDS.size() - 1) + 1
 
@@ -1719,6 +1738,11 @@ func open_stops() -> Array:
 	if not at_fork():
 		return []
 	return _ways_on(layer, int(map[layer - 2]["picked"]) if layer >= 2 else 0)
+
+# The first layer of the road worth showing: all of it up to the boss, and past
+# that the stretch you're on, from the boss you last beat.
+func road_start() -> int:
+	return maxi(0, map.size() - 2 * EndlessRounds.STRETCH - 1) if endless else 0
 
 # The lanes of each layer of the map that you've been down or can still get to.
 func road() -> Array:

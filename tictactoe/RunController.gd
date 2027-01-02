@@ -54,6 +54,7 @@ var run_result_dialog: AcceptDialog
 var run_abandon_dialog: ConfirmationDialog
 # On a finished daily run's result.
 var run_copy_button: Button
+var run_go_on_button: Button
 
 # The rest of the run mode: what's in force and what scores, the items, and the
 # screens between fights.
@@ -202,6 +203,10 @@ func setup(board_owner: Main) -> void:
 	run_result_dialog.canceled.connect(_on_run_result_closed)
 	run_copy_button = run_result_dialog.add_button("Copy result")
 	run_copy_button.pressed.connect(func(): HistoryDialog.copy_from(run_copy_button, profile.history[0], profile))
+	# For a won run: the dialog's own button, or closing it, finishes instead.
+	run_go_on_button = run_result_dialog.add_button("Keep going")
+	run_go_on_button.name = "GoOnButton"
+	run_go_on_button.pressed.connect(go_on)
 	run_abandon_dialog = $RunAbandonDialog
 	run_abandon_dialog.confirmed.connect(end_run)
 
@@ -596,12 +601,12 @@ func on_round_ending() -> void:
 	item_bar._cancel_targeting()
 	_apply_fog()
 
-# The Start Run / Abandon Run button. Main calls this along with its own
+# The Start Run / Abandon Run button (Finish Run past the boss). Main calls this along with its own
 # multiplayer controls, since `in_lobby` decides whether a run can start.
 func update_run_button(in_lobby: bool) -> void:
 	if run_button == null:
 		return
-	run_button.text = "Abandon Run" if run != null else "Continue Run" if profile.has_saved_run() else "Start Run"
+	run_button.text = ("Finish Run" if run.endless else "Abandon Run") if run != null else "Continue Run" if profile.has_saved_run() else "Start Run"
 	# Runs are single-player: none can start while connected to a room.
 	run_button.disabled = (in_lobby and run == null) or main.tutorial.active or main.puzzle.active
 
@@ -793,6 +798,7 @@ func _turns_text(n: int) -> String:
 
 func _on_run_button_pressed() -> void:
 	if run != null:
+		_fill_abandon_dialog()
 		main.layout.popup(run_abandon_dialog)
 		return
 	if main.multiplayer_enabled or resume_run():
@@ -800,6 +806,13 @@ func _on_run_button_pressed() -> void:
 	run_seed_edit.text = ""
 	_fill_start_dialog()
 	main.layout.popup(run_start_dialog)
+
+# Past the boss there's nothing to lose by stopping, and it says so.
+func _fill_abandon_dialog() -> void:
+	run_abandon_dialog.title = "Finish Run?" if run.endless else "Abandon Run?"
+	run_abandon_dialog.ok_button_text = "Finish" if run.endless else "Abandon"
+	run_abandon_dialog.dialog_text = Lang.t("Finish here? Your win and its score are kept. Fights won past the boss: %d.",
+		run.endless_wins()) if run.endless else "Abandon this run? Your progress in it will be lost."
 
 # The history takes the Start Run screen's place, and gives it back as it was.
 func _on_history_pressed() -> void:
@@ -1060,10 +1073,14 @@ func _record_endless() -> void:
 	profile.clear_run()
 	profile.record_endless(run)
 	profile.save()
-	_run_record_text = ""
+	var wins := run.endless_wins()
+	_run_record_text = Lang.t("\n\nFights won past the boss: %d", wins)
+	if wins > 0 and wins >= profile.best_endless:
+		_run_record_text += Lang.t(" (your best yet)")
+	_run_record_text += Lang.t(".") + Lang.t("\nYour win still stands, with its score of %d.", run.score())
 
 # Keep going past the boss, from the won run's result screen: on to the reward
-# for beating it. (Nothing on screen calls this yet.)
+# for beating it.
 func go_on() -> void:
 	if run == null or not run.go_on():
 		return
@@ -1072,6 +1089,7 @@ func go_on() -> void:
 	if run_result_dialog.visible:
 		run_result_dialog.hide()
 	update_run_ui()
+	main.online._update_mp_ui()
 	between._show_rewards()
 
 # Set up the run's current round on a fresh board, and `announce` what's
@@ -1233,6 +1251,9 @@ func _show_run_result(token: int) -> void:
 			text = Lang.t("You beat %s.\n\nNext, round %d of %d: %s\n%s", [
 				played["name"], run.round_number(), run.round_count(), next["name"],
 				run.describe(next)])
+			if run.endless:
+				text = Lang.t("You beat %s.\n\nNext, endless fight %d: %s\n%s", [
+					played["name"], run.endless_wins() + 1, next["name"], run.describe(next)])
 			ok = "Next round"
 		RunState.ROUND_LOST, RunState.ELITE_LOST:
 			var elite: bool = run.last_outcome == RunState.ELITE_LOST
@@ -1261,16 +1282,23 @@ func _show_run_result(token: int) -> void:
 			title = "Run complete!"
 			text = Lang.t("You beat all %d rounds with %s left.\n\nSeed %d: share it and someone "
 				+ "else can play the exact same run.", [run.round_count(), hearts, run.run_seed])
-			ok = "Back to free play"
+			ok = "Finish here" if run.can_go_on() else "Back to free play"
 		RunState.RUN_LOST:
 			title = "Run over"
 			text = Lang.t("Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run "
 				+ "to try the same run again.", [
 					run.last_round_index + 1, run.round_count(), played["name"], run.run_seed])
+			if run.endless:
+				text = Lang.t("Out of hearts on endless fight %d: %s.\n\nSeed %d: enter it under Start Run "
+					+ "to try the same run again.", [run.endless_wins() + 1, played["name"], run.run_seed])
 			ok = "Back to free play"
 	# Already recorded, unless this is a finished run from an older save.
 	_record_finished_run()
 	text += _run_record_text
+	if run.can_go_on():
+		text += Lang.t("\n\nKeep going to see how far you get: the fights get harder, and your hearts and build "
+			+ "stay as they are. This win is safe either way.")
+	run_go_on_button.visible = run.can_go_on()
 	run_result_dialog.title = title
 	run_result_dialog.dialog_text = text
 	run_result_dialog.ok_button_text = ok
@@ -1278,6 +1306,9 @@ func _show_run_result(token: int) -> void:
 	run_copy_button.text = "Copy result"
 	_run_result_open = true
 	main.layout.popup(run_result_dialog)
+	# Enter shouldn't end the run by accident.
+	if run.can_go_on():
+		run_go_on_button.grab_focus()
 
 # The result screen was dismissed: on to the next round, a replay, or, if
 # the run is over, back to free play.
@@ -1353,6 +1384,8 @@ func update_run_ui() -> void:
 	var spec: Dictionary = run.current_round()
 	if run.in_elite:
 		run_round_label.text = String(spec["name"])
+	elif run.endless:
+		run_round_label.text = run.round_title(run.round_index)
 	else:
 		run_round_label.text = Lang.t("Round %d/%d: %s", [run.round_number(), run.round_count(), spec["name"]])
 	# Who you're playing: the boss, or the round's rival.

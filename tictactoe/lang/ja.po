@@ -348,6 +348,9 @@ msgstr "ラン{0}回 · 勝利{2}回（{3}%）"
 msgid "Best score %d · Furthest round %d of %d"
 msgstr "最高スコア {0} · 最高到達 {1}/{2}ラウンド"
 
+msgid "Most fights won past the boss: %d"
+msgstr "ボス撃破後の最多勝利数: {0}"
+
 msgid "Best winning streak %d · Now %d"
 msgstr "最多連勝 {0} · 現在 {1}"
 
@@ -365,6 +368,9 @@ msgstr "最も多い敗退: {0}（{1}回）"
 
 msgid "Won"
 msgstr "勝利"
+
+msgid "Won, then %d more past the boss"
+msgstr "勝利、その後さらに{0}勝"
 
 msgid "Lost at round %d: %s"
 msgstr "ラウンド{0}で敗退: {1}"
@@ -1116,6 +1122,9 @@ msgstr "ランの続き"
 msgid "Abandon Run"
 msgstr "ランを中止"
 
+msgid "Finish Run"
+msgstr "ランを終える"
+
 msgid "Start a Run"
 msgstr "ランを始める"
 
@@ -1145,6 +1154,15 @@ msgstr "続ける"
 
 msgid "Abandon this run? Your progress in it will be lost."
 msgstr "このランを中止しますか？ ここまでの進み具合は失われます。"
+
+msgid "Finish Run?"
+msgstr "ランを終えますか？"
+
+msgid "Finish"
+msgstr "終える"
+
+msgid "Finish here? Your win and its score are kept. Fights won past the boss: %d."
+msgstr "ここで終えますか？ 勝利とスコアはそのまま残ります。ボス撃破後の勝利数: {0}。"
 
 msgid "Runs %d · Wins %d · Best score %d · Today's daily best: %s"
 msgstr "ラン {0}回 · 勝利 {1}回 · 最高スコア {2} · 今日のデイリー最高: {3}"
@@ -1187,6 +1205,9 @@ msgstr "ラウンド勝利！"
 
 msgid "You beat %s.\n\nNext, round %d of %d: %s\n%s"
 msgstr "{0}に勝ちました。\n\n次はラウンド{1}/{2}: {3}\n{4}"
+
+msgid "You beat %s.\n\nNext, endless fight %d: %s\n%s"
+msgstr "{0}に勝ちました。\n\n次はエンドレス{1}戦目: {2}\n{3}"
 
 msgid "Next round"
 msgstr "次のラウンド"
@@ -1242,11 +1263,29 @@ msgstr "全{0}ラウンドを突破しました（残り {1}）。\n\nシード 
 msgid "Back to free play"
 msgstr "フリープレイに戻る"
 
+msgid "Finish here"
+msgstr "ここで終える"
+
+msgid "Keep going"
+msgstr "先へ進む"
+
+msgid "\n\nKeep going to see how far you get: the fights get harder, and your hearts and build stay as they are. This win is safe either way."
+msgstr "\n\n先へ進んで、どこまで行けるか試せます。戦いは厳しくなり、ハートとビルドはそのまま引き継がれます。どちらを選んでも、この勝利は残ります。"
+
 msgid "Run over"
 msgstr "ラン終了"
 
 msgid "Out of hearts on round %d of %d: %s.\n\nSeed %d: enter it under Start Run to try the same run again."
 msgstr "ラウンド{0}/{1}「{2}」でハートがなくなりました。\n\nシード {3}: 「ラン開始」で入力すると、同じランにもう一度挑めます。"
+
+msgid "Out of hearts on endless fight %d: %s.\n\nSeed %d: enter it under Start Run to try the same run again."
+msgstr "エンドレス{0}戦目「{1}」でハートがなくなりました。\n\nシード {2}: 「ラン開始」で入力すると、同じランにもう一度挑めます。"
+
+msgid "\n\nFights won past the boss: %d"
+msgstr "\n\nボス撃破後の勝利数: {0}"
+
+msgid "\nYour win still stands, with its score of %d."
+msgstr "\nランの勝利とスコア {0} はそのまま残ります。"
 
 msgid "Copy result"
 msgstr "結果をコピー"
@@ -1271,8 +1310,8 @@ msgstr "ラウンド{0}/{1}: {2}"
 msgid "Round %d: %s"
 msgstr "ラウンド{0}: {1}"
 
-msgid "Round %d: %s\n%s: %s"
-msgstr "ラウンド{0}: {1}\n{2}: {3}"
+msgid "Endless %d: %s"
+msgstr "エンドレス{0}: {1}"
 
 msgid "♥ %d/%d   ·   %d coins"
 msgstr "♥ {0}/{1}   ·   コイン {2}枚"
@@ -1510,6 +1549,9 @@ msgstr "コイン+{0} · 所持 {2}枚"
 msgid "Next: %s (%d of %d)"
 msgstr "次: {0}（{1}/{2}）"
 
+msgid "Next: %s (endless %d)"
+msgstr "次: {0}（エンドレス{1}）"
+
 msgid "Details"
 msgstr "詳細"
 
@@ -1542,6 +1584,9 @@ msgstr "ボスの前の最後の立ち寄り先です。"
 
 msgid "Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after."
 msgstr "ラウンド{0}「{1}」の前に行く場所を選んでください。道によって、戦う相手とその先に行ける場所が変わります。"
+
+msgid "Pick where to go before endless fight %d, %s. Your road decides who you fight, and where you can go after."
+msgstr "エンドレス{0}戦目「{1}」の前に行く場所を選んでください。道によって、戦う相手とその先に行ける場所が変わります。"
 
 msgid "Fight"
 msgstr "戦い"

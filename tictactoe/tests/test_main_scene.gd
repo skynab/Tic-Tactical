@@ -137,6 +137,7 @@ func run_all(root: Window) -> Array:
 	test_abandoning_a_run_restores_free_play(root)
 	test_leaving_a_finished_run_still_records_it(root)
 	test_a_won_run_can_go_on(root)
+	test_endless_screens(root)
 	test_free_play_is_remembered(root)
 	test_odd_saved_free_play_is_ignored(root)
 	test_saves_stay_where_they_were()
@@ -3006,10 +3007,12 @@ func test_a_won_run_can_go_on(root: Window) -> void:
 		_expect_true(main.run_mode.resume_run(), "the choice to go on survives a restart")
 		_expect_true(main.run_mode._run_result_open, "on the result screen")
 		_expect_eq(main.run_mode.run_result_dialog.dialog_text, text, "which says the same")
+		_expect_true(main.run_mode.run_go_on_button.visible, "with Keep going on it")
 		if ending == "finish":
 			main.run_mode._on_run_result_closed()
 		else:
-			main.run_mode.go_on()
+			main.run_mode.run_go_on_button.pressed.emit()
+			_expect_false(main.run_mode.run_result_dialog.visible, "which closes it")
 			_expect_true(main.run_mode.between._reward_open, "going on starts with a reward")
 			main = _reopen(root, main)
 			main.run_mode.run_result_delay = 0.0
@@ -3027,6 +3030,10 @@ func test_a_won_run_can_go_on(root: Window) -> void:
 				main._end_round(RunState.COMPUTER)
 				_expect_eq(main.run_mode.run.last_outcome, RunState.RUN_LOST, "out of hearts")
 				_expect_eq(Profile.open().best_endless, 1, "how far it got is kept at once")
+				var over: String = main.run_mode.run_result_dialog.dialog_text
+				for part in ["endless fight 2", "Fights won past the boss: 1 (your best yet).", "score of %d." % main.run_mode.run.won_score]:
+					_expect_true(over.contains(part), "the result should say \"%s\": %s" % [part, over])
+				_expect_false(main.run_mode.run_go_on_button.visible, "and there's no going on from it")
 				main.run_mode._on_run_result_closed()
 			else:
 				main.run_mode.end_run()
@@ -3035,6 +3042,61 @@ func test_a_won_run_can_go_on(root: Window) -> void:
 		var saved := Profile.open()
 		_expect_eq([saved.runs_finished, saved.runs_won, saved.win_streak], [1, 1, 1], "%s: the run counts once, as a win" % ending)
 		_expect_eq([saved.best_endless, saved.history[0]["endless"]], [0, 0] if ending == "finish" else [1, 1], "%s: with the fights past the boss" % ending)
+
+# Past the boss, every screen counts from there, and the map shows one stretch.
+func test_endless_screens(root: Window) -> void:
+	var main := _fresh_profile_main(root)
+	var run_mode: RunController = main.run_mode
+	var between: BetweenFights = run_mode.between
+	run_mode.run_result_delay = 0.0
+	# A daily run stops at the boss.
+	run_mode.start_run(5, {"daily": RunState.today_key()})
+	run_mode.run.round_index = run_mode.run.round_count() - 1
+	main._end_round(RunState.PLAYER)
+	_expect_false(run_mode.run_go_on_button.visible, "a daily run can't go on")
+	_expect_eq(run_mode.run_result_dialog.ok_button_text, "Back to free play", "so it just ends")
+	run_mode._on_run_result_closed()
+
+	run_mode.start_run(5)
+	var run: RunState = run_mode.run
+	run.round_index = run.round_count() - 1
+	main._end_round(RunState.PLAYER)
+	run_mode.run_go_on_button.pressed.emit()
+	_expect_eq(run_mode.run_button.text, "Finish Run", "stopping isn't giving up any more")
+	for n in range(1, 2 * EndlessRounds.STRETCH + 1):
+		var to_boss := n % EndlessRounds.STRETCH == 0
+		var ahead := String(run.round_spec(RunState.ROUNDS.size() + n - 1)["name"])
+		var heads: Array = between.reward_next.find_children("*", "Label", true, false).map(func(label): return label.text)
+		_expect_true(heads.has("Next: %s (endless %d)" % [ahead, n]), "fight %d: the reward screen names it: %s" % [n, heads[0]])
+		between._skip_reward()
+		_expect_eq(between.map_hint.text.contains("last stop before the boss"), to_boss, "fight %d: the map says when it's the boss" % n)
+		_expect_true(to_boss or between.map_hint.text.contains("endless fight %d, %s." % [n, ahead]), "fight %d: or which it is" % n)
+		var road: Control = between.map_road
+		_expect_eq(road.stops.size(), 2 * EndlessRounds.STRETCH + 1, "fight %d: the map is one stretch" % n)
+		_expect_eq([road.stops[0][0].kind, road.stops[0][0].state], ["boss", "done"], "from the boss behind you")
+		_expect_eq([road.stops[-1][0].kind, road.stops[-1][0].portrait], ["boss", run.boss_icon()], "to the one ahead")
+		_expect_true(road.stops[2 * ((n - 1) % EndlessRounds.STRETCH) + 1].any(func(stop): return stop.state == "open"), "fight %d: with this fork's stops to pick" % n)
+		for i in range(road.stops.size() - 1):
+			for a in range(road.stops[i].size()):
+				_expect_true(range(road.stops[i + 1].size()).any(func(b): return road._leads_on(i, a, b)), "every stop leads on")
+		_pick_plain_stop(main)
+		_expect_eq(run_mode.run_round_label.text, "Endless %d: %s" % [n, ahead], "the run bar counts past the boss")
+		_expect_eq(run_mode.readout.threat_dialog.title, "Endless %d: %s" % [n, ahead], "and so does the announcement")
+		_expect_eq(run_mode.boss_rule != "", to_boss, "fight %d: a boss brings its rule" % n)
+		main._end_round(RunState.PLAYER)
+	run_mode.run_button.pressed.emit()
+	_expect_eq(run_mode.run_abandon_dialog.title, "Finish Run?", "the prompt is about finishing")
+	_expect_true(run_mode.run_abandon_dialog.dialog_text.contains("past the boss: 8"), "and says how far you got")
+	run_mode.run_abandon_dialog.hide()
+	run_mode.end_run()
+	var history: Dictionary = run_mode.profile.history[0]
+	_expect_eq(HistoryDialog.run_lines(history)[0], "Won, then 8 more past the boss", "so does the history")
+	_expect_true(HistoryDialog.stats_lines(run_mode.profile).has("Most fights won past the boss: 8"), "and its totals")
+	run_mode.start_run(5)
+	run_mode.run_button.pressed.emit()
+	_expect_eq(run_mode.run_abandon_dialog.title, "Abandon Run?", "a new run is abandoned as ever")
+	run_mode.run_abandon_dialog.hide()
+	_free_main(root, main)
 
 # Take a stop on the road that isn't a fight, and leave it.
 func _pick_plain_stop(main: Node) -> void:

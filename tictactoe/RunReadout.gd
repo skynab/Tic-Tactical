@@ -521,7 +521,7 @@ func _show_threats() -> void:
 	var twists: Array = rule_entries().filter(func(entry): return entry["group"] in ["Rival", "Boss rule"])
 	if extra.is_empty() and twists.is_empty() and RunState.computer_target(spec) == int(spec["target"]):
 		return
-	threat_dialog.title = String(spec["name"]) if run.in_elite else Lang.t("Round %d: %s", [run.round_number(), spec["name"]])
+	threat_dialog.title = String(spec["name"]) if run.in_elite else run.round_title(run.next_round())
 	var goal := "Sudden Death: the first shape completed wins!" if run_mode.boss_rule == "sudden_death" \
 		else Lang.t("%s.", RunState.target_text(spec))
 	if not extra.is_empty():

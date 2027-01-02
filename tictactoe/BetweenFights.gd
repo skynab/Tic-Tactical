@@ -94,7 +94,7 @@ func setup(controller: RunController) -> void:
 
 # The next fight on the road (not an elite).
 func _next_fight_spec() -> Dictionary:
-	return run.round_spec(mini(run.round_index, run.round_count() - 1))
+	return run.round_spec(run.next_round())
 
 # ---- Rewards ----
 
@@ -152,7 +152,9 @@ func _show_next(next: Dictionary) -> void:
 	box.add_child(head)
 	if next.has("icon"):
 		head.add_child(RunIcon.make(String(next["icon"]), 32))
-	var title := _small_label(Lang.t("Next: %s (%d of %d)", [next["name"], run.round_number(), run.round_count()]), 18, Color.WHITE)
+	var place := Lang.t("Next: %s (endless %d)", [next["name"], run.endless_wins() + 1]) if run.endless \
+		else Lang.t("Next: %s (%d of %d)", [next["name"], run.round_number(), run.round_count()])
+	var title := _small_label(place, 18, Color.WHITE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.add_child(title)
@@ -363,8 +365,11 @@ func _show_map(choosing: bool) -> void:
 	if choosing:
 		run_mode._save_run("map")
 	map_hint.text = "Where you've been, and what's ahead."
-	if choosing and run.round_number() == run.round_count():
+	if choosing and RunState.is_boss_round(run.round_index):
 		map_hint.text = "One last stop before the boss."
+	elif choosing and run.endless:
+		map_hint.text = Lang.t("Pick where to go before endless fight %d, %s. Your road decides who you fight, and where you can go after.", [
+			run.endless_wins() + 1, run.current_round()["name"]])
 	elif choosing:
 		map_hint.text = Lang.t("Pick where to go before round %d, %s. Your road decides who you fight, and where you can go after.", [
 			run.round_number(), run.current_round()["name"]])
@@ -384,7 +389,8 @@ func _build_map() -> void:
 	run_mode.readout._clear(map_legend)
 	# The fights have their rival's or boss's face on them, so the legend does too.
 	var faces := {"boss": run.boss_icon()}
-	for step_ahead in run.map:
+	var shown: Array = run.map.slice(run.road_start())
+	for step_ahead in shown:
 		if step_ahead.has("rivals"):
 			faces["rival"] = step_ahead["rivals"][0]
 	for entry in [["fight", "Fight"], ["rival", "Rival"], ["elite", "Elite"], ["shop", "Shop"], ["event", "Event"],
@@ -405,7 +411,7 @@ func _build_map() -> void:
 		pair.add_child(label)
 		map_legend.add_child(pair)
 	var room := main.get_viewport_rect().size.y - (MAP_CHROME_COMPACT if compact else MAP_CHROME)
-	var step := clampf(room / run.map.size(), MAP_STEP_MIN, MAP_STEP_MAX)
+	var step := clampf(room / shown.size(), MAP_STEP_MIN, MAP_STEP_MAX)
 	map_road.setup(run, _choosing, int(minf(step - 18, 60)), step, main.layout.text_px(16))
 
 # You picked stop `index` at the fork.

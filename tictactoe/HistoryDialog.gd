@@ -61,6 +61,8 @@ static func stats_lines(profile: Profile) -> Array:
 			profile.runs_won, roundi(100.0 * profile.runs_won / profile.runs_finished)]),
 		Lang.t("Best score %d · Furthest round %d of %d", [profile.best_score, profile.best_round, RunState.ROUNDS.size()]),
 	]
+	if profile.best_endless > 0:
+		lines.append(Lang.t("Most fights won past the boss: %d", profile.best_endless))
 	if profile.best_streak > 1:
 		lines.append(Lang.t("Best winning streak %d · Now %d", [profile.best_streak, profile.win_streak]))
 	var today := RunState.today_key()
@@ -88,6 +90,8 @@ static func stats_lines(profile: Profile) -> Array:
 # One run, in words: [what came of it, who played, what they held, how to play it again].
 static func run_lines(entry: Dictionary) -> Array:
 	var head := "Won" if entry["won"] else Lang.t("Lost at round %d: %s", [entry["round"], entry["round_name"]])
+	if entry["endless"] > 0:
+		head = Lang.t("Won, then %d more past the boss", entry["endless"])
 	var who := Lang.t("%s · %s", [RunState.CHARACTERS[entry["character"]]["name"], RunState.TIERS[entry["tier"]]["name"]])
 	if entry["won"]:
 		who += Lang.t(" · ♥ %d left", entry["hearts"])

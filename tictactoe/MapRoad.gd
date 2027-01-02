@@ -15,8 +15,10 @@ const LABEL_WIDTH := 190.0
 # Kept clear on the right, for the names beside the last lane.
 const NAME_ROOM := 44.0
 
-# Every stop, one Array of icons per layer of the map.
+# Every stop, one Array of icons per layer of the map from `first` on.
 var stops: Array = []
+# The bottom layer shown (RunState.road_start).
+var first := 0
 var _run: RunState
 # A stop -> the Label naming it.
 var _names: Dictionary = {}
@@ -32,8 +34,9 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 	_names = {}
 	lanes = run.road()
 	var small_px := maxi(13, int(text_px * 0.85))
-	custom_minimum_size.y = step * run.map.size()
-	for i in range(run.map.size()):
+	first = run.road_start()
+	custom_minimum_size.y = step * (run.map.size() - first)
+	for i in range(first, run.map.size()):
 		var layer: Dictionary = run.map[i]
 		var icons: Array = []
 		if String(layer["kind"]) == "fight" and layer.has("rivals"):
@@ -47,23 +50,23 @@ func setup(run: RunState, choosing: bool, icon_px: int, step: float, text_px: in
 				elif i == run.layer:
 					state = "here"
 				var rival: Dictionary = RunState.RIVALS[layer["rivals"][j]]
-				var icon := _add_stop("fight", state, icon_px, Lang.t("Round %d: %s\n%s: %s", [
-					k + 1, run.round_spec(k)["name"], rival["name"], rival["text"]]))
+				var icon := _add_stop("fight", state, icon_px, "%s\n%s" % [
+					run.round_title(k), Lang.t("%s: %s", [rival["name"], rival["text"]])])
 				icon.portrait = layer["rivals"][j]
 				icons.append(icon)
 				_add_name(icon, Lang.t(rival["name"]).trim_prefix("The "), state, small_px)
 		elif String(layer["kind"]) == "fight":
 			var k := int(layer["round"])
-			var boss := k == RunState.ROUNDS.size() - 1
+			var boss := RunState.is_boss_round(k)
 			var state := "ahead"
 			if k < run.round_index:
 				state = "done"
 			elif i == run.layer:
 				state = "here"
 			var title := String(run.round_spec(k)["name"])
-			var icon := _add_stop("boss" if boss else "fight", state, icon_px, Lang.t("Round %d: %s", [k + 1, title]))
+			var icon := _add_stop("boss" if boss else "fight", state, icon_px, run.round_title(k))
 			if boss:
-				icon.portrait = run.boss_icon()
+				icon.portrait = String(run.round_spec(k)["icon"])
 			icons.append(icon)
 			_add_name(icon, title.trim_prefix("Boss: "), state, text_px)
 		else:
@@ -113,7 +116,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_place()
 
-# The first fight and the boss are in the middle and the lanes between them spread
+# The first fight and the bosses are in the middle and the lanes between them spread
 # out across the road, all
 # nudged off the grid a little (the same way every time for a given run) so it
 # looks like a path and not a table.
@@ -143,9 +146,9 @@ func _draw() -> void:
 				if _leads_on(i, a, b):
 					_draw_path(stops[i][a], stops[i + 1][b])
 
-# Whether there's a path from stop `a` of layer `i` to stop `b` of the next.
+# Whether there's a path from stop `a` of row `i` to stop `b` of the next.
 func _leads_on(i: int, a: int, b: int) -> bool:
-	var next: Dictionary = _run.map[i + 1]
+	var next: Dictionary = _run.map[first + i + 1]
 	if next.has("from"):
 		return next["from"][a].has(b)
 	return a == b or not next.has("rivals")
