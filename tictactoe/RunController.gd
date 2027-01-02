@@ -849,10 +849,9 @@ func _on_history_closed() -> void:
 
 # Fill the Start Run screen from the profile: the characters and tiers you've
 # unlocked, your record, and what's still to unlock.
-const UNLOCKS_SHOWN := 5
-
 func _fill_start_dialog() -> void:
 	run_intro_label.text = _run_intro_text()
+	run_intro_label.visible = profile.runs_finished == 0
 	run_character_option.clear()
 	var ids: Array = profile.characters()
 	for i in range(ids.size()):
@@ -867,21 +866,16 @@ func _fill_start_dialog() -> void:
 	# Default to the highest tier you've opened: that's the climb.
 	run_tier_option.select(profile.tier_unlocked)
 	run_daily_check.button_pressed = false
-	var today := RunState.today_key()
-	var best := profile.daily_best(today)
-	run_profile_label.text = Lang.t("Runs %d · Wins %d · Best score %d · Today's daily best: %s", [
-		profile.runs_finished, profile.runs_won, profile.best_score,
-		str(best) if best >= 0 else "none yet"])
-	var streak := profile.daily_streak(today)
+	# Your record, once there is one, and the next thing to play for. The
+	# history has the rest.
+	run_profile_label.visible = profile.runs_finished > 0
+	run_profile_label.text = Lang.t("Won %d of %d · Best score %d", [profile.runs_won, profile.runs_finished, profile.best_score])
+	var streak := profile.daily_streak(RunState.today_key())
 	if streak > 0:
 		run_profile_label.text += Lang.t(" · Daily streak: %d day%s", [streak, "" if streak == 1 else "s"])
-	var pending: Array = []
-	for m in profile.pending_milestones().slice(0, UNLOCKS_SHOWN):
-		pending.append("%s (%s)" % [Lang.t(m["label"]), Lang.t(m["goal"]).trim_suffix(Lang.t(".")).to_lower()])
-	run_unlocks_label.text = Lang.t("Still to unlock: %s.", "; ".join(pending)) if not pending.is_empty() else "Everything's unlocked."
-	var others := profile.pending_milestones().size() - pending.size()
-	if others > 0:
-		run_unlocks_label.text += Lang.t(" And %d more after that.", others)
+	var pending := HistoryDialog.unlock_lines(profile)
+	run_unlocks_label.visible = not pending.is_empty()
+	run_unlocks_label.text = Lang.t("Next unlock: %s", pending[0]) if not pending.is_empty() else ""
 	_refresh_start_texts()
 
 func _refresh_start_texts() -> void:
@@ -897,7 +891,8 @@ func _refresh_start_texts() -> void:
 	var lines: Array = []
 	for i in range(1, t + 1):
 		lines.append(Lang.t(RunState.TIERS[i]["text"]))
-	run_tier_text.text = " ".join(lines) if not lines.is_empty() else String(RunState.TIERS[0]["text"])
+	run_tier_text.text = " ".join(lines)
+	run_tier_text.visible = not lines.is_empty()
 	if run_start_dialog.visible:
 		main.layout.refit(run_start_dialog)
 
@@ -1440,15 +1435,10 @@ func _keep_two_lines() -> void:
 
 # ---- Texts and settings ----
 
+# Just enough for a first run: the help has the rest.
 func _run_intro_text() -> String:
-	return Lang.t("Take on %d rounds against the computer, each tougher than the last. You're X "
-		+ "and you move first; you start scoring only lines. Win a round to pick a reward, "
-		+ "then choose your road: a shop, an event, a rest, or an elite fight.\n\n"
-		+ "You have %d hearts. A loss costs 1 to %d of them (more the worse you lose) and "
-		+ "replays the round; run out and the run is over.\n\n"
-		+ "Every run is rolled from its seed. Finish runs to unlock characters, shapes, "
-		+ "relics and harder tiers.", [
-			RunState.ROUNDS.size(), RunState.STARTING_HEARTS, RunState.MAX_LOSS_DAMAGE])
+	return Lang.t("Beat %d rounds, each tougher than the last. Losing costs hearts: run out and the run is over.",
+		RunState.ROUNDS.size())
 
 # The settings a run round plays under, in the shape Main's _apply_settings
 # takes. The scoring itself comes from `round_shape_configs` (each side's own

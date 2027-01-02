@@ -51,7 +51,7 @@ const HELP := [
 	["Special tiles", "Some boards have walls, pits, ice and more. More options in New Game lists what each one does."],
 	["Notakto", "A game of its own, among the presets in New Game: both players place X, three in a row kills a board, and whoever kills the last board loses."],
 	["Bonus powers", "Items such as Swap and Eraser are used on your turn, before you place. Press one above or beside the board, then pick its target. Powers that are always on just work."],
-	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."],
+	["Runs", "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss: a loss costs 1 to 3 of them, and you play the round again. Your run is saved as you play, so you can close the game and continue later."],
 	["Settings", "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."],
 	["Keyboard", "Arrow keys move around the board and Enter places a mark. Go past the edge to reach the arrow there, or hold Shift and press an arrow key to push the board right away. Ctrl+Z or U is undo, 1 to 9 use items, N is New Game, B makes the board bigger, M is the run's map, S is Settings and H is this help. Tab reaches the other buttons."],
 	["Gamepad", "The D-pad or left stick moves around the board, and A places a mark. Push the right stick to push the board. X is undo, Y goes through your items, B puts one away, LB and RB reach the other buttons, Start is New Game and Back is the run's map."],
@@ -487,12 +487,11 @@ func _on_shapes_panel_input(event: InputEvent) -> void:
 
 # One diagram, name and value per shape in `shapes` (kind -> points), in the
 # computer's color or yours. Without `names` there's just the diagram and
-# value; `notes` adds a line under each saying whose shape it is.
-func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: int, cpu: bool, names: bool = true, notes: bool = false) -> void:
+# value.
+func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: int, cpu: bool, names: bool = true) -> void:
 	for child in into.get_children():
 		into.remove_child(child)
 		child.queue_free()
-	var copied: String = run.copied_shape(run.current_round()) if run != null else ""
 	for kind in shapes:
 		var entry := HBoxContainer.new()
 		entry.add_theme_constant_override("separation", 8 if names else 5)
@@ -507,8 +506,6 @@ func _fill_shapes(into: Container, shapes: Dictionary, icon_px: int, text_size: 
 		icon.setup(3, 3, Main.PATTERN_DIAGRAMS[kind])
 		var label := Label.new()
 		label.text = Lang.t("%s +%d", [GameLogic.KIND_NAMES[kind], int(shapes[kind])]) if names else "+%d" % int(shapes[kind])
-		if notes:
-			label.text += Lang.t("\nCopied from you") if kind == copied else Lang.t("\nOnly the computer")
 		label.add_theme_font_size_override("font_size", main.layout.text_px(text_size) if main.layout != null else text_size)
 		entry.add_child(label)
 		into.add_child(entry)
@@ -524,15 +521,14 @@ func _show_threats() -> void:
 	threat_dialog.title = String(spec["name"]) if run.in_elite else run.round_title(run.next_round())
 	var goal := "Sudden Death: the first shape completed wins!" if run_mode.boss_rule == "sudden_death" \
 		else Lang.t("%s.", RunState.target_text(spec))
-	if not extra.is_empty():
-		goal = Lang.t("Watch out! The computer has %s to score this round.\n%s", [
-			"an extra way" if extra.size() == 1 else Lang.t("%d extra ways", extra.size()), goal])
 	if RunState.head_marks_text(spec) != "":
 		goal += "\n" + RunState.head_marks_text(spec)
+	if not extra.is_empty():
+		goal += "\n" + Lang.t("The computer also scores:")
 	threat_dialog_text.text = goal
-	# A long list goes two to a line on a phone, without the notes.
+	# A long list goes two to a line on a phone.
 	var many := extra.size() > 2
-	_fill_shapes(threat_dialog_shapes, extra, 52 if many else 72, 18, true, true, not many)
+	_fill_shapes(threat_dialog_shapes, extra, 52 if many else 72, 18, true)
 	threat_dialog_shapes.visible = not extra.is_empty()
 	_show_portraits(spec, twists)
 	var lines: Array = []

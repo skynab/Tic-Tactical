@@ -5805,8 +5805,23 @@ func test_start_screen_with_a_fresh_profile(root: Window) -> void:
 	_expect_true(main.run_mode.run_start_dialog.visible, "Start Run should open its screen")
 	_expect_eq(main.run_mode.run_character_option.item_count, 1, "only the Novice to pick at first")
 	_expect_eq(main.run_mode.run_tier_option.item_count, 1, "and only the standard tier")
-	_expect_true(main.run_mode.run_unlocks_label.text.contains("Lucky Charm"), "it should say what's still to unlock")
+	_expect_eq(main.run_mode.run_unlocks_label.text, "Next unlock: Relic: Lucky Charm (finish a run)", "it should say what's next to unlock")
 	_expect_true(main.run_mode.run_character_text.text.contains("standard"), "and describe the character")
+	_expect_true(main.run_mode.run_intro_label.visible, "a first run is explained")
+	_expect_false(main.run_mode.run_profile_label.visible or main.run_mode.run_tier_text.visible, "with no record or extra rules to show")
+	main.run_mode.history_button.pressed.emit()
+	var unlocks: Array = main.run_mode.history_dialog.box.get_children().map(func(label): return label.text)
+	_expect_true(unlocks.any(func(text): return text.begins_with("Still to unlock:") and text.contains("Ring") and text.contains("The Exile")), "the history lists every unlock")
+	main.run_mode.history_dialog.hide()
+	# After that, your record takes the explanation's place.
+	main.run_mode.profile.runs_finished = 3
+	main.run_mode.profile.runs_won = 1
+	main.run_mode.profile.best_score = 900
+	main.run_mode.profile.tier_unlocked = 1
+	main.run_mode._fill_start_dialog()
+	_expect_false(main.run_mode.run_intro_label.visible, "later runs aren't")
+	_expect_true(main.run_mode.run_profile_label.visible and main.run_mode.run_profile_label.text.begins_with("Won 1 of 3 · Best score 900"), "they show your record")
+	_expect_true(main.run_mode.run_tier_text.visible, "and a harder tier says what it does")
 	main.run_mode.run_start_dialog.hide()
 	_free_main(root, main)
 

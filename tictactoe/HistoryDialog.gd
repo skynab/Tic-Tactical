@@ -45,12 +45,20 @@ func _fill(profile: Profile) -> void:
 		child.queue_free()
 	for line in stats_lines(profile):
 		_add_text(box, line, 17, COLOR_GOLD)
+	var pending := unlock_lines(profile)
+	if not pending.is_empty():
+		_add_text(box, Lang.t("Still to unlock: %s.", "; ".join(pending)), 16, COLOR_DIM)
 	if profile.history.is_empty():
 		_add_text(box, "Runs you finish from now on are listed here." if profile.runs_finished > 0
 			else "No runs yet. Finish one, won or lost, and it's listed here.", 17, Color.WHITE)
 		return
 	for entry in profile.history:
 		_add_run(entry)
+
+# What's still to unlock and how, soonest first.
+static func unlock_lines(profile: Profile) -> Array:
+	return profile.pending_milestones().map(func(m):
+		return "%s (%s)" % [Lang.t(m["label"]), Lang.t(m["goal"]).trim_suffix(Lang.t(".")).to_lower()])
 
 # The totals at the top, a line each.
 static func stats_lines(profile: Profile) -> Array:

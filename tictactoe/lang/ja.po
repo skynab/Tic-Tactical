@@ -1140,9 +1140,6 @@ msgstr "シード（任意）:"
 msgid "blank = random"
 msgstr "空欄ならランダム"
 
-msgid "Daily run: today's seed for everyone, standard rules, everything unlocked"
-msgstr "デイリーラン: 全員が今日の同じシード、標準ルール、全解放"
-
 msgid "Abandon Run?"
 msgstr "ランを中止しますか？"
 
@@ -1164,23 +1161,29 @@ msgstr "終える"
 msgid "Finish here? Your win and its score are kept. Fights won past the boss: %d."
 msgstr "ここで終えますか？ 勝利とスコアはそのまま残ります。ボス撃破後の勝利数: {0}。"
 
-msgid "Runs %d · Wins %d · Best score %d · Today's daily best: %s"
-msgstr "ラン {0}回 · 勝利 {1}回 · 最高スコア {2} · 今日のデイリー最高: {3}"
-
-msgid "none yet"
-msgstr "まだなし"
-
 msgid " · Daily streak: %d day%s"
 msgstr " · デイリー連続: {0}日"
 
 msgid "Still to unlock: %s."
 msgstr "未解放: {0}。"
 
-msgid "Everything's unlocked."
-msgstr "すべて解放済みです。"
+msgid "Next unlock: %s"
+msgstr "次の解放: {0}"
 
-msgid "Take on %d rounds against the computer, each tougher than the last. You're X and you move first; you start scoring only lines. Win a round to pick a reward, then choose your road: a shop, an event, a rest, or an elite fight.\n\nYou have %d hearts. A loss costs 1 to %d of them (more the worse you lose) and replays the round; run out and the run is over.\n\nEvery run is rolled from its seed. Finish runs to unlock characters, shapes, relics and harder tiers."
-msgstr "コンピューターを相手に、だんだん手ごわくなる{0}ラウンドに挑みます。あなたはXで先手。最初に得点できるのは直線だけです。ラウンドに勝つと報酬を選び、その後は進む道を選びます。店、イベント、休憩、エリート戦があります。\n\nハートは{1}個。負けると1〜{2}個を失い（大差で負けるほど多く）、同じラウンドをやり直します。なくなるとランは終わりです。\n\nランの内容はシードで決まります。ランを終えると、キャラクター、形、レリック、さらに上の難度が解放されていきます。"
+msgid "Won %d of %d · Best score %d"
+msgstr "{1}回中{0}勝 · 最高スコア {2}"
+
+msgid "Beat %d rounds, each tougher than the last. Losing costs hearts: run out and the run is over."
+msgstr "だんだん手ごわくなる{0}ラウンドに挑みます。負けるとハートを失い、なくなるとランは終わりです。"
+
+msgid "Daily run: the same for everyone"
+msgstr "デイリーラン: 全員が同じ内容"
+
+msgid "Today's seed, standard rules, everything unlocked"
+msgstr "今日のシード、標準ルール、全解放"
+
+msgid "The computer also scores:"
+msgstr "コンピューターはこれでも得点します:"
 
 msgid "\n\nScore: %d"
 msgstr "\n\nスコア: {0}"
@@ -1394,26 +1397,11 @@ msgstr "次のどれかを先に作ったほうが勝ちです:"
 msgid "%s: %d points so far, from"
 msgstr "{0}: ここまで{1}点。内訳:"
 
-msgid "\nCopied from you"
-msgstr "\nあなたのまね"
-
-msgid "\nOnly the computer"
-msgstr "\nコンピューターだけ"
-
 msgid "Sudden Death: the first shape completed wins!"
 msgstr "サドンデス: 最初に形を完成させたほうが勝ち！"
 
 msgid "Watch out!"
 msgstr "要注意！"
-
-msgid "Watch out! The computer has %s to score this round.\n%s"
-msgstr "要注意！ このラウンド、コンピューターには{0}があります。\n{1}"
-
-msgid "an extra way"
-msgstr "別の得点方法"
-
-msgid "%d extra ways"
-msgstr "{0}つの別の得点方法"
 
 msgid "Got it"
 msgstr "わかった"
@@ -2392,8 +2380,8 @@ msgstr "「入れ替え」や「消しゴム」などのアイテムは、自分
 msgid "Runs"
 msgstr "ラン"
 
-msgid "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss. Your run is saved as you play, so you can close the game and continue later."
-msgstr "「ラン開始」では、コンピューターとの連戦に挑みます。ラウンドに勝ってコインと報酬を集め、地図で道を選び、ボスまでハートを持たせましょう。ランは自動で保存されるので、ゲームを閉じても後で続けられます。"
+msgid "Start Run is a climb against the computer. Win rounds to earn coins and rewards, choose your road on the map, and make your hearts last to the boss: a loss costs 1 to 3 of them, and you play the round again. Your run is saved as you play, so you can close the game and continue later."
+msgstr "「ラン開始」では、コンピューターとの連戦に挑みます。ラウンドに勝ってコインと報酬を集め、地図で道を選び、ボスまでハートを持たせましょう。負けるとハートを1〜3個失い、同じラウンドをやり直します。ランは自動で保存されるので、ゲームを閉じても後で続けられます。"
 
 msgid "The gear button has the sound, the speed of the animations and the computer, and high-contrast colors."
 msgstr "歯車のボタンで、サウンド、アニメーションとコンピューターの速さ、はっきりした配色を設定できます。"
@@ -2549,9 +2537,6 @@ msgid "Chain Reaction"
 msgstr "連鎖反応"
 
 # ---- Newer unlocks ----
-
-msgid " And %d more after that."
-msgstr " そのあとにもあと{0}個あります。"
 
 msgid "Relic: Star Map"
 msgstr "レリック: 星図"
