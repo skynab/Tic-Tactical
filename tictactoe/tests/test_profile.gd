@@ -25,6 +25,7 @@ func run_all() -> Array:
 	test_achievements()
 	test_run_history()
 	test_bad_history_is_made_good()
+	test_endless_best()
 	_remove(FILE)
 	return failures
 
@@ -335,6 +336,29 @@ func test_bad_history_is_made_good() -> void:
 	for entry in p.history:
 		_expect_eq(HistoryDialog.run_lines(entry).size(), 4, "and the rest can be shown")
 	_expect_eq(p.history[1]["relics"], ["quiver"], "without relics that no longer exist")
+
+func test_endless_best() -> void:
+	_remove(FILE)
+	var p := Profile.open(FILE)
+	for wins in [3, 1]:
+		var run := _finished_run(true)
+		var score := run.score()
+		p.record_run(run)
+		run.go_on()
+		for n in range(wins):
+			run.record_result(RunState.PLAYER)
+		_expect_eq(p.record_endless(run), wins == 3, "%d is a best or isn't" % wins)
+		_expect_eq([p.history[0]["endless"], p.history[0]["score"]], [wins, score], "the run's entry says how far it got")
+	_expect_eq([p.runs_finished, p.runs_won, p.win_streak, p.best_endless], [2, 2, 2, 3], "each run counts once, as a win")
+	_expect_eq(p.best_round, RunState.ROUNDS.size(), "the furthest round is still out of the ladder")
+	p.record_run(_finished_run(false))
+	var stray := _finished_run(true)
+	stray.go_on()
+	p.record_endless(stray)
+	_expect_eq(p.history[0]["endless"], 0, "a lost run isn't taken for it")
+	p.save()
+	var back := Profile.open(FILE)
+	_expect_eq([back.best_endless, back.history[1]["endless"]], [3, 1], "and it's all saved")
 
 func _remove(file: String) -> void:
 	if FileAccess.file_exists(file):

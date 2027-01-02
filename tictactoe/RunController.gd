@@ -929,7 +929,7 @@ var _resuming := false
 func _save_run(screen: String) -> void:
 	if run == null or _resuming:
 		return
-	var data := {"run": run.to_save(), "screen": screen}
+	var data := {"run": run.to_save(), "screen": screen, "recorded": _run_recorded, "record_text": _run_record_text}
 	if screen == "node":
 		data["node_done"] = between._node_done
 	if screen == "board":
@@ -958,8 +958,9 @@ func resume_run() -> bool:
 		return false
 	_free_play_settings = main._capture_settings()
 	run = saved
-	_run_recorded = false
-	_run_record_text = ""
+	# A won run that can go on is saved after it has been counted.
+	_run_recorded = bool(data.get("recorded", false))
+	_run_record_text = String(data.get("record_text", ""))
 	_resuming = true
 	_start_run_round(false)
 	var screen := String(data.get("screen", ""))
@@ -1018,12 +1019,23 @@ func _restore_board(data: Dictionary) -> void:
 
 # Put a finished run into the profile (once), and note what it earned for the
 # result screen: the score, anything unlocked, a new difficulty tier, a daily
-# best.
+# best. A run that went on past the boss was counted when it was won, so all
+# that's left is how far it got.
 func _record_finished_run() -> void:
-	if _run_recorded or run == null or not run.is_over():
+	if run == null or not run.is_over():
+		return
+	if run.endless:
+		_record_endless()
+		return
+	if _run_recorded:
 		return
 	_run_recorded = true
-	profile.clear_run()
+	# A won run is kept until you've chosen whether to go on. It's saved as
+	# counted first, so that it can't be counted twice.
+	if run.can_go_on():
+		_save_run("result")
+	else:
+		profile.clear_run()
 	var record := profile.record_run(run)
 	profile.save()
 	main.achievements.earn(Achievements.for_run(profile.history[0], profile))
@@ -1041,6 +1053,26 @@ func _record_finished_run() -> void:
 	if int(record["tier_up"]) > 0:
 		text += Lang.t("\nNew difficulty open: %s.", RunState.TIERS[int(record["tier_up"])]["name"])
 	_run_record_text = text
+	if run.can_go_on():
+		_save_run("result")
+
+func _record_endless() -> void:
+	profile.clear_run()
+	profile.record_endless(run)
+	profile.save()
+	_run_record_text = ""
+
+# Keep going past the boss, from the won run's result screen: on to the reward
+# for beating it. (Nothing on screen calls this yet.)
+func go_on() -> void:
+	if run == null or not run.go_on():
+		return
+	_run_token += 1
+	_run_result_open = false
+	if run_result_dialog.visible:
+		run_result_dialog.hide()
+	update_run_ui()
+	between._show_rewards()
 
 # Set up the run's current round on a fresh board, and `announce` what's
 # special about it if this is the first go at it.
@@ -1115,6 +1147,9 @@ func _start_run_round(announce: bool = true) -> void:
 func end_run() -> void:
 	if run == null:
 		return
+	# Stopping past the boss is how you finish there, and counts as far as you got.
+	if run.endless:
+		_record_endless()
 	run = null
 	profile.clear_run()
 	_run_token += 1

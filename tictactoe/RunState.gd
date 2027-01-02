@@ -693,7 +693,7 @@ var boss: int = 0
 var boards: Dictionary = {}
 var hearts: int = STARTING_HEARTS
 # Index into ROUNDS of the round being played. Equal to ROUNDS.size() once
-# the run is won.
+# the run is won, and past it if you keep going (see `endless`).
 var round_index: int = 0
 # How many times the current round has been replayed (after losses or draws).
 var attempt: int = 0
@@ -742,6 +742,17 @@ var last_coins: int = 0
 var last_perks: Array = []
 # How many rewards the current offers let you take (2 after an elite).
 var picks_left: int = 0
+# What the last fight was won or lost by.
+var last_margin: int = 0
+
+# True once you've kept going after beating the boss. The run stays won, with
+# the score it was won with, and goes on until your hearts run out.
+var endless: bool = false
+# The rounds past the boss laid out so far (see EndlessRounds): the first is
+# round ROUNDS.size(). Their rivals and boss rules are in `rivals` and
+# `boss_rules` with the rest.
+var endless_rounds: Array = []
+var won_score: int = 0
 
 # The map: one layer per step, alternating fight and fork. A fight layer is
 # {"kind": "fight", "round": index into ROUNDS}, with "rivals", one per lane, if
@@ -792,7 +803,7 @@ const SAVED := [
 	"hearts", "round_index", "attempt", "last_outcome", "last_round_index", "heart_saved", "max_hearts",
 	"shapes", "relics", "items", "curses", "coins", "shapes_taken", "elites_beaten", "max_coins",
 	"last_coins", "picks_left", "boss", "boards", "rivals", "boss_rules", "map", "layer", "in_elite", "shop", "offers", "revived",
-	"tinkering",
+	"tinkering", "last_margin", "endless", "endless_rounds", "won_score",
 ]
 
 # The run as plain data, for `from_save`.
@@ -819,7 +830,7 @@ static func from_save(data: Variant) -> RunState:
 			run.boards = {}
 			continue
 		# Runs saved before these were kept.
-		if field in ["revived", "tinkering"] and not data.has(field):
+		if field in ["revived", "tinkering", "last_margin", "endless", "endless_rounds", "won_score"] and not data.has(field):
 			continue
 		if typeof(data.get(field)) != typeof(run.get(field)):
 			return null
@@ -897,14 +908,16 @@ func _shape_pool() -> Array:
 	return out
 
 # How far the run got: the number of the furthest round reached, counting
-# a won run as having reached every round.
+# a won run as having reached every round. (See `endless_wins` for past those.)
 func furthest_round() -> int:
 	return mini(round_index + 1, ROUNDS.size())
 
 # The run's score, for your best and for comparing daily runs: 100 per
 # round won, 50 per elite beaten, 10 per heart left, the coins in hand, and
-# 500 more for winning the run.
+# 500 more for winning the run. Going on past the boss doesn't change it.
 func score() -> int:
+	if endless:
+		return won_score
 	var total := 100 * round_index + 50 * elites_beaten + 10 * maxi(0, hearts) + coins
 	if is_won():
 		total += 500
@@ -943,8 +956,10 @@ func boss_rule_for(spec: Dictionary) -> String:
 	return String(boss_rules.get(_index_of(spec), ""))
 
 # Round `index` of this run: ROUNDS', or whichever of OTHER_ROUNDS or
-# OTHER_BOSSES this run was dealt instead.
+# OTHER_BOSSES this run was dealt instead, or one past the boss.
 func round_spec(index: int) -> Dictionary:
+	if index >= ROUNDS.size():
+		return endless_rounds[index - ROUNDS.size()]
 	if index == ROUNDS.size() - 1 and boss > 0 and boss <= OTHER_BOSSES.size():
 		return OTHER_BOSSES[boss - 1]
 	var board := int(boards.get(index, 0))
@@ -956,8 +971,11 @@ func round_spec(index: int) -> Dictionary:
 func boss_icon() -> String:
 	return String(round_spec(ROUNDS.size() - 1)["icon"])
 
-# Where `spec` comes in the ladder, found by its (unique) name.
+# Where `spec` comes in the ladder, found by its (unique) name. The rounds past
+# the boss use the same names again, so they say where they come.
 static func _index_of(spec: Dictionary) -> int:
+	if spec.has("index"):
+		return int(spec["index"])
 	for i in range(ROUNDS.size()):
 		if String(ROUNDS[i]["name"]) == String(spec.get("name", "")):
 			return i
@@ -977,7 +995,7 @@ func round_count() -> int:
 func current_round() -> Dictionary:
 	if in_elite:
 		return _tuned(current_node().get("spec", ROUNDS[0]))
-	return _tuned(round_spec(mini(round_index, ROUNDS.size() - 1)))
+	return _tuned(round_spec(round_index if endless else mini(round_index, ROUNDS.size() - 1)))
 
 # The round the last outcome was for (see `last_round_index`), or the
 # current round before any has been played.
@@ -997,7 +1015,29 @@ func is_lost() -> bool:
 	return hearts <= 0
 
 func is_over() -> bool:
-	return is_won() or is_lost()
+	return is_lost() or (is_won() and not endless)
+
+# ---- Past the boss ----
+
+# Whether the run can go on past the boss: once it's won, and not a daily run,
+# whose scores are for comparing.
+func can_go_on() -> bool:
+	return is_won() and not is_lost() and not endless and daily_key == ""
+
+# Keep going after the boss, as you are. Beating it now pays like any fight, and
+# the road forks. False if the run can't.
+func go_on() -> bool:
+	if not can_go_on():
+		return false
+	won_score = score()
+	endless = true
+	last_outcome = ROUND_WON
+	_win_round(last_margin)
+	return true
+
+# Fights won past the boss, not counting elites.
+func endless_wins() -> int:
+	return maxi(0, round_index - ROUNDS.size()) if endless else 0
 
 # Seed for the current attempt at the current round. Board setup and the
 # computer's play are both rolled from (values derived from) this.
@@ -1017,18 +1057,16 @@ func record_result(winner: int, margin: int = 0) -> String:
 	heart_saved = false
 	revived = false
 	last_coins = 0
+	last_margin = margin
 	if in_elite:
 		return _record_elite(winner, margin)
 	last_round_index = round_index
 	if winner == PLAYER:
 		round_index += 1
 		attempt = 0
-		last_outcome = RUN_WON if is_won() else ROUND_WON
+		last_outcome = RUN_WON if is_over() else ROUND_WON
 		if last_outcome == ROUND_WON:
-			_pay(margin, false)
-			make_offers()
-			# On to the fork after this fight.
-			layer = 2 * round_index - 1
+			_win_round(margin)
 	elif winner == COMPUTER:
 		attempt += 1
 		_take_loss(margin)
@@ -1037,6 +1075,15 @@ func record_result(winner: int, margin: int = 0) -> String:
 		attempt += 1
 		last_outcome = ROUND_DRAWN
 	return last_outcome
+
+# Settle a fight won with more to come: coins, rewards, and on to the fork
+# after it.
+func _win_round(margin: int) -> void:
+	_pay(margin, false)
+	make_offers()
+	if endless and round_index >= ROUNDS.size() + endless_rounds.size():
+		_add_stretch()
+	layer = 2 * round_index - 1
 
 # An elite is played once: a win pays double and lets you take two rewards,
 # a loss costs hearts as usual, and either way the road goes on.
@@ -1575,56 +1622,92 @@ func _build_map() -> void:
 	for k in range(ROUNDS.size()):
 		var fight: Dictionary = {"kind": "fight", "round": k}
 		if k > 0 and String(ROUNDS[k].get("rival", "")) == "random":
-			# A different rival in each lane, and never the ones just met.
-			var pool: Array = RIVALS.keys().filter(func(id): return not last_rivals.has(id))
-			fight["rivals"] = []
-			for lane in range(LANES):
-				fight["rivals"].append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
-			last_rivals = fight["rivals"]
+			last_rivals = _deal_rivals(last_rivals, rng)
+			fight["rivals"] = last_rivals
 		map.append(fight)
-		if k >= FORKS.size() or k == ROUNDS.size() - 1:
-			continue
-		var kinds: Array = (FORKS[k] as Array).duplicate()
-		var keep: Array = []
-		if kinds.has("elite"):
-			keep.append("elite")
-			kinds.erase("elite")
-		while keep.size() < LANES and not kinds.is_empty():
-			keep.append(kinds.pop_at(rng.randi_range(0, kinds.size() - 1)))
-		# Shuffled across the lanes, except that the last stop before the boss
-		# has its rest in the middle, where every lane can get to it.
-		for n in range(keep.size() - 1, 0, -1):
-			var m := rng.randi_range(0, n)
-			var held: String = keep[n]
-			keep[n] = keep[m]
-			keep[m] = held
-		if k == ROUNDS.size() - 2:
-			keep.erase("rest")
-			keep.insert(1, "rest")
-		var nodes: Array = []
-		for kind in keep:
-			var node: Dictionary = {"type": kind}
-			if kind == "event":
-				if events.is_empty():
-					events = EVENTS.keys()
-				node["event"] = events.pop_at(rng.randi_range(0, events.size() - 1))
-			elif kind == "elite":
-				node["spec"] = _elite_spec(k, rng)
-			nodes.append(node)
-		var fork: Dictionary = {"kind": "fork", "nodes": nodes, "picked": -1}
-		# Which stops each lane leads to. The first fork is open to all.
-		if k > 0:
-			# Straight on, for the most part, so the lane you pick is one you
-			# live with. The ways across are the ones you need: around an elite,
-			# which is never forced on you, and to the rest before the boss.
-			var side := 2 * rng.randi_range(0, 1)
-			fork["from"] = [[0], [1], [2]]
-			var elite: int = keep.find("elite")
-			if elite >= 0:
-				fork["from"][elite] = [0, 1] if elite == 0 or (elite == 1 and side == 0) else [1, 2]
-			if k == ROUNDS.size() - 2:
-				fork["from"] = [[0, 1], [1], [1, 2]]
-		map.append(fork)
+		if k < FORKS.size() and k < ROUNDS.size() - 1:
+			map.append(_deal_fork(FORKS[k], k, k == ROUNDS.size() - 2, events, rng))
+
+# Lay out the next stretch past the boss: its rounds, and for each the fork
+# that leads to it and the fight. The forks are the ladder's, in the same order.
+func _add_stretch() -> void:
+	var first := ROUNDS.size() + endless_rounds.size()
+	var stretch := endless_rounds.size() / EndlessRounds.STRETCH + 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%d:endless_map:%d" % [run_seed, stretch])
+	endless_rounds.append_array(EndlessRounds.rounds(run_seed, stretch, first, boss))
+	# Not the events and rivals of the last few stops.
+	var events: Array = EVENTS.keys()
+	var last_rivals: Array = []
+	for step in map.slice(-2 * EndlessRounds.STRETCH):
+		last_rivals = step.get("rivals", last_rivals)
+		for node in step.get("nodes", []):
+			events.erase(node.get("event", ""))
+	for n in range(EndlessRounds.STRETCH):
+		var k := first + n
+		var to_boss := n == EndlessRounds.STRETCH - 1
+		map.append(_deal_fork(FORKS[n], k - 1, to_boss, events, rng))
+		var fight: Dictionary = {"kind": "fight", "round": k}
+		if to_boss:
+			boss_rules[k] = EndlessRounds.boss_rule(run_seed, stretch, String(boss_rules.get(ROUNDS.size() - 1, "")))
+		else:
+			last_rivals = _deal_rivals(last_rivals, rng)
+			fight["rivals"] = last_rivals
+		map.append(fight)
+
+# A different rival for each lane, and never the ones just met.
+func _deal_rivals(just_met: Array, rng: RandomNumberGenerator) -> Array:
+	var pool: Array = RIVALS.keys().filter(func(id): return not just_met.has(id))
+	var out: Array = []
+	for lane in range(LANES):
+		out.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+	return out
+
+# A fork of the road after round `k`, with LANES of `choices` (one of FORKS),
+# its events taken out of `events`. `to_boss` if the boss is next.
+func _deal_fork(choices: Array, k: int, to_boss: bool, events: Array, rng: RandomNumberGenerator) -> Dictionary:
+	var kinds: Array = choices.duplicate()
+	var keep: Array = []
+	if kinds.has("elite"):
+		keep.append("elite")
+		kinds.erase("elite")
+	while keep.size() < LANES and not kinds.is_empty():
+		keep.append(kinds.pop_at(rng.randi_range(0, kinds.size() - 1)))
+	# Shuffled across the lanes, except that the last stop before the boss
+	# has its rest in the middle, where every lane can get to it.
+	for n in range(keep.size() - 1, 0, -1):
+		var m := rng.randi_range(0, n)
+		var held: String = keep[n]
+		keep[n] = keep[m]
+		keep[m] = held
+	if to_boss:
+		keep.erase("rest")
+		keep.insert(1, "rest")
+	var nodes: Array = []
+	for kind in keep:
+		var node: Dictionary = {"type": kind}
+		if kind == "event":
+			if events.is_empty():
+				events.append_array(EVENTS.keys())
+			node["event"] = events.pop_at(rng.randi_range(0, events.size() - 1))
+		elif kind == "elite":
+			node["spec"] = _elite_spec(k, rng)
+		nodes.append(node)
+	var fork: Dictionary = {"kind": "fork", "nodes": nodes, "picked": -1}
+	# Which stops each lane leads to. A fork after a fight that isn't in lanes
+	# (the first, or a boss) is open to all.
+	if String(round_spec(k).get("rival", "")) == "random":
+		# Straight on, for the most part, so the lane you pick is one you
+		# live with. The ways across are the ones you need: around an elite,
+		# which is never forced on you, and to the rest before the boss.
+		var side := 2 * rng.randi_range(0, 1)
+		fork["from"] = [[0], [1], [2]]
+		var elite: int = keep.find("elite")
+		if elite >= 0:
+			fork["from"][elite] = [0, 1] if elite == 0 or (elite == 1 and side == 0) else [1, 2]
+		if to_boss:
+			fork["from"] = [[0, 1], [1], [1, 2]]
+	return fork
 
 # The stops of fork `at` that lead on from `lane`.
 func _ways_on(at: int, lane: int) -> Array:
@@ -1663,10 +1746,12 @@ func _elite_spec(k: int, rng: RandomNumberGenerator) -> Dictionary:
 	var spec: Dictionary = round_spec(k).duplicate(true)
 	spec["name"] = "Elite: %s" % spec["name"]
 	spec["ai"] = AIPlayer.HARD
-	spec["cpu_target"] = int(spec["target"])
+	spec["cpu_target"] = computer_target(spec)
 	spec["target"] = int(spec["target"]) + ELITE_TARGET_BONUS
 	spec["enemy_arrows"] = int(spec["enemy_arrows"]) + ELITE_ARROW_BONUS
 	spec["elite"] = true
+	# It isn't that round: a boss rule or a replay there is none of its business.
+	spec.erase("index")
 	var terrain: Dictionary = spec.get("terrain", {})
 	terrain[GameLogic.TILE_FIRE] = int(terrain.get(GameLogic.TILE_FIRE, 0)) + ELITE_FIRES
 	spec["terrain"] = terrain

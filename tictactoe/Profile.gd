@@ -60,6 +60,8 @@ var runs_finished: int = 0
 var runs_won: int = 0
 var best_round: int = 0
 var best_score: int = 0
+# The most fights won past the boss in one run.
+var best_endless: int = 0
 # Runs won in a row: now, and the most so far.
 var win_streak: int = 0
 var best_streak: int = 0
@@ -128,6 +130,7 @@ static func open(file: String = "") -> Profile:
 	profile.runs_won = int(cfg.get_value(SECTION, "runs_won", 0))
 	profile.best_round = int(cfg.get_value(SECTION, "best_round", 0))
 	profile.best_score = int(cfg.get_value(SECTION, "best_score", 0))
+	profile.best_endless = int(cfg.get_value(SECTION, "best_endless", 0))
 	profile.win_streak = int(cfg.get_value(SECTION, "win_streak", 0))
 	profile.best_streak = int(cfg.get_value(SECTION, "best_streak", 0))
 	var saved_history: Variant = cfg.get_value(SECTION, "history", [])
@@ -189,6 +192,7 @@ func save() -> Error:
 	cfg.set_value(SECTION, "runs_won", runs_won)
 	cfg.set_value(SECTION, "best_round", best_round)
 	cfg.set_value(SECTION, "best_score", best_score)
+	cfg.set_value(SECTION, "best_endless", best_endless)
 	cfg.set_value(SECTION, "win_streak", win_streak)
 	cfg.set_value(SECTION, "best_streak", best_streak)
 	cfg.set_value(SECTION, "history", history)
@@ -360,6 +364,16 @@ func record_run(run: RunState) -> Dictionary:
 		day_best = true
 	return {"score": score, "unlocked": unlocked, "tier_up": tier_up, "daily_best": day_best}
 
+# Note how far past the boss a won run got, once it has ended. `record_run`
+# counted it when the boss fell, so this only adds to that. True for a new best.
+func record_endless(run: RunState) -> bool:
+	var wins := run.endless_wins()
+	if not history.is_empty() and history[0]["won"] and history[0]["seed"] == run.run_seed:
+		history[0]["endless"] = wins
+	var best := wins > best_endless
+	best_endless = maxi(best_endless, wins)
+	return best
+
 # Reach the milestones that runs in the history would have, for someone who
 # played them before there were any for it. (It doesn't say who beat an elite.)
 func _catch_up() -> void:
@@ -389,6 +403,8 @@ static func _summary(run: RunState) -> Dictionary:
 		"round": run.furthest_round(),
 		"round_name": String(run.current_round()["name"]),
 		"score": run.score(),
+		# Fights won past the boss: see `record_endless`.
+		"endless": 0,
 		"hearts": maxi(0, run.hearts),
 		"unhurt": run.hearts >= run.max_hearts,
 		"character": run.character,
@@ -406,7 +422,7 @@ static func _clean_summary(raw: Dictionary) -> Dictionary:
 		out[field] = str(raw.get(field, "?"))
 	if not RunState.CHARACTERS.has(out["character"]):
 		out["character"] = "novice"
-	for field in ["round", "score", "hearts", "tier", "seed"]:
+	for field in ["round", "score", "endless", "hearts", "tier", "seed"]:
 		var n: Variant = raw.get(field)
 		out[field] = int(n) if n is int or n is float else 0
 	out["tier"] = clampi(out["tier"], 0, RunState.TIERS.size() - 1)

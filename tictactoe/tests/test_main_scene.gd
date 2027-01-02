@@ -136,6 +136,7 @@ func run_all(root: Window) -> Array:
 	test_losing_every_heart_returns_to_free_play(root)
 	test_abandoning_a_run_restores_free_play(root)
 	test_leaving_a_finished_run_still_records_it(root)
+	test_a_won_run_can_go_on(root)
 	test_free_play_is_remembered(root)
 	test_odd_saved_free_play_is_ignored(root)
 	test_saves_stay_where_they_were()
@@ -2988,6 +2989,62 @@ func test_leaving_a_finished_run_still_records_it(root: Window) -> void:
 		var saved := Profile.open()
 		_expect_eq(saved.runs_finished, 1, "the finished run should count once (left early: %s)" % leave_early)
 		_expect_eq(saved.runs_won, 1, "and so should the win (left early: %s)" % leave_early)
+
+# Beating the boss counts at once, and only once, however the run is left or
+# picked up again from there.
+func test_a_won_run_can_go_on(root: Window) -> void:
+	for ending in ["finish", "stop", "lose"]:
+		var main := _fresh_profile_main(root)
+		main.run_mode.run_result_delay = 0.0
+		main.run_mode.start_run(5)
+		main.run_mode.run.round_index = main.run_mode.run.round_count() - 1
+		main._end_round(RunState.PLAYER)
+		_expect_eq(Profile.open().runs_won, 1, "the win is counted as the boss falls")
+		var text: String = main.run_mode.run_result_dialog.dialog_text
+		main = _reopen(root, main)
+		main.run_mode.run_result_delay = 0.0
+		_expect_true(main.run_mode.resume_run(), "the choice to go on survives a restart")
+		_expect_true(main.run_mode._run_result_open, "on the result screen")
+		_expect_eq(main.run_mode.run_result_dialog.dialog_text, text, "which says the same")
+		if ending == "finish":
+			main.run_mode._on_run_result_closed()
+		else:
+			main.run_mode.go_on()
+			_expect_true(main.run_mode.between._reward_open, "going on starts with a reward")
+			main = _reopen(root, main)
+			main.run_mode.run_result_delay = 0.0
+			_expect_true(main.run_mode.resume_run() and main.run_mode.between._reward_open, "which survives one too")
+			main.run_mode.between._skip_reward()
+			_pick(main, String(main.run_mode.run.fork_nodes()[0]["type"]))
+			main.run_mode.between._on_node_left()
+			_expect_eq([main.grid_cols, main.points_target], [5, 10], "then a harder round 4 board")
+			_expect_eq(main.run_mode.rival, main.run_mode.run.map[main.run_mode.run.layer]["rivals"][0], "with the lane's rival")
+			main._end_round(RunState.PLAYER)
+			if ending == "lose":
+				main.run_mode.between._skip_reward()
+				_pick_plain_stop(main)
+				main.run_mode.run.hearts = 1
+				main._end_round(RunState.COMPUTER)
+				_expect_eq(main.run_mode.run.last_outcome, RunState.RUN_LOST, "out of hearts")
+				_expect_eq(Profile.open().best_endless, 1, "how far it got is kept at once")
+				main.run_mode._on_run_result_closed()
+			else:
+				main.run_mode.end_run()
+		_expect_true(main.run_mode.run == null and not main.run_mode.profile.has_saved_run(), "%s: nothing's left to resume" % ending)
+		_free_main(root, main)
+		var saved := Profile.open()
+		_expect_eq([saved.runs_finished, saved.runs_won, saved.win_streak], [1, 1, 1], "%s: the run counts once, as a win" % ending)
+		_expect_eq([saved.best_endless, saved.history[0]["endless"]], [0, 0] if ending == "finish" else [1, 1], "%s: with the fights past the boss" % ending)
+
+# Take a stop on the road that isn't a fight, and leave it.
+func _pick_plain_stop(main: Node) -> void:
+	var run: RunState = main.run_mode.run
+	for j in run.open_stops():
+		var kind := String(run.fork_nodes()[j]["type"])
+		if kind != "elite":
+			main.run_mode.between._on_map_node_pressed(j)
+			main.run_mode.between._on_node_left()
+			return
 
 # What Start Game set up is there after a restart, and a run doesn't change it.
 func test_free_play_is_remembered(root: Window) -> void:

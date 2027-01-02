@@ -75,7 +75,179 @@ func run_all() -> Array:
 	test_new_rivals_and_boss_rules()
 	test_new_relics_and_characters()
 	test_computer_extra_shapes()
+	# Past the boss
+	test_going_on_past_the_boss()
+	test_endless_rounds_get_harder()
+	test_endless_rounds_know_their_place()
+	test_endless_stretches_follow_on()
+	test_endless_runs_are_seeded_and_saved()
 	return failures
+
+# A won run, as the boss leaves it.
+func _won_run(run_seed: int, options: Dictionary = {}) -> RunState:
+	var run := RunState.new(run_seed, options)
+	while not run.is_over():
+		_win_fight(run)
+	return run
+
+# Win the next fight and go down the road to the one after, by any stop but an elite.
+func _win_fight(run: RunState) -> void:
+	run.record_result(RunState.PLAYER, 2)
+	run.skip_offers()
+	for j in run.open_stops():
+		if String(run.fork_nodes()[j]["type"]) != "elite":
+			run.choose_node(j)
+			run.finish_node()
+			return
+
+func test_going_on_past_the_boss() -> void:
+	var run := RunState.new(3)
+	_expect_false(run.go_on(), "a run has to be won first")
+	run = _won_run(3)
+	_expect_eq(run.last_outcome, RunState.RUN_WON, "beating the boss wins the run")
+	_expect_eq(run.map.size(), RunState.ROUNDS.size() * 2 - 1, "with nothing past it yet")
+	var score := run.score()
+	var coins := run.coins
+	run.hearts = 4
+	score -= 10 * (run.max_hearts - 4)
+	_expect_true(run.go_on(), "it can go on")
+	_expect_true(run.is_won() and not run.is_over(), "still won, but not over")
+	_expect_eq(run.coins, coins + RunState.COIN_BASE + 1, "the boss pays by the margin it was beaten by")
+	_expect_false(run.offers.is_empty(), "and there's a reward")
+	_expect_true(run.at_fork() and run.open_stops().size() == RunState.LANES, "and a fork, open to all")
+	_expect_eq([run.hearts, run.endless_wins()], [4, 0], "hearts are as they were")
+	_expect_false(run.go_on(), "once is enough")
+	run.skip_offers()
+	run.choose_node(0)
+	run.finish_node()
+	run.record_result(RunState.COMPUTER, 0)
+	_expect_eq([run.last_outcome, run.hearts, run.attempt], [RunState.ROUND_LOST, 3, 1], "a loss costs hearts and is played again")
+	_win_fight(run)
+	_expect_eq([run.last_outcome, run.endless_wins()], [RunState.ROUND_WON, 1], "a win counts")
+	_expect_eq(run.score(), score, "the score stays what the run was won with")
+	_expect_eq(run.furthest_round(), RunState.ROUNDS.size(), "and so does the furthest round")
+	run.record_result(RunState.COMPUTER, 9)
+	_expect_eq(run.last_outcome, RunState.RUN_LOST, "out of hearts ends it")
+	_expect_true(run.is_over() and run.is_won(), "over, but still won")
+	_expect_eq(run.endless_wins(), 1, "as far as it got")
+	_expect_false(_won_run(3, {"daily": "2027-01-01"}).go_on(), "a daily run stops at the boss")
+
+func test_endless_rounds_get_harder() -> void:
+	var boards: Array = ([RunState.ROUNDS[-2]] + RunState.OTHER_ROUNDS[RunState.ROUNDS.size() - 2]).map(func(s): return s["name"])
+	var bosses: Array = ([RunState.ROUNDS[-1]] + RunState.OTHER_BOSSES).map(func(s): return s["name"])
+	boards.sort()
+	for s in range(1, 21):
+		var run := RunState.new(s)
+		var met: Array = [run.round_spec(RunState.ROUNDS.size() - 1)["name"]]
+		for stretch in range(1, 9):
+			var rounds := EndlessRounds.rounds(s, stretch, 5, run.boss)
+			_expect_eq(rounds.size(), EndlessRounds.STRETCH, "a stretch is this long")
+			var names: Array = rounds.slice(0, -1).map(func(spec): return spec["name"])
+			names.sort()
+			_expect_eq(names, boards, "every round 4 board, once")
+			met.append(rounds[-1]["name"])
+			for spec in rounds:
+				var base: Dictionary = {}
+				for other in _every_round():
+					if other["name"] == spec["name"]:
+						base = other
+				_expect_eq(int(spec["target"]), mini(9 + stretch, 14), "your target goes up, to a point")
+				_expect_eq(RunState.computer_target(spec), 9, "the computer's doesn't")
+				_expect_eq(int(spec["enemy_arrows"]) - int(base["enemy_arrows"]), mini(stretch - 1, 2), "its arrows do")
+				var tiles := func(of: Dictionary) -> int: return RunState.terrain_counts(of).values().reduce(func(a, b): return a + b, 0)
+				_expect_eq(tiles.call(spec) - tiles.call(base), mini(stretch - 1, 3), "and the hazards")
+		for from in [0, 4]:
+			var seen: Dictionary = {}
+			for name in met.slice(from, from + 4):
+				seen[name] = true
+			_expect_eq(seen.size(), bosses.size(), "every boss comes before any is back: %s" % str(met))
+		var rules: Dictionary = {}
+		var first := String(run.boss_rules[RunState.ROUNDS.size() - 1])
+		for stretch in range(1, RunState.BOSS_RULES.size()):
+			rules[EndlessRounds.boss_rule(s, stretch, first)] = true
+		_expect_true(rules.size() == RunState.BOSS_RULES.size() - 1 and not rules.has(first), "and so does every boss rule")
+	_expect_eq(int(RunState.ROUNDS[-1]["target"]), 9, "the ladder's own rounds are left alone")
+
+# The boards come round again, so a round can't be told by its name.
+func test_endless_rounds_know_their_place() -> void:
+	var run := _won_run(8)
+	run.go_on()
+	_expect_eq(run.round_seed() == _won_run(8).round_seed(), true, "the dice are the seed's")
+	for n in range(9):
+		run.skip_offers()
+		var picked := -1
+		for j in run.open_stops():
+			if String(run.fork_nodes()[j]["type"]) != "elite":
+				picked = j
+		run.choose_node(picked)
+		run.finish_node()
+		var at := RunState.ROUNDS.size() + n
+		var spec := run.current_round()
+		_expect_eq(RunState._index_of(spec), at, "fight %d knows where it is" % at)
+		if n % EndlessRounds.STRETCH == EndlessRounds.STRETCH - 1:
+			_expect_eq([run.rival_for(spec), run.boss_rule_for(spec) != ""], ["", true], "a boss has a rule and no rival")
+		else:
+			_expect_eq(run.rival_for(spec), run.map[run.layer]["rivals"][picked], "the rival is your lane's")
+			_expect_eq(run.boss_rule_for(spec), "", "with no boss rule")
+		run.relics = ["stubborn"]
+		var usual := run.player_arrows(spec)
+		run.attempt = 1
+		_expect_eq(run.player_arrows(spec), usual + RunState.STUBBORN_ARROWS, "a replay is this round's own")
+		run.record_result(RunState.PLAYER, 2)
+
+func test_endless_stretches_follow_on() -> void:
+	for s in range(1, 31):
+		var run := _won_run(s, {"tier": s % RunState.TIERS.size()})
+		run.go_on()
+		for n in range(2 * EndlessRounds.STRETCH):
+			_expect_eq(run.layer, 2 * run.round_index - 1, "on the fork after the fight")
+			_expect_eq(run.map[run.layer]["kind"], "fork", "which is a fork")
+			var nodes: Array = run.fork_nodes()
+			_expect_eq(nodes.size(), RunState.LANES, "with a stop in each lane")
+			var ways: Array = run.open_stops().filter(func(j): return nodes[j]["type"] != "elite")
+			_expect_false(ways.is_empty(), "an elite is never forced on you")
+			if n % EndlessRounds.STRETCH == EndlessRounds.STRETCH - 1:
+				_expect_eq(nodes[1]["type"], "rest", "a rest before the boss")
+			for node in nodes:
+				if node["type"] == "elite":
+					var before := run.round_spec(run.round_index - 1)
+					_expect_eq(node["spec"]["name"], "Elite: %s" % before["name"], "an elite is a rematch")
+					_expect_eq(int(node["spec"]["target"]), int(before["target"]) + RunState.ELITE_TARGET_BONUS, "needing more of you")
+					_expect_eq(RunState.computer_target(node["spec"]), RunState.computer_target(before), "but no more of the computer")
+					_expect_eq(run.boss_rule_for(node["spec"]), "", "with no boss rule")
+			run.skip_offers()
+			run.choose_node(ways[0])
+			run.finish_node()
+			_expect_eq(int(run.map[run.layer]["round"]), run.round_index, "the road leads to the next fight")
+			_expect_false(run.describe(run.current_round()).is_empty(), "which can be described")
+			_expect_eq(run.round_tiles(run.current_round()).size(), 25, "and laid out")
+			run.record_result(RunState.PLAYER, 3)
+		_expect_eq(run.endless_rounds.size(), 3 * EndlessRounds.STRETCH, "a third stretch is ready")
+		_expect_eq(run.road().size(), run.map.size(), "the map can be drawn")
+
+func test_endless_runs_are_seeded_and_saved() -> void:
+	var run := _won_run(21)
+	run.go_on()
+	var twin := RunState.from_save(_won_run(21).to_save())
+	_expect_true(twin.go_on(), "a won run can go on after a restart")
+	_expect_eq(twin.to_save(), run.to_save(), "a seed goes on the same way")
+	for n in range(6):
+		for each in [run, twin]:
+			each.skip_offers()
+			each.choose_node(1)
+			each.finish_node()
+			each.record_result(RunState.PLAYER, 2)
+		twin = RunState.from_save(bytes_to_var(var_to_bytes(twin.to_save())))
+	_expect_eq(twin.to_save(), run.to_save(), "saved and loaded between every fight or not")
+	# A run from before there was anything past the boss.
+	var old := RunState.new(4).to_save()
+	for field in ["last_margin", "endless", "endless_rounds", "won_score"]:
+		old.erase(field)
+	var back := RunState.from_save(old)
+	_expect_true(back != null, "an older save still loads")
+	while not back.is_over():
+		_win_fight(back)
+	_expect_true(back.go_on(), "and can go on once it's won")
 
 func test_new_run_starts_fresh() -> void:
 	var run := RunState.new(42)

@@ -25,6 +25,7 @@ const GAME_SCRIPTS := [
 	"res://AIPlayer.gd",
 	"res://NotaktoAI.gd",
 	"res://RunState.gd",
+	"res://EndlessRounds.gd",
 	"res://Profile.gd",
 	"res://Cell.gd",
 	"res://PatternIcon.gd",
